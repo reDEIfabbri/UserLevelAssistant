@@ -1,0 +1,7 @@
+[Unit]
+Description=UserLevelAssistant Isolated Worker Resource & Egress Slice
+
+[Slice]
+CPUQuota=75%
+MemoryHigh=512M
+TasksMax=256

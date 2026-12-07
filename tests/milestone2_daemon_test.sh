@@ -1,0 +1,300 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PASS=0
+FAIL=0
+
+pass() {
+    PASS=$((PASS + 1))
+    printf '  [PASS] %s\n' "$1"
+}
+
+fail() {
+    FAIL=$((FAIL + 1))
+    printf '  [FAIL] %s :: %s\n' "$1" "$2"
+}
+
+WORK_DIR="$(mktemp -d /tmp/ulad-m2-XXXXXX)"
+BIN_DIR="$WORK_DIR/bin"
+LIBEXEC_DIR="$WORK_DIR/libexec"
+RUN_DIR="$WORK_DIR/run"
+STATE_DIR="$WORK_DIR/state"
+LOG_DIR="$WORK_DIR/log"
+ETC_ROOT="$WORK_DIR/managed-etc"
+DMESG_SAMPLE="$WORK_DIR/dmesg.sample"
+DAEMON_PID=""
+WORKER_PID=""
+
+cleanup() {
+    if [[ -n "$WORKER_PID" ]] && kill -0 "$WORKER_PID" 2>/dev/null; then
+        kill "$WORKER_PID" 2>/dev/null || true
+        wait "$WORKER_PID" 2>/dev/null || true
+    fi
+    if [[ -n "$DAEMON_PID" ]] && kill -0 "$DAEMON_PID" 2>/dev/null; then
+        kill "$DAEMON_PID" 2>/dev/null || true
+        wait "$DAEMON_PID" 2>/dev/null || true
+    fi
+    rm -rf "$WORK_DIR"
+}
+trap cleanup EXIT
+
+mkdir -p "$BIN_DIR" "$LIBEXEC_DIR" "$RUN_DIR" "$STATE_DIR" "$LOG_DIR" "$ETC_ROOT"
+
+cp "$ROOT_DIR"/build/bin/ulad "$ROOT_DIR"/build/bin/ula "$ROOT_DIR"/build/bin/ula-worker "$BIN_DIR"/
+chmod 0755 "$BIN_DIR"/*
+cp "$ROOT_DIR"/build/libexec/ula/* "$LIBEXEC_DIR"/
+chmod 0755 "$LIBEXEC_DIR"/*
+
+# Create 45-line synthetic dmesg log with kernel pointer + error keywords to trigger >30-line slicing.
+{
+    for i in $(seq 1 12); do
+        echo "[    0.${i}00000] pci 0000:00:1f.3: enabling device (0000 -> 0002)"
+    done
+    echo "[    1.250000] snd_hda_intel 0000:00:1f.3: error CORB reset timeout at ptr 0xffff888012345678"
+    for i in $(seq 14 45); do
+        echo "[    2.${i}0000] usb 1-1: routine USB core status tick $i"
+    done
+} > "$DMESG_SAMPLE"
+
+echo "=== Milestone 2: Daemon (ulad) & CLI (ula) E2E Tests ==="
+
+# 1. Verify strict_local_llm rejects public endpoint on CLI startup.
+if "$BIN_DIR/ulad" --backend local_lan --strict-local-llm --llm-url https://8.8.8.8/v1 >/dev/null 2>&1; then
+    fail "strict_local_llm startup guard" "accepted public IP endpoint"
+else
+    pass "strict_local_llm startup guard rejects public IP"
+fi
+
+# 2. Launch ulad daemon cleanly in background.
+export ULA_MOCK_DRYRUN_OUTPUT="Inst pipewire (0.3.80 mock)"
+"$BIN_DIR/ulad" \
+    --run-dir "$RUN_DIR" \
+    --state-dir "$STATE_DIR" \
+    --log-dir "$LOG_DIR" \
+    --libexec-dir "$LIBEXEC_DIR" \
+    --etc-root "$ETC_ROOT" \
+    --listen "127.0.0.1:0" \
+    --backend demo \
+    --display ":99" \
+    --dmesg-sample "$DMESG_SAMPLE" \
+    >"$WORK_DIR/ulad.stdout.log" 2>&1 &
+DAEMON_PID=$!
+
+for _ in $(seq 1 50); do
+    if [[ -S "$RUN_DIR/operator.sock" && -S "$RUN_DIR/worker.sock" && -S "$RUN_DIR/doc-proxy.sock" && -f "$RUN_DIR/ulad.json" ]]; then
+        break
+    fi
+    sleep 0.1
+done
+
+if [[ -S "$RUN_DIR/operator.sock" && -S "$RUN_DIR/worker.sock" && -S "$RUN_DIR/doc-proxy.sock" ]]; then
+    pass "split Unix sockets created (operator/worker/doc-proxy)"
+else
+    fail "daemon startup" "expected sockets missing in $RUN_DIR"
+    cat "$WORK_DIR/ulad.stdout.log"
+    exit 1
+fi
+
+if [[ -f "$STATE_DIR/context/fs_map.kv" ]] && grep -q '^FSMAP=ws=' "$STATE_DIR/context/fs_map.kv" && [[ "$(stat -c '%a' "$STATE_DIR/context/fs_map.kv")" == "640" ]]; then
+    pass "startup non-AI ula-fs map generated fs_map.kv (mode 0640)"
+else
+    fail "startup fs_map" "missing or invalid $STATE_DIR/context/fs_map.kv"
+fi
+
+ULA_CMD="$BIN_DIR/ula --sock $RUN_DIR/operator.sock"
+SECRET_VAL="TopSecretWifiPassphrase99!"
+
+# 3. Vault management + zero exposure check.
+SET_OUT="$($ULA_CMD secret set wifi_psk "$SECRET_VAL" 2>&1)"
+LIST_OUT="$($ULA_CMD secret list 2>&1)"
+VAULT_MODE="$(stat -c '%a' "$STATE_DIR/secrets.vault")"
+if [[ "$SET_OUT" != *"$SECRET_VAL"* && "$LIST_OUT" == *"wifi_psk"* && "$LIST_OUT" != *"$SECRET_VAL"* && "$VAULT_MODE" == "600" ]] && \
+   ! grep -q '^ula_web_operator_token=' "$STATE_DIR/secrets.vault"; then
+    pass "ula secret set/list keeps plaintext hidden, vault mode 0600, runtime Web UI token not persisted"
+else
+    fail "ula secret management" "mode=$VAULT_MODE set=$SET_OUT list=$LIST_OUT"
+fi
+
+# 4. Run WiFi / Tier C template patch workflow and inspect artifacts for secret leaks.
+PATCH_RES="$($ULA_CMD --json ask --wait "patch wifi config using secret")"
+PATCH_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$PATCH_RES")"
+PATCH_STATE="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["state"])' "$PATCH_RES")"
+# Default approval_policy is tier_c_all: ula-etc-patch must pause for the operator.
+if [[ "$PATCH_STATE" == "awaiting_approval" ]]; then
+    pass "default approval_policy (tier_c_all) pauses ula-etc-patch for operator approval"
+    PATCH_RES="$($ULA_CMD --json approve "$PATCH_ID")"
+    PATCH_STATE="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["state"])' "$PATCH_RES")"
+else
+    fail "tier_c_all default" "ula-etc-patch ran without approval (state=$PATCH_STATE)"
+fi
+PATCHED_FILE="$ETC_ROOT/wpa_supplicant.conf"
+
+if [[ "$PATCH_STATE" == "done" && -f "$PATCHED_FILE" ]] && grep -q "$SECRET_VAL" "$PATCHED_FILE" && [[ "$(stat -c '%a' "$PATCHED_FILE")" == "600" ]]; then
+    pass "Tier C ula-etc-patch wrote target file (mode 0600) with vault secret"
+else
+    fail "Tier C patch execution" "state=$PATCH_STATE file=$PATCHED_FILE"
+fi
+
+TASK_PATCH_DIR="$LOG_DIR/tasks/$PATCH_ID"
+if ! grep -rnF "$SECRET_VAL" "$TASK_PATCH_DIR" "$WORK_DIR/ulad.stdout.log" >/dev/null 2>&1 && \
+   grep -q '{{ULA_SECRET:wifi_psk}}' "$TASK_PATCH_DIR/patches/wifi_demo.tmpl" && \
+   grep -q "ula-etc-patch" "$TASK_PATCH_DIR/reproduce.sh"; then
+    pass "DLP scrubbed secret from all logs/cast/audit/patches/reproduce.sh"
+else
+    fail "DLP artifact leak check" "secret leaked or placeholder/reproduce missing in $TASK_PATCH_DIR"
+fi
+
+# 5. Run default hardware probe + >30-line dmesg slicer + kernel pointer redaction.
+DIAG_RES="$($ULA_CMD --json ask --wait "diagnose audio controller reset")"
+DIAG_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$DIAG_RES")"
+DIAG_DIR="$LOG_DIR/tasks/$DIAG_ID"
+DIAG_LOGS="$($ULA_CMD logs "$DIAG_ID")"
+
+if [[ -f "$DIAG_DIR/step-2.log" && "$(stat -c '%a' "$DIAG_DIR/step-2.log")" == "640" ]] && \
+   grep -q '\[kptr\]' "$DIAG_DIR/step-2.log" && \
+   ! grep -q '0xffff888012345678' "$DIAG_DIR/step-2.log" && \
+   grep -q 'ula-hw-probe' "$DIAG_DIR/audit.jsonl" && \
+   [[ -f "$DIAG_DIR/terminal.cast" && -n "$DIAG_LOGS" ]]; then
+    pass "hw-probe FactSheet + >30-line dmesg slice (0640) + [kptr] redaction"
+else
+    fail "diagnostic workflow" "missing slice/cast/kptr scrub in $DIAG_DIR"
+fi
+
+# 6. Verify GUI accessibility + curved human-kinematics mouse arc workflow.
+GUI_RES="$($ULA_CMD --json ask --wait "gui click apply widget")"
+GUI_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$GUI_RES")"
+GUI_DIR="$LOG_DIR/tasks/$GUI_ID"
+if grep -q 'GUI_OK action=click' "$GUI_DIR/step-2.log" && grep -q 'max_perp_dev=' "$GUI_DIR/step-2.log"; then
+    pass "GUI workflow executes ula-see --widgets -> ula-gui curved arc click"
+else
+    fail "GUI workflow" "missing GUI_OK/max_perp_dev in $GUI_DIR/step-2.log"
+fi
+
+# 7. Verify doc-proxy workflow via ula-doc -> doc-proxy.sock.
+DOC_RES="$($ULA_CMD --json ask --wait "lookup Arch wiki doc PipeWire")"
+DOC_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$DOC_RES")"
+if grep -q 'wiki.archlinux.org' "$LOG_DIR/tasks/$DOC_ID/step-1.log"; then
+    pass "doc-proxy.sock curated wiki lookup succeeded"
+else
+    fail "doc-proxy lookup" "expected wiki.archlinux.org in $LOG_DIR/tasks/$DOC_ID/step-1.log"
+fi
+
+# 8. Verify Tier C approval gate: ask --wait pauses -> ula approve completes task.
+APP_RES="$($ULA_CMD --json ask --wait "install package pipewire")"
+APP_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$APP_RES")"
+APP_STATE="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["state"])' "$APP_RES")"
+if [[ "$APP_STATE" == "awaiting_approval" ]]; then
+    APP_DONE="$($ULA_CMD --json approve "$APP_ID")"
+    FINAL_STATE="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["state"])' "$APP_DONE")"
+    if [[ "$FINAL_STATE" == "done" ]]; then
+        pass "Tier C approval gate transitions awaiting_approval -> approve -> done"
+    else
+        fail "Tier C approval completion" "expected done, got $FINAL_STATE"
+    fi
+else
+    fail "Tier C approval pause" "expected awaiting_approval, got $APP_STATE"
+fi
+
+# 9. Verify worker.sock privilege separation + Web UI HTTP dashboard + bundle export + prefs.
+WEB_ADDR="$(python3 -c 'import json; print(json.load(open("'"$RUN_DIR/ulad.json"'"))["web_addr"])')"
+EXPORT_TGZ="$WORK_DIR/support-bundle.tar.gz"
+$ULA_CMD export "$PATCH_ID" --out "$EXPORT_TGZ" >/dev/null
+PREF_OUT="$($ULA_CMD pref set ui_theme dark)"
+
+OP_TOK="$($ULA_CMD token 2>/dev/null || true)"
+PRIV_CHECK="$(python3 - "$RUN_DIR/worker.sock" "$WEB_ADDR" "$SECRET_VAL" "$EXPORT_TGZ" "$OP_TOK" <<'PYEOF'
+import http.client, json, socket, sys, tarfile, urllib.request
+
+worker_sock, web_addr, secret_val, tgz_path, op_tok = sys.argv[1:6]
+
+class UnixConn(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("localhost")
+        self.path = path
+    def connect(self):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(self.path)
+        self.sock = s
+
+c = UnixConn(worker_sock)
+c.request("GET", "/v1/health")
+r1 = c.getresponse(); r1.read()
+c.request("GET", "/v1/secret/list")
+r2 = c.getresponse(); r2.read()
+c.request("POST", "/v1/approve", b"{}")
+r3 = c.getresponse(); r3.read()
+c.close()
+
+assert r1.status == 200, f"worker health={r1.status}"
+assert r2.status == 403, f"worker secret/list={r2.status}"
+assert r3.status == 403, f"worker approve={r3.status}"
+
+html = urllib.request.urlopen(f"http://{web_addr}/").read().decode()
+api_raw = urllib.request.urlopen(urllib.request.Request(f"http://{web_addr}/api/tasks", headers={"Authorization": f"Bearer {op_tok}"})).read().decode()
+assert "UserLevelAssistant" in html, "Web UI HTML missing title"
+assert secret_val not in api_raw, "Secret leaked in Web UI /api/tasks"
+data = json.loads(api_raw)
+assert "wifi_psk" in data.get("secret_names", []), "secret name missing in Web UI"
+assert "ARCH" in data.get("facts", {}), "FactSheet missing in Web UI"
+
+with tarfile.open(tgz_path, "r:gz") as tf:
+    names = tf.getnames()
+    assert any(n.endswith("reproduce.sh") for n in names), "reproduce.sh missing in tar"
+    for m in tf.getmembers():
+        if m.isfile():
+            content = tf.extractfile(m).read().decode(errors="ignore")
+            assert secret_val not in content, f"Secret leaked in {m.name}"
+
+print("PRIV_WEB_EXPORT_OK")
+PYEOF
+)"
+
+if [[ "$PRIV_CHECK" == "PRIV_WEB_EXPORT_OK" && "$PREF_OUT" == *"PREF_SET ui_theme=dark"* ]]; then
+    pass "worker.sock isolation (403 on secrets/approve), Web UI, pref, & sanitized .tar.gz export"
+else
+    fail "worker/webui/export check" "result=$PRIV_CHECK pref=$PREF_OUT"
+fi
+
+# 10. Status + secret removal checks.
+ST_OUT="$($ULA_CMD status)"
+RM_OUT="$($ULA_CMD secret rm wifi_psk)"
+if [[ "$ST_OUT" == *"ULAD pid="* && "$RM_OUT" == *"SECRET_REMOVED name=wifi_psk"* ]]; then
+    pass "ula status and ula secret rm verified"
+else
+    fail "ula status/rm" "st=$ST_OUT rm=$RM_OUT"
+fi
+
+# 11. Launch isolated ula-worker over worker.sock and verify remote helper execution.
+"$BIN_DIR/ula-worker" \
+    --sock "$RUN_DIR/worker.sock" \
+    --libexec-dir "$LIBEXEC_DIR" \
+    --x11-run-dir "$RUN_DIR" \
+    >"$WORK_DIR/worker.stdout.log" 2>&1 &
+WORKER_PID=$!
+
+WORKER_CONNECTED=0
+for _ in $(seq 1 30); do
+    ST_JSON="$($ULA_CMD --json status 2>/dev/null || true)"
+    if python3 -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(0 if d.get("worker_connected") is True else 1)' "$ST_JSON" 2>/dev/null; then
+        WORKER_CONNECTED=1
+        break
+    fi
+    sleep 0.1
+done
+
+if [[ "$WORKER_CONNECTED" -eq 1 ]]; then
+    WK_RES="$($ULA_CMD --json ask --wait "diagnose audio controller reset")"
+    WK_STATE="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["state"])' "$WK_RES")"
+    if [[ "$WK_STATE" == "done" ]] && grep -q 'ula-worker started' "$WORK_DIR/worker.stdout.log"; then
+        pass "ula-worker connected via worker.sock and executed task cleanly"
+    else
+        fail "ula-worker task execution" "state=$WK_STATE res=$WK_RES"
+    fi
+else
+    fail "ula-worker connection" "worker_connected did not become true"
+    cat "$WORK_DIR/worker.stdout.log"
+fi
+
+echo "=== Milestone 2 Summary: PASS=$PASS FAIL=$FAIL ==="
+[[ $FAIL -eq 0 ]]

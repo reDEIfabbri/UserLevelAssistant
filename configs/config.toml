@@ -1,0 +1,26 @@
+# UserLevelAssistant (ulad) Control Plane Configuration (/etc/ula/config.toml)
+# Mode: 0644 root:root (zero plaintext secrets allowed in this file)
+
+[daemon]
+operator_socket = "/run/ula/operator.sock"
+worker_socket = "/run/ula/worker.sock"
+doc_proxy_socket = "/run/ula/doc-proxy.sock"
+listen_http = "127.0.0.1:8420"
+approval_policy = "tier_c_all"
+
+[brain]
+failover_order = ["http_api", "local_lan", "demo"]
+strict_local_llm = false
+quota_sleep_enabled = true
+
+[display]
+backend = "xvfb_i3"
+display = ":99"
+resolution = "1280x720x16"
+cursor_name = "left_ptr"
+ffmpeg_draw_mouse = true
+pointer_kinematics = "bezier_fitts_minjerk"
+
+[doc_proxy]
+whitelist_domains = ["wiki.archlinux.org", "wiki.debian.org", "wiki.gentoo.org", "docs.freebsd.org"]
+max_response_bytes = 524288

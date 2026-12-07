@@ -1,0 +1,6 @@
+# /etc/udev/rules.d/90-ula.rules (mode 0644 root:root)
+# Dedicated uinput device ACL and seat-ula isolation for virtual HID pointer/keyboard injection.
+
+KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="ula-uinput", MODE="0660"
+SUBSYSTEM=="input", ATTRS{id/vendor}=="ffff", ATTRS{id/product}=="0099", ENV{ID_SEAT}="seat-ula", ENV{LIBINPUT_IGNORE_DEVICE}="1"
+KERNEL=="rfkill", SUBSYSTEM=="rfkill", GROUP="rfkill", MODE="0660"

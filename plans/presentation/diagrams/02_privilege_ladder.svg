@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 380" role="img" aria-label="Zero-Root-First 3-Tier Privilege Ladder">
+  <defs>
+    <marker id="arr-up" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b949e"/>
+    </marker>
+  </defs>
+
+  <rect x="4" y="4" width="1112" height="372" rx="18" fill="#0f1621" stroke="#30363d" stroke-width="2"/>
+
+  <!-- Tier A -->
+  <rect x="26" y="120" width="320" height="230" rx="14" fill="#161b22" stroke="#3fb950" stroke-width="3"/>
+  <rect x="44" y="138" width="180" height="32" rx="8" fill="#0d2b1f"/>
+  <text x="134" y="160" text-anchor="middle" fill="#3fb950" font-family="ui-monospace, monospace" font-size="16" font-weight="700">TIER A • DEFAULT</text>
+  <text x="44" y="206" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="23" font-weight="700">Unprivileged UID ula</text>
+  <text x="44" y="242" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="18">video, render, audio, rfkill</text>
+  <text x="44" y="274" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="16">hw-probe • fs • see • gui</text>
+  <text x="44" y="324" fill="#f85149" font-family="system-ui, sans-serif" font-size="17" font-weight="700">Bans: input, disk, journal</text>
+
+  <!-- Arrow A -> B -->
+  <line x1="354" y1="220" x2="392" y2="188" stroke="#8b949e" stroke-width="3" marker-end="url(#arr-up)"/>
+
+  <!-- Tier B -->
+  <rect x="400" y="74" width="320" height="276" rx="14" fill="#161b22" stroke="#58a6ff" stroke-width="3"/>
+  <rect x="418" y="92" width="210" height="32" rx="8" fill="#12263f"/>
+  <text x="523" y="114" text-anchor="middle" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="16" font-weight="700">TIER B • ZERO UID 0</text>
+  <text x="418" y="160" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="23" font-weight="700">Scoped setcap / setgid</text>
+  <text x="418" y="196" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="18">PR_SET_NO_NEW_PRIVS</text>
+  <text x="418" y="226" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="18">Landlock ABI v3 + seccomp</text>
+  <text x="418" y="264" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="16">dmesg • pci • net • fw</text>
+  <text x="418" y="292" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="16">journal • svc • uinput</text>
+  <text x="418" y="328" fill="#58a6ff" font-family="system-ui, sans-serif" font-size="17" font-weight="700">9 POC + 14 MVP Helpers</text>
+
+  <!-- Arrow B -> C -->
+  <line x1="728" y1="168" x2="766" y2="136" stroke="#8b949e" stroke-width="3" marker-end="url(#arr-up)"/>
+
+  <!-- Tier C -->
+  <rect x="774" y="28" width="320" height="322" rx="14" fill="#161b22" stroke="#d29922" stroke-width="3"/>
+  <rect x="792" y="46" width="224" height="32" rx="8" fill="#2d2310"/>
+  <text x="904" y="68" text-anchor="middle" fill="#d29922" font-family="ui-monospace, monospace" font-size="16" font-weight="700">TIER C • GATED ROOT</text>
+  <text x="792" y="116" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="23" font-weight="700">6 Narrow Helpers Only</text>
+  <text x="792" y="156" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="17">ula-etc-snapshot</text>
+  <text x="792" y="186" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="17">ula-etc-patch</text>
+  <text x="792" y="216" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="17">ula-pkg-install</text>
+  <text x="792" y="246" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="16">+ pkg-local, fw, cert-op</text>
+  <rect x="792" y="276" width="284" height="54" rx="10" fill="#331518" stroke="#f85149" stroke-width="1.5"/>
+  <text x="934" y="300" text-anchor="middle" fill="#f85149" font-family="system-ui, sans-serif" font-size="17" font-weight="700">No raw apt / pacman / dd</text>
+  <text x="934" y="322" text-anchor="middle" fill="#f85149" font-family="system-ui, sans-serif" font-size="16">Human Approve + Git Guard</text>
+</svg>

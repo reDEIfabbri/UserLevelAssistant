@@ -1,0 +1,349 @@
+package ipc
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/user"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+)
+
+// PeerAuthPolicy restricts Unix socket clients using kernel SO_PEERCRED UID/GID checks.
+type PeerAuthPolicy struct {
+	AllowSelf     bool
+	AllowedUsers  []string
+	AllowedGroups []string
+}
+
+type peerAuthListener struct {
+	inner       net.Listener
+	allowSelf   bool
+	selfUID     uint32
+	allowedUIDs map[uint32]bool
+	allowedGIDs map[uint32]bool
+}
+
+func resolvePeerAuth(policy PeerAuthPolicy) (allowedUIDs, allowedGIDs map[uint32]bool, hasCrossUser bool) {
+	allowedUIDs = make(map[uint32]bool)
+	allowedGIDs = make(map[uint32]bool)
+	selfUID := uint32(os.Geteuid())
+
+	for _, uname := range policy.AllowedUsers {
+		u, err := user.Lookup(uname)
+		if err != nil {
+			continue
+		}
+		if uid64, err := strconv.ParseUint(u.Uid, 10, 32); err == nil {
+			uid := uint32(uid64)
+			allowedUIDs[uid] = true
+			if uid != selfUID {
+				hasCrossUser = true
+			}
+		}
+	}
+	for _, gname := range policy.AllowedGroups {
+		g, err := user.LookupGroup(gname)
+		if err != nil {
+			continue
+		}
+		if gid64, err := strconv.ParseUint(g.Gid, 10, 32); err == nil {
+			allowedGIDs[uint32(gid64)] = true
+			hasCrossUser = true
+		}
+	}
+	return allowedUIDs, allowedGIDs, hasCrossUser
+}
+
+func (l *peerAuthListener) Accept() (net.Conn, error) {
+	for {
+		conn, err := l.inner.Accept()
+		if err != nil {
+			return nil, err
+		}
+		if l.isAuthorized(conn) {
+			return conn, nil
+		}
+		_ = conn.Close()
+	}
+}
+
+func (l *peerAuthListener) Close() error {
+	return l.inner.Close()
+}
+
+func (l *peerAuthListener) Addr() net.Addr {
+	return l.inner.Addr()
+}
+
+func (l *peerAuthListener) isAuthorized(conn net.Conn) bool {
+	uc, ok := conn.(*net.UnixConn)
+	if !ok {
+		return false
+	}
+	raw, err := uc.SyscallConn()
+	if err != nil {
+		return false
+	}
+	var cred *syscall.Ucred
+	var credErr error
+	if cErr := raw.Control(func(fd uintptr) {
+		cred, credErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+	}); cErr != nil || credErr != nil || cred == nil {
+		return false
+	}
+	if cred.Uid == 0 {
+		return true
+	}
+	if l.allowSelf && cred.Uid == l.selfUID {
+		return true
+	}
+	if l.allowedUIDs[cred.Uid] || l.allowedGIDs[cred.Gid] {
+		return true
+	}
+	if len(l.allowedGIDs) > 0 {
+		if u, err := user.LookupId(strconv.FormatUint(uint64(cred.Uid), 10)); err == nil {
+			if gids, err := u.GroupIds(); err == nil {
+				for _, gs := range gids {
+					if gid64, err := strconv.ParseUint(gs, 10, 32); err == nil {
+						if l.allowedGIDs[uint32(gid64)] {
+							return true
+						}
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// DocEntry stores curated offline documentation outlines returned by doc-proxy.sock.
+type DocEntry struct {
+	Host     string
+	URL      string
+	Sections []string
+	Summary  string
+}
+
+var allowedDocHosts = map[string]string{
+	"arch":    "wiki.archlinux.org",
+	"debian":  "wiki.debian.org",
+	"gentoo":  "wiki.gentoo.org",
+	"freebsd": "docs.freebsd.org",
+}
+
+var curatedDocs = map[string]DocEntry{
+	"arch:pipewire": {
+		Host: "wiki.archlinux.org",
+		URL:  "https://wiki.archlinux.org/title/PipeWire",
+		Sections: []string{
+			"1 Installation",
+			"2 Audio",
+			"3 Configuration",
+			"4 Troubleshooting",
+		},
+		Summary: "ArchWiki PipeWire guide: install pipewire, wireplumber, pipewire-alsa, pipewire-pulse; enable user services systemctl --user enable --now pipewire pipewire-pulse wireplumber.",
+	},
+	"arch:networkmanager": {
+		Host: "wiki.archlinux.org",
+		URL:  "https://wiki.archlinux.org/title/NetworkManager",
+		Sections: []string{
+			"1 Installation",
+			"2 Usage",
+			"3 Wi-Fi Configuration",
+			"4 DNS and resolv.conf",
+		},
+		Summary: "ArchWiki NetworkManager guide: manage connections via nmcli; store PSK credentials protected via {{ULA_SECRET:*}} vault templates.",
+	},
+	"debian:systemd": {
+		Host: "wiki.debian.org",
+		URL:  "https://wiki.debian.org/systemd",
+		Sections: []string{
+			"1 Overview",
+			"2 Managing Services",
+			"3 Journald Logs",
+		},
+		Summary: "Debian systemd guide: inspect units with systemctl status and logs via journalctl -u <unit>.",
+	},
+}
+
+// DocProxy serves worker requests over doc-proxy.sock while enforcing the doc host allowlist.
+type DocProxy struct {
+	sockPath string
+	listener net.Listener
+	wg       sync.WaitGroup
+}
+
+func StartDocProxy(ctx context.Context, sockPath string) (*DocProxy, error) {
+	return StartDocProxyWithAuth(ctx, sockPath, PeerAuthPolicy{AllowSelf: true})
+}
+
+func StartDocProxyWithAuth(ctx context.Context, sockPath string, policy PeerAuthPolicy) (*DocProxy, error) {
+	if err := os.MkdirAll(filepath.Dir(sockPath), 0o755); err != nil {
+		return nil, err
+	}
+	_ = os.Remove(sockPath)
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		return nil, err
+	}
+	allowedUIDs, allowedGIDs, hasCrossUser := resolvePeerAuth(policy)
+	mode := os.FileMode(0o660)
+	if hasCrossUser {
+		mode = 0o666
+	}
+	if err := os.Chmod(sockPath, mode); err != nil {
+		ln.Close()
+		return nil, err
+	}
+	authLn := &peerAuthListener{
+		inner:       ln,
+		allowSelf:   policy.AllowSelf,
+		selfUID:     uint32(os.Geteuid()),
+		allowedUIDs: allowedUIDs,
+		allowedGIDs: allowedGIDs,
+	}
+	p := &DocProxy{sockPath: sockPath, listener: authLn}
+	p.wg.Add(1)
+	go p.serve(ctx)
+	return p, nil
+}
+
+func (p *DocProxy) Close() error {
+	err := p.listener.Close()
+	p.wg.Wait()
+	_ = os.Remove(p.sockPath)
+	return err
+}
+
+func (p *DocProxy) serve(ctx context.Context) {
+	defer p.wg.Done()
+	go func() {
+		<-ctx.Done()
+		_ = p.listener.Close()
+	}()
+	for {
+		conn, err := p.listener.Accept()
+		if err != nil {
+			return
+		}
+		p.wg.Add(1)
+		go func(c net.Conn) {
+			defer p.wg.Done()
+			defer c.Close()
+			p.handleConn(c)
+		}(conn)
+	}
+}
+
+func (p *DocProxy) handleConn(conn net.Conn) {
+	sc := bufio.NewScanner(conn)
+	if !sc.Scan() {
+		return
+	}
+	line := strings.TrimSpace(sc.Text())
+	resp := HandleDocQuery(line)
+	_, _ = conn.Write([]byte(resp))
+}
+
+// HandleDocQuery processes `WIKI <src> <topic> <section|TOC>` safely within the host allowlist.
+func HandleDocQuery(line string) string {
+	fields := strings.Fields(line)
+	if len(fields) < 3 || strings.ToUpper(fields[0]) != "WIKI" {
+		return "ERR expected: WIKI <src> <topic> [section|TOC]\n"
+	}
+	src := strings.ToLower(fields[1])
+	host, ok := allowedDocHosts[src]
+	if !ok {
+		return fmt.Sprintf("ERR doc source %q rejected by doc-proxy allowlist\n", fields[1])
+	}
+	topic := strings.ToLower(strings.Trim(fields[2], `"`))
+	section := "TOC"
+	if len(fields) >= 4 {
+		section = strings.Join(fields[3:], " ")
+	}
+
+	key := src + ":" + topic
+	if entry, found := curatedDocs[key]; found {
+		if strings.EqualFold(section, "TOC") || section == "" {
+			return fmt.Sprintf("OK host=%s url=%s\nTOC:\n- %s\nSummary: %s\n",
+				entry.Host, entry.URL, strings.Join(entry.Sections, "\n- "), entry.Summary)
+		}
+		return fmt.Sprintf("OK host=%s url=%s section=%s\n%s\n",
+			entry.Host, entry.URL, section, entry.Summary)
+	}
+
+	return fmt.Sprintf("OK host=%s topic=%q section=%s\nCurated allowlist validated (%s). Offline cache has general troubleshooting index for %q.\n",
+		host, topic, section, host, topic)
+}
+
+// UnixHTTPServer binds an HTTP handler onto a dedicated Unix domain socket.
+type UnixHTTPServer struct {
+	sockPath string
+	listener net.Listener
+	srv      *http.Server
+}
+
+func StartUnixHTTP(sockPath string, mode os.FileMode, handler http.Handler) (*UnixHTTPServer, error) {
+	return StartUnixHTTPWithAuth(sockPath, mode, PeerAuthPolicy{AllowSelf: true}, handler)
+}
+
+func StartUnixHTTPWithAuth(sockPath string, defaultMode os.FileMode, policy PeerAuthPolicy, handler http.Handler) (*UnixHTTPServer, error) {
+	if err := os.MkdirAll(filepath.Dir(sockPath), 0o750); err != nil {
+		return nil, err
+	}
+	_ = os.Remove(sockPath)
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		return nil, err
+	}
+	allowedUIDs, allowedGIDs, hasCrossUser := resolvePeerAuth(policy)
+	mode := defaultMode
+	if hasCrossUser {
+		mode = 0o666
+	}
+	if err := os.Chmod(sockPath, mode); err != nil {
+		ln.Close()
+		return nil, err
+	}
+	authLn := &peerAuthListener{
+		inner:       ln,
+		allowSelf:   policy.AllowSelf,
+		selfUID:     uint32(os.Geteuid()),
+		allowedUIDs: allowedUIDs,
+		allowedGIDs: allowedGIDs,
+	}
+	srv := &http.Server{Handler: handler}
+	go func() {
+		_ = srv.Serve(authLn)
+	}()
+	return &UnixHTTPServer{
+		sockPath: sockPath,
+		listener: authLn,
+		srv:      srv,
+	}, nil
+}
+
+func (u *UnixHTTPServer) Close(ctx context.Context) error {
+	err := u.srv.Shutdown(ctx)
+	_ = os.Remove(u.sockPath)
+	return err
+}
+
+// NewUnixClient returns an HTTP client configured to dial a specific Unix socket path.
+func NewUnixClient(sockPath string) *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(ctx, "unix", sockPath)
+			},
+		},
+	}
+}

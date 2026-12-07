@@ -1,0 +1,1394 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UserLevelAssistant (ula) — Presentation</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1f2630;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #9fb0c2;
+      --cyan: #58a6ff;
+      --emerald: #3fb950;
+      --amber: #d29922;
+      --coral: #f85149;
+      --purple: #bc8cff;
+      --shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      --code-bg: #0b0f14;
+      --font-sans: system-ui, -apple-system, "Inter", "Ubuntu", "Cantarell", "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", "Fira Code", "Ubuntu Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    html[data-theme="light"] {
+      --bg: #eef2f6;
+      --surface: #ffffff;
+      --surface-2: #f6f8fa;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #525d68;
+      --cyan: #0969da;
+      --emerald: #1a7f37;
+      --amber: #9a6700;
+      --coral: #cf222e;
+      --purple: #8250df;
+      --shadow: 0 20px 54px rgba(31, 35, 40, 0.14);
+      --code-bg: #eef1f5;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .deck-viewport {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 16px 48px;
+    }
+
+    .stage {
+      position: relative;
+      width: min(100%, calc((100vh - 60px) * 16 / 9));
+      aspect-ratio: 16 / 9;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .progress-track {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 5px;
+      background: rgba(127, 127, 127, 0.18);
+      z-index: 10;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 10%;
+      background: linear-gradient(90deg, var(--cyan), var(--emerald));
+      transition: width 240ms ease;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      padding: 28px 42px 26px;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      overflow: hidden;
+    }
+
+    .slide.active { display: flex; }
+
+    .slide-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+
+    .slide-kicker {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--cyan);
+      margin-bottom: 4px;
+    }
+
+    h1, h2, h3, p { margin: 0; }
+
+    h1 {
+      font-size: clamp(38px, 4.3vw, 60px);
+      line-height: 1.08;
+      letter-spacing: -0.025em;
+    }
+
+    h2 {
+      font-size: clamp(26px, 3.0vw, 42px);
+      line-height: 1.12;
+      letter-spacing: -0.02em;
+    }
+
+    h3 {
+      font-size: clamp(19px, 1.85vw, 25px);
+      line-height: 1.2;
+    }
+
+    .time-badge {
+      flex-shrink: 0;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+
+    .slide-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 14px;
+      min-height: 0;
+    }
+
+    .slide-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      align-items: stretch;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    .card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .card.compact {
+      padding: 12px 16px;
+      gap: 4px;
+    }
+
+    .card.accent-cyan { border-top: 4px solid var(--cyan); }
+    .card.accent-emerald { border-top: 4px solid var(--emerald); }
+    .card.accent-amber { border-top: 4px solid var(--amber); }
+    .card.accent-coral { border-top: 4px solid var(--coral); }
+    .card.accent-purple { border-top: 4px solid var(--purple); }
+
+    .tag {
+      display: inline-block;
+      align-self: flex-start;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 7px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .tag-cyan { background: rgba(88, 166, 255, 0.16); color: var(--cyan); }
+    .tag-emerald { background: rgba(63, 185, 80, 0.16); color: var(--emerald); }
+    .tag-amber { background: rgba(210, 153, 34, 0.18); color: var(--amber); }
+    .tag-coral { background: rgba(248, 81, 73, 0.16); color: var(--coral); }
+
+    ul {
+      margin: 4px 0 0;
+      padding-left: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    li, .body-text {
+      font-size: clamp(17px, 1.6vw, 22px);
+      line-height: 1.35;
+      color: var(--text);
+    }
+
+    .muted { color: var(--muted); }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    .diagram-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 0;
+    }
+
+    .diagram-wrap img {
+      width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .banner-line {
+      font-size: clamp(17px, 1.55vw, 21px);
+      font-weight: 600;
+      text-align: center;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-left: 5px solid var(--emerald);
+      padding: 12px 18px;
+      border-radius: 10px;
+    }
+
+    .cmd-bar {
+      font-family: var(--font-mono);
+      font-size: clamp(16px, 1.45vw, 20px);
+      font-weight: 700;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-left: 5px solid var(--emerald);
+      padding: 14px 18px;
+      border-radius: 10px;
+      color: var(--emerald);
+    }
+
+    /* Hero slide */
+    .hero-center {
+      justify-content: center;
+      gap: 24px;
+    }
+
+    .hero-quote {
+      font-size: clamp(22px, 2.4vw, 32px);
+      font-weight: 700;
+      color: var(--cyan);
+    }
+
+    .hero-sub {
+      font-size: clamp(18px, 1.8vw, 24px);
+      line-height: 1.4;
+      color: var(--muted);
+      max-width: 62ch;
+    }
+
+    .stat-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+    }
+
+    .stat-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+
+    .stat-val {
+      font-family: var(--font-mono);
+      font-size: clamp(26px, 2.7vw, 38px);
+      font-weight: 800;
+      color: var(--emerald);
+    }
+
+    .stat-lbl {
+      font-size: clamp(15px, 1.3vw, 18px);
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* KV prompt stack (Slide 7) */
+    .kv-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .kv-block {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      background: var(--surface);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: clamp(16px, 1.45vw, 20px);
+    }
+
+    .kv-block.static { border-left: 5px solid var(--emerald); }
+    .kv-block.dynamic { border-left: 5px solid var(--amber); }
+
+    /* Bottom presenter HUD */
+    .hud {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 42px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--muted);
+      z-index: 30;
+    }
+
+    .hud-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hud button {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 13px;
+      cursor: pointer;
+      font-family: var(--font-sans);
+    }
+
+    .hud button:hover {
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+
+    .hud-mono {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    /* Speaker notes drawer */
+    .notes-drawer {
+      position: fixed;
+      right: 18px;
+      bottom: 52px;
+      width: min(640px, calc(100vw - 36px));
+      max-height: 55vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1.5px solid var(--cyan);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      padding: 16px 20px;
+      z-index: 40;
+      display: none;
+    }
+
+    .notes-drawer.open { display: block; }
+
+    .notes-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .notes-text {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 15px;
+      line-height: 1.5;
+      color: var(--text);
+    }
+
+    .notes-text .note-lead {
+      font-weight: 700;
+      color: var(--cyan);
+      font-size: 16px;
+    }
+
+    .notes-text ul {
+      margin: 0;
+      padding-left: 20px;
+      gap: 6px;
+    }
+
+    .notes-text li {
+      font-size: 15px;
+      line-height: 1.45;
+    }
+
+    .notes-text .note-cue {
+      background: var(--surface-2);
+      border-left: 3px solid var(--emerald);
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+
+    .notes-text .note-next {
+      background: var(--surface-2);
+      border-left: 3px solid var(--amber);
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .notes-warn {
+      background: rgba(210, 153, 34, 0.16);
+      border: 1px solid var(--amber);
+      color: var(--amber);
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 8px;
+      display: none;
+    }
+
+    /* Slide overview modal */
+    .overview-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 12, 0.88);
+      z-index: 50;
+      display: none;
+      padding: 28px;
+      overflow-y: auto;
+    }
+
+    .overview-modal.open { display: block; }
+
+    .overview-grid {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 14px;
+    }
+
+    .ov-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .ov-card.current { border-color: var(--cyan); box-shadow: 0 0 0 1px var(--cyan); }
+    .ov-card:hover { border-color: var(--emerald); }
+
+    @media print {
+      @page { size: landscape; margin: 0.25in; }
+      html, body {
+        background: #ffffff !important;
+        color: #111827 !important;
+        overflow: visible !important;
+        height: auto !important;
+      }
+      .hud, .notes-drawer, .overview-modal, .progress-track { display: none !important; }
+      .deck-viewport { display: block; padding: 0; height: auto; width: auto; }
+      .stage {
+        width: 100%;
+        aspect-ratio: auto;
+        border: none;
+        box-shadow: none;
+        background: transparent;
+        overflow: visible;
+      }
+      .slide {
+        position: relative !important;
+        display: flex !important;
+        page-break-after: always;
+        break-after: page;
+        border: 1px solid #d0d7de;
+        border-radius: 10px;
+        min-height: 6.9in;
+        margin-bottom: 12px;
+        background: #ffffff !important;
+      }
+      .slide:last-child { page-break-after: auto; break-after: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="deck-viewport">
+    <main class="stage" aria-live="polite">
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+      <!-- SLIDE 1 -->
+      <section class="slide active" data-title="Title &amp; Vision" data-time="0:00–0:40">
+        <div class="slide-header">
+          <div>
+            <div class="slide-kicker">UserLevelAssistant (ula / ulad)</div>
+            <h1>Give the AI Its Own Desk, Not Your Chair</h1>
+          </div>
+          <span class="time-badge">0:00 – 0:40</span>
+        </div>
+        <div class="slide-body hero-center">
+          <p class="hero-quote">OS-Isolated, Zero-Root-First, Model-Agnostic System Agent</p>
+          <p class="hero-sub">
+            Autonomous Linux diagnostics, driver setup, and GUI troubleshooting—without touching your screen, leaking secrets, or locking you into one vendor.
+          </p>
+          <div class="stat-strip">
+            <div class="stat-box"><div class="stat-val">&lt;15 MB</div><div class="stat-lbl">Idle daemon RAM</div></div>
+            <div class="stat-box"><div class="stat-val">0% CPU</div><div class="stat-lbl">Idle video stream</div></div>
+            <div class="stat-box"><div class="stat-val">5 Layers</div><div class="stat-lbl">Secret &amp; DLP defense</div></div>
+            <div class="stat-box"><div class="stat-val">10 + 5 min</div><div class="stat-lbl">Talk + Live Demo</div></div>
+          </div>
+        </div>
+        <div class="slide-footer">
+          <span>UserLevelAssistant (`ula`)</span>
+          <span>1 / 10</span>
+        </div>
+        <template class="slide-notes">
+          <div class="note-lead">Key message: Treat an AI sysadmin like a junior teammate—give it its own OS user account and virtual desk, not your own keyboard and root shell.</div>
+          <ul>
+            <li><strong>Hook (10s):</strong> Today's system assistants either make you copy-paste 30 commands or run inside your own desktop with broad root access.</li>
+            <li><strong>What ULA is (20s):</strong> A static Go daemon plus 19 compiled C helpers that runs as its own isolated user (<code>ula</code>) on its own virtual monitor (<code>:99</code>).</li>
+            <li><strong>Footprint:</strong> Under 15 MB idle RAM and 0% video CPU when nobody is watching—designed even for older hardware.</li>
+          </ul>
+          <div class="note-cue"><strong>Point to:</strong> The 4 metric boxes at the bottom—especially <code>&lt;15 MB</code> and <code>0% CPU</code>.</div>
+          <div class="note-next"><strong>Transition:</strong> "To see why we built it this way, let's look at the four failure modes it solves."</div>
+        </template>
+      </section>
+
+      <!-- SLIDE 2 -->
+      <section class="slide" data-title="The Problem" data-time="0:40–1:40">
+        <div class="slide-header">
+          <div>
+            <div class="slide-kicker">Motivation</div>
+            <h2>Why Today's AI Assistants Struggle with OS Admin</h2>
+          </div>
+          <span class="time-badge">0:40 – 1:40</span>
+        </div>
+        <div class="slide-body">
+          <div class="grid-2">
+            <div class="card accent-coral">
+              <span class="tag tag-coral">1. Desktop Hijacking</span>
+              <h3>Fights Over Your Mouse</h3>
+              <p class="body-text muted">Runs inside <code>:0</code> / Wayland and blocks your real work.</p>
+            </div>
+            <div class="card accent-amber">
+              <span class="tag tag-amber">2. Broad Root Blast Radius</span>
+              <h3>Unrestricted <code>sudo</code> &amp; Shell</h3>
+              <p class="body-text muted">One bad command can wipe packages, disks, or firewalls.</p>
+            </div>
+            <div class="card accent-purple">
+              <span class="tag tag-cyan">3. Credential Leakage</span>
+              <h3>Secrets Flow to Prompts</h3>
+              <p class="body-text muted">Reads <code>/etc/shadow</code>, <code>~/.ssh</code>, or Wi-Fi keys directly.</p>
+            </div>
+            <div class="card accent-cyan">
+              <span class="tag tag-emerald">4. Quota &amp; Token Bloat</span>
+              <h3>Rediscovers Everything</h3>
+              <p class="body-text muted">Dumps 2,000-line logs and stalls on <code>HTTP 429</code> caps.</p>
+            </div>
+          </div>
+        </div>
+        <div class="slide-footer">
+          <span>Problem Statement</span>
+          <span>2 / 10</span>
+        </div>
+        <template class="slide-notes">
+          <div class="note-lead">Key message: Real OS administration fails when an agent shares your desktop, holds raw root, sees plaintext secrets, and wastes tokens.</div>
+          <ul>
+            <li><strong>Desktop Hijacking:</strong> If an agent clicks buttons on your live session, you lose control of your own computer while it works.</li>
+            <li><strong>Blast Radius:</strong> Giving an LLM raw <code>sudo</code>, <code>apt</code>, or <code>bash</code> means one hallucination or prompt injection can break the host.</li>
+            <li><strong>Secret Leakage:</strong> Once <code>~/.ssh</code> or a Wi-Fi PSK hits stdout, it lands in cloud LLM payloads and log files.</li>
+            <li><strong>Token Bloat:</strong> Re-running <code>lscpu</code> and pasting raw <code>dmesg</code> logs burns free/rolling quotas fast.</li>
+          </ul>
+          <div class="note-cue"><strong>Point to:</strong> Cards 1 → 4 clockwise—keep it brisk (~12 seconds per card).</div>
+          <div class="note-next"><strong>Transition:</strong> "ULA fixes all four by separating who decides, who executes, and who approves."</div>
+        </template>
+      </section>
+
+      <!-- SLIDE 3 -->
+      <section class="slide" data-title="Core Architecture" data-time="1:40–2:50">
+        <div class="slide-header">
+          <div>
+            <div class="slide-kicker">Architecture</div>
+            <h2>Split Control Plane, Isolated Worker &amp; Human Gate</h2>
+          </div>
+          <span class="time-badge">1:40 – 2:50</span>
+        </div>
+        <div class="slide-body">
+          <div class="diagram-wrap">
+            <img src="diagrams/01_architecture.svg" alt="Multi-UID Architecture Diagram">
+          </div>
+          <div class="grid-3">
+            <div class="card compact accent-cyan">
+              <h3><code>UID ulad</code> Control Plane</h3>
+              <p class="body-text muted">Owns LLM router, DLP &amp; vault</p>
+            </div>
+            <div class="card compact accent-emerald">
+              <h3><code>UID ula</code> Worker</h3>
+              <p class="body-text muted">Zero outbound net, no <code>ptrace</code></p>
+            </div>
+            <div class="card compact accent-amber">
+              <h3><code>SO_PEERCRED</code> Gate</h3>
+              <p class="body-text muted">AI can never self-approve</p>
+            </div>
+          </div>
+        </div>
+        <div class="slide-footer">
+          <span>Multi-UID &amp; Cgroup Isolation</span>
+          <span>3 / 10</span>
+        </div>
+        <template class="slide-notes">
+          <div class="note-lead">Key message: ULA splits trust across three OS identities enforced by the Linux kernel, not prompt instructions.</div>
+          <ul>
+            <li><strong>Left — Human Operator (<code>ula-operator</code>):</strong> Connects over <code>operator.sock</code> using kernel <code>SO_PEERCRED</code> UID/GID checks. The AI cannot open this socket or self-approve tasks.</li>
+            <li><strong>Center — <code>ulad</code> (<code>UID ulad</code>, <code>GID ula-net</code>):</strong> The only process allowed to talk to LLMs, scrub secrets via DLP, and stream video.</li>
+            <li><strong>Right — <code>ula-worker</code> (<code>UID ula</code>):</strong> Runs inside <code>ula-worker.slice</code> with zero outbound TCP/UDP and cannot <code>ptrace</code> <code>ulad</code> or read its memory.</li>
+          </ul>
+          <div class="note-cue"><strong>Point to:</strong> The red dashed <strong>UID isolation line</strong> between <code>ulad</code> and <code>ula-worker</code> in the diagram.</div>
+          <div class="note-next"><strong>Transition:</strong> "Now, how does that isolated worker inspect hardware or fix packages without root?"</div>
+        </template>
+      </section>
+
+      <!-- SLIDE 4 -->
+      <section class="slide" data-title="3-Tier Privilege Ladder" data-time="2:50–4:05">
+        <div class="slide-header">
+          <div>
+            <div class="slide-kicker">Least Privilege</div>
+            <h2>Zero-Root-First: 3-Tier Modular Helper Ladder</h2>
+          </div>
+          <span class="time-badge">2:50 – 4:05</span>
+        </div>
+        <div class="slide-body">
+          <div class="diagram-wrap">
+            <img src="diagrams/02_privilege_ladder.svg" alt="3-Tier Privilege Ladder">
+          </div>
+          <div class="banner-line">
+            Every C11 helper in <code>/usr/local/libexec/ula/</code> self-confines with <code>PR_SET_NO_NEW_PRIVS</code>, Landlock &amp; <code>seccomp-BPF</code>
+          </div>
+        </div>
+        <div class="slide-footer">
+          <span>Reference: PRIVILEGE_TIERS.md</span>
+          <span>4 / 10</span>
+        </div>
+        <template class="slide-notes">
+          <div class="note-lead">Key message: Classic UNIX modularity—instead of one big root wrapper, every action takes the lowest privilege tier possible.</div>
+          <ul>
+            <li><strong>Tier A (Default, Unprivileged):</strong> Uses safe groups (<code>video</code>, <code>audio</code>, <code>rfkill</code>) and probes like <code>ula-hw-probe</code>. High-risk groups like <code>input</code>, <code>disk</code>, and <code>systemd-journal</code> are explicitly banned.</li>
+            <li><strong>Tier B (Zero <code>UID 0</code>):</strong> Tiny single-purpose C11 binaries with one <code>setcap</code> or <code>setgid</code>—and before parsing flags, each helper locks itself down with <strong>Landlock</strong> and <strong>seccomp-BPF</strong>.</li>
+            <li><strong>Tier C (Narrow Root):</strong> Only 6 discrete root helpers exist, run by a root broker that takes jobs from <code>ulad</code> alone; the AI user has no <code>sudo</code>. Raw <code>apt</code>, <code>pacman</code>, or <code>dd</code> are never allowed.</li>
+          </ul>
+          <div class="note-cue"><strong>Point to:</strong> The red box under Tier C (<code>No raw apt / pacman / dd</code>) and the Landlock+seccomp banner at the bottom.</div>
+          <div class="note-next"><strong>Transition:</strong> "Even with tight privileges, what stops secrets from leaking into prompts or logs?"</div>
+        </template>
+      </section>
+
+      <!-- SLIDE 5 -->
+      <section class="slide" data-title="5-Layer Secret Defense" data-time="4:05–5:15">
+        <div class="slide-header">
+          <div>
+            <div class="slide-kicker">Security &amp; Privacy</div>
+            <h2>5-Layer Zero-Secret-Exposure ("Sealed Envelopes")</h2>
+          </div>
+          <span class="time-badge">4:05 – 5:15</span>
+        </div>
+        <div class="slide-body">
+          <div class="diagram-wrap">
+            <img src="diagrams/03_secret_shield.svg" alt="Blind Secret Injection and DLP Shield">
+          </div>
+          <div class="grid-3">
+            <div class="card compact accent-cyan">
+              <h3>Aho-Corasick DLP</h3>
+              <p class="body-text muted">Scrubs prompts, logs &amp; Web UI</p>
+            </div>
+            <div class="card compact accent-coral">
+              <h3><code>nftables</code> Drop</h3>
+              <p class="body-text muted">Docs via <code>AF_UNIX</code> proxy only</p>
+            </div>
+            <div class="card compact accent-emerald">
+              <h3>Sanitized Replay</h3>
+              <p class="body-text muted">Placeholders only in git &amp; scripts</p>
+            </div>
+          </div>
+        </div>
+        <div class="slide-footer">
+          <span>Safe Even with Cloud LLMs</span>
+          <span>5 / 10</span>
+        </div>
+        <template class="slide-notes">
+          <div class="note-lead">Key message: Give the AI the label on the sealed envelope, never the password inside—even when using a cloud LLM.</div>
+          <ul>
+            <li><strong>Layer 1–2 (Vault + Blind Injection):</strong> You put <code>wifi_psk</code> into a root-only vault. The AI only sees <code>{{ULA_SECRET:wifi_psk}}</code> and writes a template; <code>ula-etc-patch</code> substitutes the real bytes strictly in root memory into a <code>0600</code> file.</li>
+            <li><strong>Layer 3 (Pre-Flight DLP):</strong> <code>ulad</code> builds an in-memory Aho-Corasick matcher from vaulted values plus PEM/token regexes—redacting accidents before prompts, logs, or Web UI.</li>
+            <li><strong>Layer 4–5 (Egress + Git):</strong> <code>nftables</code> blocks worker outbound sockets (docs go via an <code>AF_UNIX</code> read-only proxy), and git snapshots ignore keys.</li>
+          </ul>
+          <div class="note-cue"><strong>Point to:</strong> The split path in the diagram: <em>Label Only</em> going up to AI Brain vs. <em>Root RAM</em> going straight to <code>wpa_supplicant.conf</code>.</div>
+          <div class="note-next"><strong>Transition:</strong> "Next, let's see how the AI interacts with terminals and GUIs without touching your screen."</div>
+        </template>
+      </section>
+
+      <!-- SLIDE 6 -->
+      <section class="slide" data-title="Virtual Display :99" data-time="5:15–6:20">
+        <div class="slide-header">
+          <div>
+            <div class="slide-kicker">Virtual Screen &amp; GUI</div>
+            <h2>Isolated <code>:99</code> Screen, Zero-Idle Stream &amp; Curved Pointer</h2>
+          </div>
+          <span class="time-badge">5:15 – 6:20</span>
+        </div>
+        <div class="slide-body">
+          <div class="diagram-wrap">
+            <img src="diagrams/04_virtual_desktop_loop.svg" alt="Isolated X11 :99 Virtual Screen and Curved Mouse">
+          </div>
+          <div class="grid-3">
+            <div class="card compact accent-emerald">
+              <h3>~30 MB RAM</h3>
+              <p class="body-text muted"><code>Xvfb :99</code> + <code>i3wm</code> + <code>tmux</code></p>
+            </div>
+            <div class="card compact accent-cyan">
+              <h3>4-Tier <code>ula-see</code></h3>
+              <p class="body-text muted">Tree → Widgets → OCR → SoM</p>
+            </div>
+            <div class="card compact accent-amber">
+              <h3>Human Kinematics</h3>
+              <p class="body-text muted">Bézier + Fitts + <code>seat-ula</code></p>
+            </div>
+          </div>
+        </div>
+        <div class="slide-footer">
+          <span>Visible in VLC &amp; Web UI • Text &amp; Vision LLMs</span>
+          <span>6 / 10</span>
+        </div>
+        <template class="slide-notes">
+          <div class="note-lead">Key message: Your physical desktop stays 100% yours while the AI works inside a ~30 MB virtual X11 display that you can peek into anytime.</div>
+          <ul>
+            <li><strong>Minimal Stack:</strong> <code>Xvfb :99</code> + <code>i3wm</code> + <code>tmux</code>. <code>ula-see</code> and <code>ula-gui</code> hard-block <code>:0</code> so they can never touch your session.</li>
+            <li><strong>Works with Text-Only LLMs:</strong> <code>ula-see</code> reads window trees and numbered widgets (<code>#1 Apply</code>) first, masking password boxes to <code>[MASKED_FIELD]</code> before falling back to OCR or Set-of-Mark images.</li>
+            <li><strong>Human-Kinematics Pointer:</strong> Moves along a Cubic Bézier arc with Fitts's Law timing and a minimum-jerk velocity curve—and FFmpeg streams to VLC or the Web UI only while a viewer is connected (<strong>0% idle CPU</strong>).</li>
+          </ul>
+          <div class="note-cue"><strong>Point to:</strong> Left box (<em>Your Desktop Untouched</em>), the green dashed curved arrow to <code>#1 Apply</code>, and <em>0% Idle CPU</em> on the right.</div>
+          <div class="note-next"><strong>Transition:</strong> "What LLM powers those decisions, and how do we keep token cost flat?"</div>
+        </template>
+      </section>
+
+      <!-- SLIDE 7 -->
+      <section class="slide" data-title="BrainBackend &amp; Prompts" data-time="6:20–7:25">
+        <div class="slide-header">
+          <div>
+            <div class="slide-kicker">LLM Orchestration</div>
+            <h2>Any Brain + O(1) KV-Cache Prompts</h2>
+          </div>
+          <span class="time-badge">6:20 – 7:25</span>
+        </div>
+        <div class="slide-body">
+          <div class="grid-2">
+            <div class="card accent-purple">
+              <span class="tag tag-cyan">4 Brain Transports</span>
+              <h3>Bring Your Own Model</h3>
+              <ul>
+                <li><code>http_api</code> — Gemini, OpenAI, OpenRouter</li>
+                <li><code>oauth_device</code> — Headless RFC 8628</li>
+                <li><code>cli_bridge</code> — <code>agy</code> / <code>claude</code> / <code>codex</code></li>
+                <li><code>local_lan</code> — Ollama / <code>llama-server</code></li>
+                <li><strong>Auto-Sleep</strong> on <code>HTTP 429</code> reset</li>
+              </ul>
+            </div>
+            <div class="card accent-emerald">
+              <span class="tag tag-emerald">75–90% Cache Hit • ~1k tok/turn</span>
+              <h3>Static-to-Dynamic Prefix</h3>
+              <div class="kv-stack">
+                <div class="kv-block static"><span><strong>1. Static Core</strong> (Rules &amp; JSON)</span><code>~260</code></div>
+                <div class="kv-block static"><span><strong>2. FactSheet</strong> (0 discovery turns)</span><code>~180</code></div>
+                <div class="kv-block static"><span><strong>3. JIT Tools</strong> (Event-filtered)</span><code>~150</code></div>
+                <div class="kv-block dynamic"><span><strong>4. 1-Line Action Ledger</strong></span><code>~20/step</code></div>
+                <div class="kv-block dynamic"><span><strong>5. 2-Turn Window</strong> + <code>ula-slice</code></span><code>~350</code></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="slide-footer">
+          <span>Reference: PROMPT_AND_CONTEXT.md</span>
+          <span>7 / 10</span>
+        </div>
+        <template class="slide-notes">
+          <div class="note-lead">Key message: Plug in any cloud key, consumer subscription, or local LAN model—and keep every turn around 1,000 tokens.</div>
+          <ul>
+            <li><strong>Left (BrainBackend):</strong> Supports API keys, headless device-code OAuth, existing CLI subscriptions isolated under <code>UID ulad</code>, or 100% offline LAN Ollama/llama.cpp. On <code>HTTP 429</code> rolling caps, it checkpoints, sleeps, and resumes automatically.</li>
+            <li><strong>Right (Token-Miser Prompt):</strong> Blocks 1–3 stay byte-identical across turns (pre-computed hardware/OS <code>FactSheet</code> saves 3–5 discovery turns, and GUI tools load only when a window opens), giving a <strong>75–90% KV-cache hit rate</strong>.</li>
+            <li><strong>Bounded Tail:</strong> Older steps collapse to 1-line ledger entries, and outputs over 30 lines are sliced deterministically.</li>
+          </ul>
+          <div class="note-cue"><strong>Point to:</strong> The green static prefix bars (Blocks 1–3) vs. the amber dynamic tail (Blocks 4–5).</div>
+          <div class="note-next"><strong>Transition:</strong> "Now let's trace what happens from task start to rollback and fleet replay."</div>
+        </template>
+      </section>
+
+      <!-- SLIDE 8 -->
+      <section class="slide" data-title="Lifecycle &amp; Replay" data-time="7:25–8:20">
+        <div class="slide-header">
+          <div>
+            <div class="slide-kicker">Reliability &amp; Reproducibility</div>
+            <h2>Task Lifecycle, Atomic Rollback &amp; Fleet Replay</h2>
+          </div>
+          <span class="time-badge">7:25 – 8:20</span>
+        </div>
+        <div class="slide-body">
+          <div class="diagram-wrap">
+            <img src="diagrams/05_lifecycle_replay.svg" alt="Task Lifecycle, Rollback, and Replay Pipeline">
+          </div>
+          <div class="grid-3">
+            <div class="card compact accent-cyan">
+              <h3>Crash-Safe Store</h3>
+              <p class="body-text muted">Survives daemon restarts</p>
+            </div>
+            <div class="card compact accent-coral">
+              <h3>1-Command Rollback</h3>
+              <p class="body-text muted">Restores pre-task <code>/etc</code></p>
+            </div>
+            <div class="card compact accent-emerald">
+              <h3>Zero-AI Replay</h3>
+              <p class="body-text muted">Idempotent <code>reproduce.sh</code></p>
+            </div>
+          </div>
+        </div>
+        <div class="slide-footer">
+          <span>Full Audit Trail: audit.jsonl • session.log • terminal.cast</span>
+          <span>8 / 10</span>
+        </div>
+        <template class="slide-notes">
+          <div class="note-lead">Key message: Every state change is persisted, snapshot-backed, human-gated when needed, and compiled into a zero-AI script.</div>
+          <ul>
+            <li><strong>Steps 1–2:</strong> Tasks persist atomically in <code>state.json</code>; before touching <code>/etc</code>, ULA commits a sanitized pre-task git snapshot.</li>
+            <li><strong>Steps 3–4:</strong> Tier C actions pause at <code>ula approve</code> for human sign-off, then execute with full DLP-scrubbed logs and Asciinema <code>terminal.cast</code>.</li>
+            <li><strong>Step 5 + Rollback:</strong> Need to undo? <code>ula rollback &lt;task-id&gt;</code> reverts cleanly. Want to clone the fix to 20 machines? Run the generated <code>reproduce.sh</code> without any AI.</li>
+          </ul>
+          <div class="note-cue"><strong>Point to:</strong> Steps 1 → 5 left-to-right, then trace the red dashed <code>ula rollback</code> arc back to Snapshot.</div>
+          <div class="note-next"><strong>Transition:</strong> "Here is what is already built and verified today versus what comes next."</div>
+        </template>
+      </section>
+
+      <!-- SLIDE 9 -->
+      <section class="slide" data-title="Status &amp; Roadmap" data-time="8:20–9:15">
+        <div class="slide-header">
+          <div>
+            <div class="slide-kicker">Engineering Status</div>
+            <h2>Verified Today vs. Roadmap</h2>
+          </div>
+          <span class="time-badge">8:20 – 9:15</span>
+        </div>
+        <div class="slide-body">
+          <div class="grid-2">
+            <div class="card accent-emerald">
+              <span class="tag tag-emerald">Built Today (POC + MVP M1)</span>
+              <h3>Working Linux Stack</h3>
+              <ul>
+                <li><strong>3 Go Binaries</strong>: <code>ulad</code>, <code>ula-worker</code>, <code>ula</code></li>
+                <li><strong>19 C11 Helpers</strong>: Landlock + <code>seccomp-BPF</code></li>
+                <li><strong>MVP M1</strong>: Web auth, approval gate, <code>rollback</code>, <code>SIGHUP</code> DLP, quota sleep</li>
+                <li><strong>Docker <code>:99</code> Sandbox</strong> + automated tests</li>
+              </ul>
+            </div>
+            <div class="card accent-cyan">
+              <span class="tag tag-cyan">Next (MVP M2–M5 &amp; Phase 3)</span>
+              <h3>Full Toolbelt &amp; Cross-OS PAL</h3>
+              <ul>
+                <li><strong>M2–M3</strong>: +3 Tier C &amp; +14 Tier B helpers</li>
+                <li><strong>M4</strong>: FreeBSD / OpenBSD (<code>doas</code>, <code>pf</code>, Capsicum)</li>
+                <li><strong>M5</strong>: <code>ula doctor</code>, <code>.pkg.tar.zst</code>/<code>.deb</code>, live ISOs</li>
+                <li><strong>Phase 3</strong>: macOS &amp; Windows PAL backends</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="slide-footer">
+          <span>Roadmap: plans/MVP_PLAN.md</span>
+          <span>9 / 10</span>
+        </div>
+        <template class="slide-notes">
+          <div class="note-lead">Key message: The core architecture, security boundaries, and control plane are already working and tested—not just a slide deck.</div>
+          <ul>
+            <li><strong>Left (Today):</strong> Phase 1 Vertical-Slice POC plus MVP Milestone 1 are complete: 3 static Go binaries, 19 Landlock/seccomp C helpers, Web UI token auth, Tier C approval gate, rollback, SIGHUP DLP reload, and the Docker <code>:99</code> sandbox.</li>
+            <li><strong>Right (Next):</strong> Milestones 2–5 add the remaining 17 specialized helpers, FreeBSD/OpenBSD support (<code>doas</code>/<code>pf</code>/Capsicum), <code>ula doctor</code>, native Arch/Debian packages, and bootable rescue ISOs, followed by macOS &amp; Windows PALs.</li>
+          </ul>
+          <div class="note-cue"><strong>Point to:</strong> Left column (Built Today) first, briefly scan Right column (Next).</div>
+          <div class="note-next"><strong>Transition:</strong> "Let's prove all of this live in five minutes."</div>
+        </template>
+      </section>
+
+      <!-- SLIDE 10 -->
+      <section class="slide" data-title="5-Minute Live Demo" data-time="9:15–10:00">
+        <div class="slide-header">
+          <div>
+            <div class="slide-kicker">Live Demonstration</div>
+            <h2>5-Minute Live Demo (4 Beats)</h2>
+          </div>
+          <span class="time-badge">9:15 – 10:00</span>
+        </div>
+        <div class="slide-body">
+          <div class="grid-2">
+            <div class="card accent-coral">
+              <span class="tag tag-coral">Beat 1 • 1:00</span>
+              <h3>Kernel Security Boundaries</h3>
+              <p class="body-text muted"><code>/etc/shadow</code>, <code>ulad.service</code> &amp; <code>dmesg --clear</code> denied; <code>ula-hw-probe</code> passes.</p>
+            </div>
+            <div class="card accent-cyan">
+              <span class="tag tag-cyan">Beat 2 • 1:30</span>
+              <h3>Rescue &amp; <code>:99</code> Curved GUI</h3>
+              <p class="body-text muted"><code>ula ask --wait "full workstation rescue tour"</code> + mouse trace.</p>
+            </div>
+            <div class="card accent-emerald">
+              <span class="tag tag-emerald">Beat 3 • 1:15</span>
+              <h3>Blind Secret &amp; Rollback</h3>
+              <p class="body-text muted">Vault <code>wifi_psk</code> → <code>0600</code> patch → 0 log leaks → <code>ula rollback</code>.</p>
+            </div>
+            <div class="card accent-amber">
+              <span class="tag tag-amber">Beat 4 • 1:15</span>
+              <h3>Approval Gate &amp; Export</h3>
+              <p class="body-text muted"><code>awaiting_approval</code> → <code>ula approve</code> → <code>ula export</code> + <code>reproduce.sh</code>.</p>
+            </div>
+          </div>
+          <div class="cmd-bar">
+            $ ./plans/presentation/run-demo.sh --local &nbsp;&nbsp;# or --docker for live :99 + VLC
+          </div>
+        </div>
+        <div class="slide-footer">
+          <span>See plans/presentation/DEMO_GUIDE.md</span>
+          <span>10 / 10</span>
+        </div>
+        <template class="slide-notes">
+          <div class="note-lead">Key message: Four quick, concrete proofs in five minutes—no hand-waving.</div>
+          <ul>
+            <li><strong>Beat 1 (1:00):</strong> Prove <code>ula-fs</code>, <code>ula-svc</code>, and <code>ula-dmesg</code> deny forbidden actions while <code>ula-hw-probe</code> collects facts at zero token cost.</li>
+            <li><strong>Beat 2 (1:30):</strong> Run an 8-step workstation rescue + curved <code>:99</code> mouse trajectory.</li>
+            <li><strong>Beat 3 (1:15):</strong> Inject <code>wifi_psk</code> blindly into a <code>0600</code> config, verify zero plaintext in logs, then roll back cleanly.</li>
+            <li><strong>Beat 4 (1:15):</strong> Watch a Tier C package install pause for <code>ula approve</code>, then export the sanitized bundle and <code>reproduce.sh</code>.</li>
+          </ul>
+          <div class="note-cue"><strong>Action:</strong> Switch to your terminal window and run <code>./plans/presentation/run-demo.sh --local</code> (or <code>--docker</code>).</div>
+        </template>
+      </section>
+    </main>
+  </div>
+
+  <!-- Presenter Notes Drawer -->
+  <aside class="notes-drawer" id="notesDrawer" aria-label="Speaker Notes">
+    <div class="notes-title">
+      <span id="notesHeader">Speaker Notes</span>
+      <button type="button" id="closeNotesBtn" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;">✕</button>
+    </div>
+    <div class="notes-warn" id="notesWarn"></div>
+    <div class="notes-text" id="notesText"></div>
+  </aside>
+
+  <!-- Slide Overview Modal -->
+  <div class="overview-modal" id="overviewModal" aria-label="Slide Overview">
+    <div class="overview-grid" id="overviewGrid"></div>
+  </div>
+
+  <!-- Bottom HUD -->
+  <footer class="hud">
+    <div class="hud-group">
+      <button type="button" id="prevBtn" title="Previous slide (Left / PageUp)">← Prev</button>
+      <span class="hud-mono" id="hudCounter">1 / 10</span>
+      <button type="button" id="nextBtn" title="Next slide (Right / Space)">Next →</button>
+      <span id="hudTitle" class="muted">Title &amp; Vision</span>
+    </div>
+    <div class="hud-group">
+      <span class="muted">←/→ Nav • S Notes • P Presenter • O Grid • T Theme • F Full • Ctrl+P PDF</span>
+      <button type="button" id="notesBtn" title="Toggle inline speaker notes (S)">Notes</button>
+      <button type="button" id="presenterBtn" title="Open dual-screen Presenter Console (P)">Presenter</button>
+      <button type="button" id="overviewBtn" title="Slide overview (O)">Grid</button>
+      <button type="button" id="themeBtn" title="Toggle dark/light theme (T)">Theme</button>
+      <button type="button" id="timerBtn" class="hud-mono" title="Click or press R to reset 10:00 timer">00:00 / 10:00</button>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const slides = Array.from(document.querySelectorAll('.slide'));
+      const total = slides.length;
+      const progressFill = document.getElementById('progressFill');
+      const hudCounter = document.getElementById('hudCounter');
+      const hudTitle = document.getElementById('hudTitle');
+      const notesDrawer = document.getElementById('notesDrawer');
+      const notesHeader = document.getElementById('notesHeader');
+      const notesWarn = document.getElementById('notesWarn');
+      const notesText = document.getElementById('notesText');
+      const overviewModal = document.getElementById('overviewModal');
+      const overviewGrid = document.getElementById('overviewGrid');
+      const timerBtn = document.getElementById('timerBtn');
+
+      let index = 0;
+      let timerStart = Date.now();
+      let timerPaused = false;
+      let pausedAccumMs = 0;
+      let pauseStartedAt = 0;
+      let presenterWin = null;
+      let presenterNoteSize = 20;
+
+      function parseHash() {
+        const raw = window.location.hash.replace('#', '');
+        const n = parseInt(raw, 10);
+        if (!Number.isNaN(n) && n >= 1 && n <= total) {
+          return n - 1;
+        }
+        return 0;
+      }
+
+      function getSlideNotesHTML(slideEl) {
+        const tpl = slideEl.querySelector('template.slide-notes');
+        return tpl ? tpl.innerHTML : '<p>No notes for this slide.</p>';
+      }
+
+      function getElapsedSec() {
+        const now = timerPaused ? pauseStartedAt : Date.now();
+        return Math.max(0, Math.floor((now - timerStart - pausedAccumMs) / 1000));
+      }
+
+      function pad2(n) {
+        return n < 10 ? '0' + n : String(n);
+      }
+
+      function formatTimerText(sec) {
+        const mm = Math.floor(sec / 60);
+        const ss = sec % 60;
+        return pad2(mm) + ':' + pad2(ss) + ' / 10:00';
+      }
+
+      function resetTimer() {
+        timerStart = Date.now();
+        timerPaused = false;
+        pausedAccumMs = 0;
+        pauseStartedAt = 0;
+        updateTimer();
+      }
+
+      function toggleTimerPause() {
+        if (timerPaused) {
+          pausedAccumMs += Date.now() - pauseStartedAt;
+          timerPaused = false;
+        } else {
+          pauseStartedAt = Date.now();
+          timerPaused = true;
+        }
+        updateTimer();
+      }
+
+      function renderOverview() {
+        overviewGrid.innerHTML = '';
+        slides.forEach((s, i) => {
+          const card = document.createElement('div');
+          card.className = 'ov-card' + (i === index ? ' current' : '');
+          card.innerHTML =
+            '<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-family:var(--font-mono);">' +
+            '<span>Slide ' + (i + 1) + '</span><span>' + (s.dataset.time || '') + '</span></div>' +
+            '<div style="font-weight:700;font-size:16px;">' + (s.dataset.title || '') + '</div>';
+          card.addEventListener('click', () => {
+            showSlide(i);
+            overviewModal.classList.remove('open');
+          });
+          overviewGrid.appendChild(card);
+        });
+      }
+
+      function syncPresenter() {
+        if (!presenterWin || presenterWin.closed) {
+          return;
+        }
+        const doc = presenterWin.document;
+        const active = slides[index];
+        const next = index + 1 < total ? slides[index + 1] : null;
+        const sec = getElapsedSec();
+
+        const elCounter = doc.getElementById('pCounter');
+        const elTitle = doc.getElementById('pTitle');
+        const elTime = doc.getElementById('pTime');
+        const elNotes = doc.getElementById('pNotes');
+        const elNextTitle = doc.getElementById('pNextTitle');
+        const elNextMeta = doc.getElementById('pNextMeta');
+        const elNextCue = doc.getElementById('pNextCue');
+        const elTimer = doc.getElementById('pTimer');
+        const elPause = doc.getElementById('pPauseBtn');
+
+        if (!elCounter) return;
+
+        elCounter.textContent = 'Slide ' + (index + 1) + ' / ' + total;
+        elTitle.textContent = active.dataset.title || '';
+        elTime.textContent = active.dataset.time || '';
+        elNotes.innerHTML = getSlideNotesHTML(active);
+        elNotes.style.fontSize = presenterNoteSize + 'px';
+
+        if (next) {
+          elNextTitle.textContent = 'Slide ' + (index + 2) + ': ' + (next.dataset.title || '');
+          elNextMeta.textContent = next.dataset.time || '';
+          const nextLead = next.querySelector('template.slide-notes')?.content?.querySelector('.note-lead');
+          elNextCue.textContent = nextLead ? nextLead.textContent : '';
+        } else {
+          elNextTitle.textContent = 'Up Next: Live 5-Minute Demo';
+          elNextMeta.textContent = '10:00 – 15:00';
+          elNextCue.textContent = 'Switch to terminal and run ./plans/presentation/run-demo.sh --local (or --docker).';
+        }
+
+        elTimer.textContent = formatTimerText(sec);
+        elTimer.style.color = sec > 600 ? '#f85149' : (sec > 510 ? '#d29922' : '#3fb950');
+        if (elPause) {
+          elPause.textContent = timerPaused ? 'Resume' : 'Pause';
+        }
+      }
+
+      function showSlide(nextIdx) {
+        index = Math.max(0, Math.min(total - 1, nextIdx));
+        slides.forEach((s, i) => s.classList.toggle('active', i === index));
+        const active = slides[index];
+        const pct = ((index + 1) / total) * 100;
+        progressFill.style.width = pct + '%';
+        hudCounter.textContent = (index + 1) + ' / ' + total;
+        hudTitle.textContent = active.dataset.title || '';
+        notesHeader.textContent = 'Speaker Notes — Slide ' + (index + 1) + ' (' + (active.dataset.time || '') + ')';
+        notesText.innerHTML = getSlideNotesHTML(active);
+        window.history.replaceState(null, '', '#' + (index + 1));
+        if (overviewModal.classList.contains('open')) {
+          renderOverview();
+        }
+        syncPresenter();
+      }
+
+      function openPresenterConsole() {
+        if (presenterWin && !presenterWin.closed) {
+          presenterWin.focus();
+          syncPresenter();
+          return;
+        }
+        const win = window.open('', 'ula-presenter-console', 'width=1080,height=760');
+        if (!win) {
+          notesWarn.style.display = 'block';
+          notesWarn.textContent = 'Popup blocked by browser: allow popups for this file to use the second-screen Presenter Console, or keep using this inline Notes drawer (S).';
+          notesDrawer.classList.add('open');
+          return;
+        }
+        notesWarn.style.display = 'none';
+        presenterWin = win;
+
+        const html = [
+          '<!DOCTYPE html>',
+          '<html lang="en"><head><meta charset="utf-8">',
+          '<title>ULA Presenter Console</title>',
+          '<style>',
+          '*{box-sizing:border-box}',
+          'html,body{margin:0;padding:0;height:100%;background:#0b0f14;color:#e6edf3;font-family:system-ui,-apple-system,"Ubuntu",sans-serif;}',
+          '.wrap{height:100vh;display:flex;flex-direction:column;padding:16px 20px;gap:14px;}',
+          '.top{display:flex;align-items:center;justify-content:space-between;gap:16px;background:#161b22;border:1px solid #30363d;border-radius:12px;padding:12px 18px;}',
+          '.top-left{display:flex;flex-direction:column;gap:4px;}',
+          '.kicker{font-family:ui-monospace,monospace;font-size:14px;font-weight:700;color:#58a6ff;}',
+          '.stitle{font-size:24px;font-weight:700;}',
+          '.top-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}',
+          '.timer{font-family:ui-monospace,monospace;font-size:28px;font-weight:800;color:#3fb950;margin-right:6px;}',
+          'button{background:#1f2630;color:#e6edf3;border:1px solid #30363d;border-radius:8px;padding:7px 12px;font-size:14px;font-weight:600;cursor:pointer;}',
+          'button:hover{border-color:#58a6ff;color:#58a6ff;}',
+          '.main{flex:1;min-height:0;display:grid;grid-template-columns:1.55fr 0.85fr;gap:14px;}',
+          '.panel{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:18px 22px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;}',
+          '.panel-lbl{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#9fb0c2;}',
+          '.notes{display:flex;flex-direction:column;gap:14px;line-height:1.48;font-size:20px;}',
+          '.notes .note-lead{color:#58a6ff;font-weight:700;font-size:1.06em;}',
+          '.notes ul{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;}',
+          '.notes .note-cue{background:#1f2630;border-left:4px solid #3fb950;padding:10px 12px;border-radius:8px;font-size:0.9em;}',
+          '.notes .note-next{background:#1f2630;border-left:4px solid #d29922;padding:10px 12px;border-radius:8px;font-size:0.9em;color:#c9d1d9;}',
+          '.notes code{font-family:ui-monospace,monospace;background:#0b0f14;border:1px solid #30363d;padding:1px 6px;border-radius:5px;font-size:0.9em;}',
+          '.next-title{font-size:21px;font-weight:700;color:#e6edf3;}',
+          '.next-meta{font-family:ui-monospace,monospace;font-size:14px;color:#d29922;font-weight:700;}',
+          '.next-cue{font-size:17px;line-height:1.45;color:#9fb0c2;}',
+          '.bot{display:flex;justify-content:space-between;align-items:center;background:#161b22;border:1px solid #30363d;border-radius:12px;padding:10px 16px;font-size:13px;color:#9fb0c2;}',
+          '</style></head><body>',
+          '<div class="wrap">',
+          '  <div class="top">',
+          '    <div class="top-left">',
+          '      <div class="kicker"><span id="pCounter">Slide 1 / 10</span> • <span id="pTime">0:00–0:40</span></div>',
+          '      <div class="stitle" id="pTitle">Title</div>',
+          '    </div>',
+          '    <div class="top-right">',
+          '      <div class="timer" id="pTimer">00:00 / 10:00</div>',
+          '      <button type="button" id="pPauseBtn">Pause</button>',
+          '      <button type="button" id="pResetBtn">Reset</button>',
+          '      <button type="button" id="pFontDown">A-</button>',
+          '      <button type="button" id="pFontUp">A+</button>',
+          '    </div>',
+          '  </div>',
+          '  <div class="main">',
+          '    <div class="panel"><div class="panel-lbl">Current Slide Speaker Notes</div><div class="notes" id="pNotes"></div></div>',
+          '    <div class="panel">',
+          '      <div class="panel-lbl">Next Up</div>',
+          '      <div class="next-meta" id="pNextMeta"></div>',
+          '      <div class="next-title" id="pNextTitle"></div>',
+          '      <div class="next-cue" id="pNextCue"></div>',
+          '    </div>',
+          '  </div>',
+          '  <div class="bot">',
+          '    <div style="display:flex;gap:10px;">',
+          '      <button type="button" id="pPrevBtn">← Prev Slide</button>',
+          '      <button type="button" id="pNextBtn">Next Slide →</button>',
+          '    </div>',
+          '    <span>Keys: ←/→ or Space to advance • Drag this window to your laptop, press F on projector slides</span>',
+          '  </div>',
+          '</div>',
+          '<script>',
+          'document.getElementById("pPrevBtn").onclick = () => window.opener && window.opener.__ulaNav(-1);',
+          'document.getElementById("pNextBtn").onclick = () => window.opener && window.opener.__ulaNav(1);',
+          'document.getElementById("pPauseBtn").onclick = () => window.opener && window.opener.__ulaTimerPause();',
+          'document.getElementById("pResetBtn").onclick = () => window.opener && window.opener.__ulaTimerReset();',
+          'document.getElementById("pFontDown").onclick = () => window.opener && window.opener.__ulaFont(-2);',
+          'document.getElementById("pFontUp").onclick = () => window.opener && window.opener.__ulaFont(2);',
+          'document.addEventListener("keydown", function(e){',
+          '  if(!window.opener) return;',
+          '  if(e.key==="ArrowRight"||e.key===" "||e.key==="PageDown"){e.preventDefault();window.opener.__ulaNav(1);}',
+          '  else if(e.key==="ArrowLeft"||e.key==="PageUp"){e.preventDefault();window.opener.__ulaNav(-1);}',
+          '  else if(e.key==="r"||e.key==="R"){e.preventDefault();window.opener.__ulaTimerReset();}',
+          '});',
+          '</scr' + 'ipt></body></html>'
+        ].join('\n');
+
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+        syncPresenter();
+      }
+
+      function toggleTheme() {
+        const html = document.documentElement;
+        const cur = html.getAttribute('data-theme') || 'dark';
+        html.setAttribute('data-theme', cur === 'dark' ? 'light' : 'dark');
+      }
+
+      function toggleNotes() {
+        notesDrawer.classList.toggle('open');
+      }
+
+      function toggleOverview() {
+        if (!overviewModal.classList.contains('open')) {
+          renderOverview();
+        }
+        overviewModal.classList.toggle('open');
+      }
+
+      function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        } else {
+          document.exitFullscreen().catch(() => {});
+        }
+      }
+
+      function updateTimer() {
+        const sec = getElapsedSec();
+        timerBtn.textContent = formatTimerText(sec);
+        timerBtn.style.color = sec > 600 ? 'var(--coral)' : (sec > 510 ? 'var(--amber)' : 'var(--text)');
+        syncPresenter();
+      }
+
+      window.__ulaNav = (delta) => showSlide(index + delta);
+      window.__ulaTimerReset = resetTimer;
+      window.__ulaTimerPause = toggleTimerPause;
+      window.__ulaFont = (delta) => {
+        presenterNoteSize = Math.max(15, Math.min(30, presenterNoteSize + delta));
+        syncPresenter();
+      };
+
+      document.getElementById('prevBtn').addEventListener('click', () => showSlide(index - 1));
+      document.getElementById('nextBtn').addEventListener('click', () => showSlide(index + 1));
+      document.getElementById('notesBtn').addEventListener('click', toggleNotes);
+      document.getElementById('presenterBtn').addEventListener('click', openPresenterConsole);
+      document.getElementById('closeNotesBtn').addEventListener('click', toggleNotes);
+      document.getElementById('overviewBtn').addEventListener('click', toggleOverview);
+      document.getElementById('themeBtn').addEventListener('click', toggleTheme);
+      timerBtn.addEventListener('click', resetTimer);
+
+      overviewModal.addEventListener('click', (e) => {
+        if (e.target === overviewModal) overviewModal.classList.remove('open');
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const k = e.key;
+        if (k === 'ArrowRight' || k === ' ' || k === 'PageDown' || k === 'l') {
+          e.preventDefault();
+          showSlide(index + 1);
+        } else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'h') {
+          e.preventDefault();
+          showSlide(index - 1);
+        } else if (k === 'Home') {
+          e.preventDefault();
+          showSlide(0);
+        } else if (k === 'End') {
+          e.preventDefault();
+          showSlide(total - 1);
+        } else if (k === 's' || k === 'S' || k === 'n' || k === 'N') {
+          e.preventDefault();
+          toggleNotes();
+        } else if (k === 'p' || k === 'P') {
+          e.preventDefault();
+          openPresenterConsole();
+        } else if (k === 'o' || k === 'O') {
+          e.preventDefault();
+          toggleOverview();
+        } else if (k === 't' || k === 'T') {
+          e.preventDefault();
+          toggleTheme();
+        } else if (k === 'f' || k === 'F') {
+          e.preventDefault();
+          toggleFullscreen();
+        } else if (k === 'r' || k === 'R') {
+          e.preventDefault();
+          resetTimer();
+        } else if (k === 'Escape') {
+          overviewModal.classList.remove('open');
+          notesDrawer.classList.remove('open');
+        }
+      });
+
+      window.addEventListener('hashchange', () => showSlide(parseHash()));
+      showSlide(parseHash());
+      updateTimer();
+      setInterval(updateTimer, 1000);
+    })();
+  </script>
+</body>
+</html>

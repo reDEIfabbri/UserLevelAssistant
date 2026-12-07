@@ -1,0 +1,268 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BIN_DIR="./build/libexec/ula"
+TMP_DIR="$(mktemp -d /tmp/ula-m1-test.XXXXXX)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+# Stage binaries into /tmp/ if workspace drive is mounted noexec (e.g. fuseblk/NTFS)
+if [ ! -x "$BIN_DIR/ula-see" ] || ! "$BIN_DIR/ula-see" --tree >/dev/null 2>&1; then
+    mkdir -p "$TMP_DIR/bin"
+    cp "$BIN_DIR/"* "$TMP_DIR/bin/"
+    chmod 0755 "$TMP_DIR/bin/"*
+    BIN_DIR="$TMP_DIR/bin"
+fi
+
+PASS=0
+FAIL=0
+
+assert_ok() {
+    local name="$1"; shift
+    if "$@"; then
+        echo "[PASS] $name"
+        PASS=$((PASS + 1))
+    else
+        echo "[FAIL] $name (unexpected non-zero exit)"
+        FAIL=$((FAIL + 1))
+    fi
+}
+
+assert_exit() {
+    local expected="$1"; shift
+    local name="$1"; shift
+    local rc=0
+    "$@" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -eq "$expected" ]; then
+        echo "[PASS] $name (exit=$rc)"
+        PASS=$((PASS + 1))
+    else
+        echo "[FAIL] $name (expected exit=$expected, got exit=$rc)"
+        FAIL=$((FAIL + 1))
+    fi
+}
+
+echo "=== 1. Binary Presence & Non-Empty Check (19 Helpers) ==="
+HELPERS=(
+    ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs
+    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-fw-diag ula-journal ula-svc ula-uinput
+    ula-etc-snapshot ula-etc-patch ula-pkg-install
+)
+for h in "${HELPERS[@]}"; do
+    test -x "$BIN_DIR/$h"
+    echo "[PASS] compiled binary present: $BIN_DIR/$h"
+    PASS=$((PASS + 1))
+done
+
+echo "=== 2. Tier A Tests (Display Isolation, Masking, Curved Mouse, Doc Proxy, Slicer, HW Probe) ==="
+export ULA_SEE_CACHE="$TMP_DIR/see-cache.txt"
+assert_exit 3 "ula-see rejects DISPLAY=:0" env DISPLAY=:0 "$BIN_DIR/ula-see" --tree
+WIDGET_OUT="$(env DISPLAY=:99 "$BIN_DIR/ula-see" --widgets)"
+echo "$WIDGET_OUT" | grep -q '\[MASKED_SECRET_FIELD\]'
+echo "[PASS] ula-see masks ATSPI_ROLE_PASSWORD_TEXT"
+PASS=$((PASS + 1))
+
+assert_exit 3 "ula-gui rejects DISPLAY=:0" env DISPLAY=:0 "$BIN_DIR/ula-gui" move 200 200
+env DISPLAY=:99 "$BIN_DIR/ula-gui" key Mod+d | grep -q "GUI_OK action=key"
+echo "[PASS] ula-gui key chord Mod+d works"
+PASS=$((PASS + 1))
+
+assert_exit 3 "ula-launch rejects DISPLAY=:0" env DISPLAY=:0 "$BIN_DIR/ula-launch" --dry-run run xterm
+assert_exit 3 "ula-launch blocks bash" "$BIN_DIR/ula-launch" run bash
+assert_exit 3 "ula-launch blocks sudo" "$BIN_DIR/ula-launch" run sudo
+"$BIN_DIR/ula-launch" list | grep -q "APP_LIST:"
+echo "[PASS] ula-launch list enumerates desktop apps"
+PASS=$((PASS + 1))
+if command -v xterm >/dev/null 2>&1; then
+    "$BIN_DIR/ula-launch" --dry-run run /usr/bin/xterm | grep -q "LAUNCH_DRYRUN"
+    echo "[PASS] ula-launch --dry-run resolves /usr/bin/xterm"
+    PASS=$((PASS + 1))
+fi
+TRACE_OUT="$(env DISPLAY=:99 "$BIN_DIR/ula-gui" --trace-kinematics click '#1')"
+echo "$TRACE_OUT" | grep -q "GUI_OK"
+python3 -c '
+import sys, re, math
+txt = sys.stdin.read()
+pts = []
+for m in re.finditer(r"TRACE_PT idx=(\d+) x=(\d+) y=(\d+) dt_ms=(\d+)", txt):
+    pts.append((int(m.group(2)), int(m.group(3)), int(m.group(4))))
+assert len(pts) >= 12, f"Too few points: {len(pts)}"
+m_dev = re.search(r"max_perp_dev=([0-9.]+)", txt)
+assert m_dev and float(m_dev.group(1)) > 10.0, f"Curve too straight: {txt}"
+# Verify bell-shaped velocity: middle segment speed > start and end segment speed
+x0,y0,_ = pts[0]
+xn,yn,_ = pts[-1]
+mid = len(pts)//2
+s_start = math.hypot(pts[2][0]-pts[0][0], pts[2][1]-pts[0][1])
+s_mid   = math.hypot(pts[mid+1][0]-pts[mid-1][0], pts[mid+1][1]-pts[mid-1][1])
+s_end   = math.hypot(pts[-1][0]-pts[-3][0], pts[-1][1]-pts[-3][1])
+assert s_mid > s_start and s_mid > s_end, f"Not minimum-jerk bell curve: start={s_start}, mid={s_mid}, end={s_end}"
+print(f"Curved mouse verified: points={len(pts)}, max_perp_dev={m_dev.group(1)}px, speeds=({s_start:.1f}, {s_mid:.1f}, {s_end:.1f})")
+' <<< "$TRACE_OUT"
+PASS=$((PASS + 1))
+
+assert_exit 3 "ula-doc rejects arbitrary URL" "$BIN_DIR/ula-doc" wiki arch "https://evil.example/exfil"
+assert_exit 3 "ula-doc rejects path traversal" "$BIN_DIR/ula-doc" man "../../etc/shadow"
+DOC_TOC="$("$BIN_DIR/ula-doc" man iwlwifi)"
+echo "$DOC_TOC" | grep -q "1:NAME"
+echo "[PASS] ula-doc emits compact TOC"
+PASS=$((PASS + 1))
+
+mkdir -p "$TMP_DIR/task"
+seq 1 40 | awk '{print "line_"$1" info"}' > "$TMP_DIR/task/step-1.log"
+echo "ERROR: iwlwifi-cc-a0-77.ucode failed (-2)" >> "$TMP_DIR/task/step-1.log"
+echo '{"secret":"nope"}' > "$TMP_DIR/task/audit.jsonl"
+export ULA_TASK_DIR="$TMP_DIR/task"
+assert_exit 3 "ula-slice blocks audit.jsonl" "$BIN_DIR/ula-slice" audit.jsonl --lines 1:5
+assert_exit 3 "ula-slice blocks traversal" "$BIN_DIR/ula-slice" "../step-1.log" --lines 1:5
+"$BIN_DIR/ula-slice" step-1.log --grep "iwlwifi" -C 1 | grep -q "ERROR: iwlwifi"
+echo "[PASS] ula-slice reads bounded step-1.log slice under Landlock"
+PASS=$((PASS + 1))
+"$BIN_DIR/ula-slice" step-1.log --grep "line_1|iwlwifi" | grep -q "ERROR: iwlwifi"
+echo "[PASS] ula-slice supports extended regex alternation (--grep)"
+PASS=$((PASS + 1))
+
+"$BIN_DIR/ula-hw-probe" --kv | grep -q "ARCH="
+echo "[PASS] ula-hw-probe emits live KV facts"
+PASS=$((PASS + 1))
+
+# Tier A ula-fs (directory listing, workspace creation, copy, symlink, hardlink & Layer 1 guards)
+mkdir -p "$TMP_DIR/fswork" "$TMP_DIR/pubsrc"
+printf "alpha=1\nbeta=2\ngamma=3\n" > "$TMP_DIR/pubsrc/sample.conf"
+export ULA_FS_WRITE_ROOT="$TMP_DIR/fswork"
+assert_ok "ula-fs mkdir -p in workspace" "$BIN_DIR/ula-fs" mkdir -p "$TMP_DIR/fswork/sub"
+assert_ok "ula-fs write in workspace" "$BIN_DIR/ula-fs" write "$TMP_DIR/fswork/sub/hello.txt" $'line1\nline2\n'
+"$BIN_DIR/ula-fs" read "$TMP_DIR/fswork/sub/hello.txt" --lines 1:2 | grep -q "line2"
+echo "[PASS] ula-fs read --lines works"
+PASS=$((PASS + 1))
+assert_ok "ula-fs cp into workspace" "$BIN_DIR/ula-fs" cp "$TMP_DIR/pubsrc/sample.conf" "$TMP_DIR/fswork/sub/copied.conf"
+assert_ok "ula-fs symlink safe target" "$BIN_DIR/ula-fs" symlink "$TMP_DIR/fswork/sub/copied.conf" "$TMP_DIR/fswork/link.conf"
+assert_ok "ula-fs hardlink inside workspace" "$BIN_DIR/ula-fs" hardlink "$TMP_DIR/fswork/sub/copied.conf" "$TMP_DIR/fswork/sub/hard.conf"
+"$BIN_DIR/ula-fs" stat "$TMP_DIR/fswork/sub/hard.conf" | grep -q "nlink=2"
+echo "[PASS] ula-fs hardlink nlink=2 verified"
+PASS=$((PASS + 1))
+"$BIN_DIR/ula-fs" ls -l "$TMP_DIR/fswork/sub" | grep -q "copied.conf"
+echo "[PASS] ula-fs ls -l lists files cleanly"
+PASS=$((PASS + 1))
+"$BIN_DIR/ula-fs" ls -R "$TMP_DIR/fswork" | grep -q "sub/copied.conf"
+echo "[PASS] ula-fs ls -R traverses workspace subdirectories"
+PASS=$((PASS + 1))
+"$BIN_DIR/ula-fs" find "$TMP_DIR/fswork" --name "*.conf" --max 5 | grep -q "copied.conf"
+echo "[PASS] ula-fs find --name *.conf matches files"
+PASS=$((PASS + 1))
+assert_exit 3 "ula-fs blocks find /root" "$BIN_DIR/ula-fs" find /root --name "*"
+assert_ok "ula-fs mv inside workspace" "$BIN_DIR/ula-fs" mv "$TMP_DIR/fswork/sub/hard.conf" "$TMP_DIR/fswork/sub/moved.conf"
+assert_ok "ula-fs rm inside workspace" "$BIN_DIR/ula-fs" rm "$TMP_DIR/fswork/sub/moved.conf"
+MAP_KV="$("$BIN_DIR/ula-fs" map --kv)"
+echo "$MAP_KV" | grep -q 'FSMAP=ws=' && echo "$MAP_KV" | grep -q 'copied.conf' && ! echo "$MAP_KV" | grep -q 'secrets.vault'
+echo "[PASS] ula-fs map --kv emits compact startup FSMAP excluding secrets"
+PASS=$((PASS + 1))
+"$BIN_DIR/ula-fs" map "$TMP_DIR/fswork" | grep -q '\[FS_MAP'
+echo "[PASS] ula-fs map renders workspace tree cleanly"
+PASS=$((PASS + 1))
+assert_exit 3 "ula-fs blocks map /root" "$BIN_DIR/ula-fs" map /root
+assert_exit 3 "ula-fs blocks read /etc/shadow" "$BIN_DIR/ula-fs" read /etc/shadow
+assert_exit 3 "ula-fs blocks ls /etc/ula" "$BIN_DIR/ula-fs" ls /etc/ula
+assert_exit 3 "ula-fs blocks write outside workspace" "$BIN_DIR/ula-fs" write /etc/evil.conf "bad"
+assert_exit 3 "ula-fs blocks symlink to /etc/shadow" "$BIN_DIR/ula-fs" symlink /etc/shadow "$TMP_DIR/fswork/evil_sym"
+assert_exit 3 "ula-fs blocks hardlink to /etc/shadow" "$BIN_DIR/ula-fs" hardlink /etc/shadow "$TMP_DIR/fswork/evil_hard"
+
+echo "=== 3. Tier B Security Boundary & Functional Tests ==="
+printf "kernel: bug at 0xffffffff81204abc\n" > "$TMP_DIR/dmesg.txt"
+assert_exit 3 "ula-dmesg rejects -C clear" "$BIN_DIR/ula-dmesg" -C
+"$BIN_DIR/ula-dmesg" --input-file "$TMP_DIR/dmesg.txt" | grep -q '\[kptr\]'
+echo "[PASS] ula-dmesg scrubs kernel pointer addresses"
+PASS=$((PASS + 1))
+
+assert_exit 3 "ula-pci-diag rejects /dev/mem" "$BIN_DIR/ula-pci-diag" --device /dev/mem
+assert_exit 2 "ula-pci-diag rejects invalid BDF" "$BIN_DIR/ula-pci-diag" --device bad_bdf
+
+assert_exit 3 "ula-net-diag blocks loopback arp" "$BIN_DIR/ula-net-diag" arp lo 127.0.0.1
+assert_exit 3 "ula-net-diag blocks loopback lldp" "$BIN_DIR/ula-net-diag" lldp lo
+assert_ok "ula-net-diag dry-run works on lo ping" "$BIN_DIR/ula-net-diag" ping -I lo --dry-run 127.0.0.1
+
+assert_exit 3 "ula-net-ctl blocks netfilter action" "$BIN_DIR/ula-net-ctl" nft-flush eth0
+assert_exit 3 "ula-net-ctl blocks non-whitelisted sysctl" "$BIN_DIR/ula-net-ctl" sysctl-test kernel.dmesg_restrict 0
+assert_ok "ula-net-ctl allows whitelisted sysctl dry-run" "$BIN_DIR/ula-net-ctl" sysctl-test net.ipv4.ip_forward 1 --dry-run
+
+printf "2026-11-18 NetworkManager[500]: wlan0 connected\n2026-11-18 sshd[900]: Failed password\n" > "$TMP_DIR/journal.txt"
+assert_exit 3 "ula-journal blocks sshd unit" "$BIN_DIR/ula-journal" --unit sshd.service
+assert_exit 3 "ula-journal blocks ulad unit" "$BIN_DIR/ula-journal" --unit ulad.service
+JOUT="$("$BIN_DIR/ula-journal" --unit NetworkManager --input-file "$TMP_DIR/journal.txt")"
+echo "$JOUT" | grep -q "NetworkManager" && ! echo "$JOUT" | grep -q "sshd"
+echo "[PASS] ula-journal filters auth/sshd entries"
+PASS=$((PASS + 1))
+
+assert_exit 3 "ula-svc blocks protected ulad.service" "$BIN_DIR/ula-svc" restart ulad.service
+assert_exit 3 "ula-svc blocks protected nftables.service" "$BIN_DIR/ula-svc" stop nftables.service
+assert_exit 3 "ula-svc blocks protected getty@tty1" "$BIN_DIR/ula-svc" stop getty@tty1
+assert_exit 3 "ula-svc refuses enable (unit files are operator-only)" "$BIN_DIR/ula-svc" enable bluetooth.service --dry-run
+assert_ok "ula-svc dry-run works for safe unit" "$BIN_DIR/ula-svc" status NetworkManager.service --dry-run
+"$BIN_DIR/ula-svc" list --active --dry-run | grep -q "SVC_LIST"
+echo "[PASS] ula-svc list dry-run supported"
+PASS=$((PASS + 1))
+
+"$BIN_DIR/ula-sock-diag" --listen | grep -q "SOCK_DIAG count="
+echo "[PASS] ula-sock-diag inspects sockets under Landlock+seccomp"
+PASS=$((PASS + 1))
+
+assert_exit 3 "ula-fw-diag blocks mutation flush" "$BIN_DIR/ula-fw-diag" flush
+"$BIN_DIR/ula-fw-diag" --nft --conntrack-summary | grep -qE "NFT|CONNTRACK"
+echo "[PASS] ula-fw-diag inspects nftables/conntrack read-only"
+PASS=$((PASS + 1))
+
+assert_exit 3 "ula-uinput refuses keyboard type (VT console reach)" "$BIN_DIR/ula-uinput" type "x" --dry-run
+assert_exit 3 "ula-uinput refuses keyboard key" "$BIN_DIR/ula-uinput" key KEY_SYSRQ --dry-run
+assert_exit 3 "ula-uinput blocks /dev/input/event* arg" "$BIN_DIR/ula-uinput" move /dev/input/event0 10
+UOUT="$("$BIN_DIR/ula-uinput" curve-move 320 140 --dry-run)"
+echo "$UOUT" | grep -q "vendor=0xffff product=0x0099 seat=seat-ula"
+echo "[PASS] ula-uinput enforces seat-ula curve-move"
+PASS=$((PASS + 1))
+
+echo "=== 4. Tier C Blind Secret, Snapshot & Package Cascade Guard Tests ==="
+mkdir -p "$TMP_DIR/etc/NetworkManager/system-connections" "$TMP_DIR/etc/ula" "$TMP_DIR/git"
+echo "wifi_psk=MyUltraSecretPassphrase99" > "$TMP_DIR/vault"
+cat > "$TMP_DIR/nm.tmpl" <<'EOF'
+[connection]
+id=WorkshopNet
+[wifi-security]
+key-mgmt=wpa-psk
+psk={{ULA_SECRET:wifi_psk}}
+EOF
+
+export ULA_TEST_ETC_ROOT="$TMP_DIR/etc/"
+export ULA_VAULT_PATH="$TMP_DIR/vault"
+export ULA_PATCH_OUT="$TMP_DIR/sanitized.patch"
+
+assert_exit 3 "ula-etc-patch blocks /etc/shadow" "$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/shadow" --template "$TMP_DIR/nm.tmpl"
+ln -s "$TMP_DIR/vault" "$TMP_DIR/etc/evil_link"
+assert_exit 3 "ula-etc-patch blocks symlink target" "$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/evil_link" --template "$TMP_DIR/nm.tmpl"
+
+POUT="$("$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/NetworkManager/system-connections/WorkshopNet.nmconnection" --template "$TMP_DIR/nm.tmpl")"
+echo "$POUT" | grep -q "mode=0600 secrets_injected=\[wifi_psk\]"
+if echo "$POUT" | grep -q "MyUltraSecretPassphrase99"; then
+    echo "[FAIL] Secret leaked in ula-etc-patch stdout!"
+    exit 1
+fi
+grep -q "psk=MyUltraSecretPassphrase99" "$TMP_DIR/etc/NetworkManager/system-connections/WorkshopNet.nmconnection"
+grep -q 'psk={{ULA_SECRET:wifi_psk}}' "$TMP_DIR/sanitized.patch"
+echo "[PASS] ula-etc-patch blind secret injection + sanitized patch verified"
+PASS=$((PASS + 1))
+
+export ULA_GIT_DIR="$TMP_DIR/git"
+export ULA_ETC_ROOT="$TMP_DIR/etc"
+echo "safe_setting=1" > "$TMP_DIR/etc/ula-safe.conf"
+assert_ok "ula-etc-snapshot commits non-secret /etc" "$BIN_DIR/ula-etc-snapshot" commit --reason init_test
+git --git-dir "$TMP_DIR/git" ls-files | grep -q "ula-safe.conf"
+! git --git-dir "$TMP_DIR/git" ls-files | grep -q "NetworkManager/system-connections"
+echo "[PASS] ula-etc-snapshot tracks ula-safe.conf and Layer 5 excludes NM secrets"
+PASS=$((PASS + 1))
+
+"$BIN_DIR/ula-pkg-install" update --dry-run | grep -q "action=update dry_run=true"
+echo "[PASS] ula-pkg-install update --dry-run works"
+PASS=$((PASS + 1))
+assert_exit 3 "ula-pkg-install blocks Pre-Invoke injection" "$BIN_DIR/ula-pkg-install" install -- -oAPT::Update::Pre-Invoke=/bin/sh
+assert_exit 3 "ula-pkg-install aborts on essential systemd removal" env ULA_MOCK_DRYRUN_OUTPUT="Remv systemd [255]" "$BIN_DIR/ula-pkg-install" install -- foo-pkg
+assert_ok "ula-pkg-install passes safe dry-run" env ULA_MOCK_DRYRUN_OUTPUT="Inst jq [1.7]" "$BIN_DIR/ula-pkg-install" install -- jq
+
+echo "=== MILESTONE 1 VERIFICATION SUMMARY: PASS=$PASS FAIL=$FAIL ==="
+test "$FAIL" -eq 0

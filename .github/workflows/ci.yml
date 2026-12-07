@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go 1.22
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc libc6-dev make git acl libcap2-bin nftables nodejs curl python3 man-db
+
+      - name: Public path and secret hygiene check
+        run: |
+          set -euo pipefail
+          tracked_secrets="$(git ls-files '*.vault' '*.token' '*.key' '*.psk' '*.pem')"
+          if [ -n "$tracked_secrets" ]; then
+            echo "ERROR: secret-like files tracked in git:"
+            echo "$tracked_secrets"
+            exit 1
+          fi
+          if grep -rn "file:///""home/" . --exclude-dir=.git --exclude-dir=build; then
+            echo "ERROR: machine-local file URI found"
+            exit 1
+          fi
+
+      - name: Build C helpers and static Go binaries
+        run: make build-helpers build-go
+
+      - name: Lint ula(1) manual page
+        run: man --warnings -E UTF-8 -l man/ula.1 >/dev/null
+
+      - name: Go unit tests and go vet
+        run: |
+          CGO_ENABLED=0 go test -v ./internal/... ./cmd/...
+          CGO_ENABLED=0 go vet ./...
+
+      - name: Shell and security boundary test suites
+        run: |
+          bash ./tests/milestone1_helpers_test.sh
+          bash ./tests/milestone2_daemon_test.sh
+          bash ./tests/mvp_milestone1_controlplane_test.sh
+          bash ./tests/security_boundary_test.sh
+          bash ./tests/poc_e2e_test.sh

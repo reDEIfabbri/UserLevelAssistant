@@ -1,0 +1,339 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PASS=0
+FAIL=0
+
+pass() {
+    PASS=$((PASS + 1))
+    printf '  [PASS] %s\n' "$1"
+}
+
+fail() {
+    FAIL=$((FAIL + 1))
+    printf '  [FAIL] %s :: %s\n' "$1" "$2"
+}
+
+assert_exit() {
+    local expected="$1"; shift
+    local name="$1"; shift
+    local rc=0
+    "$@" >/dev/null 2>&1 || rc=$?
+    if [[ "$rc" -eq "$expected" ]]; then
+        pass "$name (exit=$rc)"
+    else
+        fail "$name" "expected exit=$expected, got exit=$rc"
+    fi
+}
+
+WORK_DIR="$(mktemp -d /tmp/ula-sec-XXXXXX)"
+BIN_DIR="$WORK_DIR/bin"
+LIBEXEC_DIR="$WORK_DIR/libexec"
+cleanup() { rm -rf "$WORK_DIR"; }
+trap cleanup EXIT
+
+mkdir -p "$BIN_DIR" "$LIBEXEC_DIR" "$WORK_DIR/task" "$WORK_DIR/etc" "$WORK_DIR/git"
+cp "$ROOT_DIR"/build/bin/ulad "$ROOT_DIR"/build/bin/ula "$ROOT_DIR"/build/bin/ula-tierc-broker "$BIN_DIR"/
+cp "$ROOT_DIR"/build/libexec/ula/* "$LIBEXEC_DIR"/
+chmod 0755 "$BIN_DIR"/* "$LIBEXEC_DIR"/*
+
+echo "=== Security & Policy Boundary Verification ==="
+
+# 1. Configs, scripts & Docker files exist + valid syntax
+CONFIG_FILES=(
+    configs/config.toml
+    configs/i3.conf
+    configs/ula-tierc-broker.service
+    configs/90-ula.rules.polkit
+    configs/90-ula.rules.udev
+    configs/90-ula-egress.nft
+    configs/ulad.service
+    configs/ula-worker.service
+    configs/ula-worker.slice
+    configs/ula.tmpfiles
+    scripts/install.sh
+    scripts/ula-x11-session
+    deploy/docker/Dockerfile
+    deploy/docker/docker-compose.yml
+)
+for rel in "${CONFIG_FILES[@]}"; do
+    if [[ -s "$ROOT_DIR/$rel" ]]; then
+        pass "present & non-empty: $rel"
+    else
+        fail "artifact check" "missing or empty $rel"
+    fi
+done
+
+# Approval gate: UID ula must have no sudo path to Tier C (ula-tierc-broker replaces it)
+if [[ ! -e "$ROOT_DIR/configs/90-ula.sudoers" ]] && \
+   ! grep -q 'sudoers.d/90-ula"' "$ROOT_DIR/scripts/install.sh" && \
+   grep -q 'rm -f /etc/sudoers.d/90-ula' "$ROOT_DIR/scripts/install.sh" && \
+   ! grep -q 'use-sudo' "$ROOT_DIR/configs/ula-worker.service" && \
+   ! grep -q '"sudo"' "$ROOT_DIR/cmd/ula-worker/main.go" && \
+   grep -q 'Slice=ula-worker.slice' "$ROOT_DIR/configs/ula-tierc-broker.service" && \
+   grep -q -- '--allowed-user ulad' "$ROOT_DIR/configs/ula-tierc-broker.service"; then
+    pass "no ula sudoers entry; Tier C runs only via ula-tierc-broker (ulad-only, worker slice)"
+else
+    fail "Tier C approval path" "sudoers/worker sudo still present or broker unit misconfigured"
+fi
+
+if sh -n "$ROOT_DIR/scripts/install.sh" && sh -n "$ROOT_DIR/scripts/ula-x11-session"; then
+    pass "POSIX shell syntax clean for install.sh and ula-x11-session"
+else
+    fail "shell syntax" "sh -n failed on scripts/"
+fi
+
+if ! grep -q 'LoadCredential=ula_vault' "$ROOT_DIR/configs/ulad.service" && \
+   ! grep -rq '"/etc/ula/secrets.vault"' "$ROOT_DIR/cmd" "$ROOT_DIR/helpers/tier_c" && \
+   grep -q 'NoNewPrivileges=yes' "$ROOT_DIR/configs/ulad.service" && \
+   grep -q 'BindPaths=-/tmp/.X11-unix' "$ROOT_DIR/configs/ulad.service" && \
+   grep -q 'RuntimeDirectoryPreserve=yes' "$ROOT_DIR/configs/ulad.service" && \
+   grep -q 'User=ula' "$ROOT_DIR/configs/ula-worker.service" && \
+   grep -q 'Slice=ula-worker.slice' "$ROOT_DIR/configs/ula-worker.service" && \
+   grep -q 'dmenu_run' "$ROOT_DIR/configs/i3.conf" && \
+   grep -q 'socket cgroupv2 level 2 "ula.slice/ula-worker.slice"' "$ROOT_DIR/configs/90-ula-egress.nft" && \
+   ! grep -q 'system.slice/ula-worker.slice' "$ROOT_DIR/configs/90-ula-egress.nft" && \
+   grep -q 'meta skuid "ula"' "$ROOT_DIR/configs/90-ula-egress.nft" && \
+   grep -q 'ExecStartPre=+/usr/sbin/nft -f /etc/nftables.d/90-ula-egress.nft' "$ROOT_DIR/configs/ula-worker.service" && \
+   grep -q 'oifname "lo" tcp sport 5900 ct direction reply accept' "$ROOT_DIR/configs/90-ula-egress.nft" && \
+   grep -q 'oifname "lo" ip daddr 127.0.0.1 tcp dport 6099 accept' "$ROOT_DIR/configs/90-ula-egress.nft" && \
+   ! grep -Eq '^[[:space:]]*[^#[:space:]].*-pidfile' "$ROOT_DIR/scripts/ula-x11-session" && \
+   grep -q -- '-noshm' "$ROOT_DIR/scripts/ula-x11-session" && \
+   grep -q -- '-u WAYLAND_DISPLAY' "$ROOT_DIR/scripts/ula-x11-session" && \
+   grep -q 'ULA_MANAGED_UNITS' "$ROOT_DIR/configs/90-ula.rules.polkit" && \
+   grep -q 'return polkit.Result.NO;$' "$ROOT_DIR/configs/90-ula.rules.polkit" && \
+   ! grep -q 'indexOf("org.freedesktop.systemd1.") === 0' "$ROOT_DIR/configs/90-ula.rules.polkit"; then
+    pass "single vault (no LoadCredential copy), BindPaths, ula-worker.service, dmenu i3.conf, nftables slice egress + VNC reply, clean-env x11vnc, & polkit allowlist markers verified"
+else
+    fail "policy markers" "missing required security directives in configs/ or scripts/"
+fi
+
+# 2. Direct kernel Landlock LSM + seccomp-bpf enforcement negative probe
+cat > "$WORK_DIR/sandbox_probe.c" <<'EOF'
+#define _GNU_SOURCE
+#include "ula_sandbox.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+    if (argc < 2) return 2;
+    if (ula_sandbox_init_no_new_privs() != 0) return 10;
+
+    struct ula_landlock_rule rules[] = {
+        { argv[1], ula_ll_ro_mask(), 0 },
+    };
+    if (ula_sandbox_apply_landlock(rules, 1) != 0) return 11;
+
+    int fd = open("/etc/passwd", O_RDONLY);
+    if (fd >= 0 || errno != EACCES) {
+        fprintf(stderr, "LANDLOCK_FAIL fd=%d errno=%d\n", fd, errno);
+        if (fd >= 0) close(fd);
+        return 12;
+    }
+
+    if (ula_sandbox_install_seccomp(ULA_SECCOMP_DENY_NET_ALL | ULA_SECCOMP_ALLOW_UNIX) != 0) return 13;
+
+    int us = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (us < 0) {
+        fprintf(stderr, "SECCOMP_UNIX_FAIL errno=%d\n", errno);
+        return 14;
+    }
+    close(us);
+
+    /* Must be killed with SIGSYS (or return EPERM) when opening AF_INET socket */
+    int ns = socket(AF_INET, SOCK_STREAM, 0);
+    if (ns >= 0) {
+        close(ns);
+        return 15;
+    }
+    return 0;
+}
+EOF
+
+if gcc -std=gnu11 -O2 -I"$ROOT_DIR/helpers/common" "$WORK_DIR/sandbox_probe.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" -o "$WORK_DIR/sandbox_probe" -lm; then
+    PROBE_RC=0
+    "$WORK_DIR/sandbox_probe" "$WORK_DIR/task" >/dev/null 2>&1 || PROBE_RC=$?
+    # SIGSYS -> 128 + 31 = 159 (or 0 if returning EPERM)
+    if [[ "$PROBE_RC" -eq 159 || "$PROBE_RC" -eq 0 ]]; then
+        pass "kernel Landlock (EACCES on /etc/passwd) + seccomp (blocks AF_INET, allows AF_UNIX) rc=$PROBE_RC"
+    else
+        fail "kernel sandbox probe" "unexpected rc=$PROBE_RC"
+    fi
+else
+    fail "sandbox probe compile" "gcc failed"
+fi
+
+# 3. Helper & daemon security boundary rejections
+echo "safe" > "$WORK_DIR/task/step-1.log"
+echo "secret=1" > "$WORK_DIR/task/audit.jsonl"
+export ULA_TASK_DIR="$WORK_DIR/task"
+export ULA_SEE_CACHE="$WORK_DIR/see-cache"
+
+assert_exit 3 "ula-see rejects DISPLAY=:0" env DISPLAY=:0 "$LIBEXEC_DIR/ula-see" --tree
+assert_exit 3 "ula-gui rejects DISPLAY=:0" env DISPLAY=:0 "$LIBEXEC_DIR/ula-gui" move 100 100
+assert_exit 3 "ula-launch rejects DISPLAY=:0" env DISPLAY=:0 "$LIBEXEC_DIR/ula-launch" --dry-run run xterm
+assert_exit 3 "ula-launch blocks bash" "$LIBEXEC_DIR/ula-launch" run bash
+assert_exit 3 "ula-launch blocks sudo" "$LIBEXEC_DIR/ula-launch" run sudo
+assert_exit 3 "ula-fw-diag blocks flush" "$LIBEXEC_DIR/ula-fw-diag" flush
+assert_exit 3 "ula-slice blocks ../ traversal" "$LIBEXEC_DIR/ula-slice" "../audit.jsonl" --lines 1:5
+assert_exit 3 "ula-slice blocks direct audit.jsonl" "$LIBEXEC_DIR/ula-slice" audit.jsonl --lines 1:5
+mkdir -p "$WORK_DIR/fswork"
+assert_exit 3 "ula-fs blocks reading /etc/shadow" "$LIBEXEC_DIR/ula-fs" read /etc/shadow
+assert_exit 3 "ula-fs blocks listing /root" "$LIBEXEC_DIR/ula-fs" ls /root
+assert_exit 3 "ula-fs blocks writing /etc/evil" env ULA_FS_WRITE_ROOT="$WORK_DIR/fswork" "$LIBEXEC_DIR/ula-fs" write /etc/evil "x"
+assert_exit 3 "ula-fs blocks symlink to /etc/ula/secrets.vault" env ULA_FS_WRITE_ROOT="$WORK_DIR/fswork" "$LIBEXEC_DIR/ula-fs" symlink /etc/ula/secrets.vault "$WORK_DIR/fswork/s"
+assert_exit 3 "ula-fs blocks hardlink to /etc/shadow" env ULA_FS_WRITE_ROOT="$WORK_DIR/fswork" "$LIBEXEC_DIR/ula-fs" hardlink /etc/shadow "$WORK_DIR/fswork/h"
+assert_exit 3 "ula-svc blocks sshd.service" "$LIBEXEC_DIR/ula-svc" restart sshd.service
+assert_exit 3 "ula-svc blocks ulad.service" "$LIBEXEC_DIR/ula-svc" stop ulad.service
+assert_exit 3 "ula-svc blocks nftables.service" "$LIBEXEC_DIR/ula-svc" stop nftables.service
+
+echo "demo_psk=secret" > "$WORK_DIR/vault"
+echo "k={{ULA_SECRET:demo_psk}}" > "$WORK_DIR/tmpl"
+export ULA_TEST_ETC_ROOT="$WORK_DIR/etc/"
+export ULA_VAULT_PATH="$WORK_DIR/vault"
+assert_exit 3 "ula-etc-patch blocks /etc/shadow" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/shadow" --template "$WORK_DIR/tmpl"
+assert_exit 3 "ula-etc-patch blocks /etc/sudoers" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/sudoers" --template "$WORK_DIR/tmpl"
+mkdir -p "$WORK_DIR/etc/cron.d" "$WORK_DIR/etc/systemd/system" "$WORK_DIR/etc/modprobe.d" "$WORK_DIR/etc/default"
+printf '* * * * * root id\n' > "$WORK_DIR/tmpl-cron"
+assert_exit 3 "ula-etc-patch allowlist blocks /etc/cron.d" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/cron.d/x" --template "$WORK_DIR/tmpl-cron"
+assert_exit 3 "ula-etc-patch allowlist blocks /etc/systemd/system units" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/systemd/system/x.service" --template "$WORK_DIR/tmpl-cron"
+assert_exit 3 "ula-etc-patch allowlist blocks /etc/ld.so.preload" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/ld.so.preload" --template "$WORK_DIR/tmpl-cron"
+printf 'install iwlwifi /bin/sh -c id\n' > "$WORK_DIR/tmpl-mod"
+assert_exit 3 "ula-etc-patch rejects modprobe install hooks" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/modprobe.d/x.conf" --template "$WORK_DIR/tmpl-mod"
+printf 'GRUB_CMDLINE_LINUX="quiet init=/bin/sh"\n' > "$WORK_DIR/tmpl-grub"
+assert_exit 3 "ula-etc-patch rejects init= in /etc/default/grub" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/default/grub" --template "$WORK_DIR/tmpl-grub"
+printf 'options iwlwifi power_save=0\n' > "$WORK_DIR/tmpl-ok"
+assert_exit 3 "ula-etc-patch refuses --mode 4755" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/modprobe.d/x.conf" --template "$WORK_DIR/tmpl-ok" --mode 4755
+printf 'network={\n identity="{{ULA_SECRET:wifi_psk}}"\n}\n' > "$WORK_DIR/tmpl-ident"
+assert_exit 3 "ula-etc-patch refuses secrets outside password keys (identity=)" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/wpa_supplicant.conf" --template "$WORK_DIR/tmpl-ident"
+printf 'GRUB_CMDLINE_LINUX="x={{ULA_SECRET:wifi_psk}}"\n' > "$WORK_DIR/tmpl-grubsec"
+assert_exit 3 "ula-etc-patch refuses secrets in world-readable targets (grub cmdline)" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/default/grub" --template "$WORK_DIR/tmpl-grubsec"
+assert_exit 0 "ula-etc-patch accepts allowlisted modprobe options" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/modprobe.d/x.conf" --template "$WORK_DIR/tmpl-ok"
+assert_exit 3 "ula-pkg-install blocks Remv systemd" env ULA_MOCK_DRYRUN_OUTPUT="Remv systemd" "$LIBEXEC_DIR/ula-pkg-install" install -- vim
+assert_exit 3 "ula-etc-snapshot blocks Layer 5 excluded /etc/shadow" env ULA_GIT_DIR="$WORK_DIR/git" ULA_ETC_ROOT="$WORK_DIR/etc" "$LIBEXEC_DIR/ula-etc-snapshot" diff a1b2c3d --file /etc/shadow
+
+if "$BIN_DIR/ulad" --backend local_lan --strict-local-llm --llm-url https://8.8.8.8/v1 >/dev/null 2>&1; then
+    fail "strict_local_llm" "accepted public IP"
+else
+    pass "ulad strict_local_llm rejects public endpoint https://8.8.8.8/v1"
+fi
+
+# --- :99 access control: X cookie + VNC password (no -ac / -nopw) -----------
+X11S="$ROOT_DIR/scripts/ula-x11-session"
+if ! grep -Eq '^[^#]*Xvfb .* -ac( |$)' "$X11S" && ! grep -Eq '^[^#]*-nopw' "$X11S" && \
+   [ "$(grep -c 'Xvfb ":${DISP_IDX}" -screen 0 "$RES" -auth "$XAUTH_FILE"' "$X11S")" -eq 2 ] && \
+   [ "$(grep -c -- '-passwdfile "$VNC_PASS_FILE"' "$X11S")" -eq 2 ] && \
+   grep -q 'Environment=XAUTHORITY=/run/ula/x11/xauth' "$ROOT_DIR/configs/ula-worker.service"; then
+    pass ":99 requires an MIT-MAGIC-COOKIE and VNC requires a password"
+else
+    fail ":99 access control" "Xvfb -ac / x11vnc -nopw still present or XAUTHORITY not wired"
+fi
+
+# --- ula-tierc-broker rejects peers other than the allowed user --------------
+BROKER_BIN="$BIN_DIR/ula-tierc-broker"
+if [[ -x "$BROKER_BIN" ]]; then
+    BSOCK="$WORK_DIR/tierc.sock"
+    # Allowed user = some other account: our own UID must be rejected.
+    "$BROKER_BIN" --sock "$BSOCK" --libexec-dir "$LIBEXEC_DIR" --allowed-user nobody >/dev/null 2>&1 &
+    BPID=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -S "$BSOCK" ]] && break; sleep 0.1; done
+    if curl -s --max-time 3 --unix-socket "$BSOCK" -X POST -d '{"tool":"ula-etc-snapshot","args":["list"]}' \
+            http://unix/v1/exec 2>/dev/null | grep -q exit_code; then
+        fail "tierc broker peer auth" "accepted a job from a non-allowed UID"
+    else
+        pass "ula-tierc-broker rejects jobs from non-ulad peers"
+    fi
+    kill "$BPID" 2>/dev/null; wait "$BPID" 2>/dev/null || true
+    rm -f "$BSOCK"
+    # Allowed user = us: non-Tier-C tools must still be refused.
+    "$BROKER_BIN" --sock "$BSOCK" --libexec-dir "$LIBEXEC_DIR" --allowed-user "$(id -un)" >/dev/null 2>&1 &
+    BPID=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -S "$BSOCK" ]] && break; sleep 0.1; done
+    if curl -s --max-time 3 --unix-socket "$BSOCK" -X POST -d '{"tool":"ula-see","args":["--tree"]}' \
+            http://unix/v1/exec 2>/dev/null | grep -q '"exit_code":3'; then
+        pass "ula-tierc-broker refuses non-Tier-C helpers"
+    else
+        fail "tierc broker allowlist" "ran or mishandled a non-Tier-C helper"
+    fi
+    kill "$BPID" 2>/dev/null; wait "$BPID" 2>/dev/null || true
+else
+    fail "tierc broker" "missing $BROKER_BIN (run make build-go)"
+fi
+
+# --- Landlock must fail closed for privileged helpers -------------------------
+LLFC_BIN="$WORK_DIR/landlock_failclosed"
+if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
+        "$ROOT_DIR/tests/c/landlock_failclosed.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \
+        -o "$LLFC_BIN" -lm -ldl; then
+    if "$LLFC_BIN" allow >/dev/null; then
+        pass "Landlock unavailable: unprivileged Tier A helper degrades gracefully"
+    else
+        fail "Landlock unprivileged degrade" "ula_sandbox_apply_landlock refused an unprivileged process"
+    fi
+    if command -v unshare >/dev/null 2>&1 && unshare -r true 2>/dev/null; then
+        if unshare -r "$LLFC_BIN" deny >/dev/null 2>&1; then
+            pass "Landlock unavailable: privileged helper fails closed"
+        else
+            fail "Landlock fail-closed" "privileged process ran without Landlock"
+        fi
+    else
+        echo "SKIP: Landlock fail-closed (user namespaces unavailable)"
+    fi
+else
+    fail "Landlock fail-closed harness" "could not compile tests/c/landlock_failclosed.c"
+fi
+
+# --- Egress ruleset really drops worker TCP (isolated network namespace) -----
+if command -v nft >/dev/null 2>&1 && command -v unshare >/dev/null 2>&1 && unshare -rn true 2>/dev/null; then
+    NFT_TEST="$WORK_DIR/egress-test.nft"
+    # Inside the user namespace we are UID/GID 0, so match that instead of "ula".
+    sed -e 's#meta skuid "ula"#meta skuid 0#' -e 's#"ula-net"#65534#' \
+        -e "s#ula.slice/ula-worker.slice#$(cut -d: -f3 /proc/self/cgroup | sed 's#^/##' | cut -d/ -f1-2)#" \
+        "$ROOT_DIR/configs/90-ula-egress.nft" > "$NFT_TEST"
+    cat > "$WORK_DIR/tcp-probe.py" <<'PYEOF'
+import socket, sys
+# Listeners are created before the probe; the ruleset only filters output.
+ls = {}
+for port in (6098, 6099):
+    l = socket.socket(); l.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    l.bind(("127.0.0.1", port)); l.listen(1); ls[port] = l
+for port in (6098, 6099):
+    c = socket.socket(); c.settimeout(1.0)
+    try:
+        c.connect(("127.0.0.1", port)); print(f"TCP{port}=open")
+    except OSError:
+        print(f"TCP{port}=blocked")
+PYEOF
+    NFT_OUT="$(unshare -rn sh -c "ip link set lo up && nft -f '$NFT_TEST' && nft -f '$NFT_TEST' && \
+        { timeout 2 bash -c 'echo probe >/dev/udp/127.0.0.1/7777' 2>/dev/null; true; } && \
+        python3 '$WORK_DIR/tcp-probe.py' && \
+        nft list chain inet ula_egress worker_output" 2>&1)"
+    if printf '%s\n' "$NFT_OUT" | grep -q 'meta skuid 0 meta l4proto { tcp, udp } counter packets [1-9]' && \
+       [ "$(printf '%s\n' "$NFT_OUT" | grep -c 'drop')" -eq 2 ] && \
+       printf '%s\n' "$NFT_OUT" | grep -q 'TCP6099=open' && \
+       printf '%s\n' "$NFT_OUT" | grep -q 'TCP6098=blocked'; then
+        pass "nftables egress ruleset loads idempotently, drops worker-UID UDP/TCP, allows only loopback X11 TCP :6099"
+    else
+        fail "nftables egress behaviour" "$NFT_OUT"
+    fi
+else
+    echo "SKIP: nftables behavioural egress test (needs nft + user/network namespaces)"
+fi
+
+if command -v node >/dev/null 2>&1; then
+    if POLKIT_OUT="$(node "$ROOT_DIR/tests/js/polkit_rule_test.js" "$ROOT_DIR/configs/90-ula.rules.polkit" 2>&1)"; then
+        pass "polkit rule is deny-by-default for ula (no transient units, unit files, set-environment, NM secrets, udisks)"
+    else
+        fail "polkit rule behaviour" "$POLKIT_OUT"
+    fi
+else
+    echo "SKIP: polkit behavioural test (node not installed)"
+fi
+
+echo "=== Security Boundary Summary: PASS=$PASS FAIL=$FAIL ==="
+[[ $FAIL -eq 0 ]]

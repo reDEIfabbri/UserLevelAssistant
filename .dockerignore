@@ -1,0 +1,9 @@
+build/
+.git/
+testfolder/
+FailedTasks/
+deploy/docker/errors
+__pycache__/
+*.pyc
+*.vault
+*.token

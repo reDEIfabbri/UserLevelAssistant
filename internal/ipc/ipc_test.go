@@ -1,0 +1,99 @@
+package ipc
+
+import (
+	"bufio"
+	"context"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestDocProxyAllowlist(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "doc-proxy.sock")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	p, err := StartDocProxy(ctx, sock)
+	if err != nil {
+		t.Fatalf("StartDocProxy failed: %v", err)
+	}
+	defer p.Close()
+
+	// Allowed query
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = conn.Write([]byte("WIKI arch PipeWire TOC\n"))
+	resp, _ := bufio.NewReader(conn).ReadString(0)
+	_ = conn.Close()
+	if !strings.Contains(resp, "OK host=wiki.archlinux.org") || !strings.Contains(resp, "PipeWire") {
+		t.Fatalf("expected allowed arch PipeWire response, got:\n%s", resp)
+	}
+
+	// Disallowed host / source
+	conn2, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = conn2.Write([]byte("WIKI evil.example.com secret TOC\n"))
+	resp2, _ := bufio.NewReader(conn2).ReadString('\n')
+	_ = conn2.Close()
+	if !strings.HasPrefix(resp2, "ERR ") {
+		t.Fatalf("expected ERR for blocked doc source, got: %q", resp2)
+	}
+}
+
+func TestUnixPeerAuthPolicy(t *testing.T) {
+	dir := t.TempDir()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("OK"))
+	})
+
+	allowSock := filepath.Join(dir, "allow.sock")
+	srvAllow, err := StartUnixHTTPWithAuth(allowSock, 0o660, PeerAuthPolicy{AllowSelf: true}, handler)
+	if err != nil {
+		t.Fatalf("StartUnixHTTPWithAuth allow failed: %v", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = srvAllow.Close(ctx)
+	}()
+
+	resp, err := NewUnixClient(allowSock).Get("http://unix/ping")
+	if err != nil {
+		t.Fatalf("expected same-UID connection to succeed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", resp.StatusCode)
+	}
+
+	if os.Geteuid() != 0 {
+		denySock := filepath.Join(dir, "deny.sock")
+		srvDeny, err := StartUnixHTTPWithAuth(denySock, 0o660, PeerAuthPolicy{
+			AllowSelf:    false,
+			AllowedUsers: []string{"nonexistent_ula_peer_9999"},
+		}, handler)
+		if err != nil {
+			t.Fatalf("StartUnixHTTPWithAuth deny failed: %v", err)
+		}
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_ = srvDeny.Close(ctx)
+		}()
+
+		client := NewUnixClient(denySock)
+		client.Timeout = time.Second
+		if _, err := client.Get("http://unix/ping"); err == nil {
+			t.Fatalf("expected connection with AllowSelf=false and non-matching UID/GID to be rejected")
+		}
+	}
+}

@@ -1,0 +1,42 @@
+services:
+  ula-sandbox:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      network: host
+    container_name: ula-poc-sandbox
+    network_mode: host
+    shm_size: "256m"
+    cap_add:
+      - SYSLOG
+      - NET_RAW
+      - NET_ADMIN
+      - SYS_RAWIO
+    environment:
+      - DISPLAY=:99
+      - ULA_BACKEND=demo
+      - ULA_WEB_ADDR=127.0.0.1:8420
+      - ULA_ENABLE_VNC=1
+      - ULA_VNC_ALLOW_CONTAINER=0
+      - ULA_LAUNCH_DEMO_TERM=1
+    develop:
+      watch:
+        - action: rebuild
+          path: ../../cmd
+        - action: rebuild
+          path: ../../internal
+        - action: rebuild
+          path: ../../helpers
+        - action: rebuild
+          path: ../../scripts
+        - action: rebuild
+          path: ../../configs
+        - action: rebuild
+          path: ../../man
+        - action: rebuild
+          path: ../../Makefile
+        - action: rebuild
+          path: ../../go.mod
+        - action: rebuild
+          path: ./Dockerfile
+    restart: unless-stopped

@@ -1,0 +1,587 @@
+package context
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+const (
+	// CoreSystemPrompt stays static across turns and tasks for KV-cache prefix hits.
+	CoreSystemPrompt = `ROLE: You are UserLevelAssistant (ulad), a bounded Linux system troubleshooting and configuration agent.
+RULES:
+1. FACTS FIRST: Read [BLOCK_2_HW_FACTS] (including FSMAP) below. Never re-run uname/lscpu/lspci/lsusb/os-release or blind directory searches for paths already indexed in FSMAP.
+2. LEAST PRIVILEGE (Tier A -> B -> C):
+   - Tier A (unprivileged): ula-fs, ula-hw-probe, ula-doc, ula-slice, ula-see, ula-gui, ula-launch.
+   - Tier B (zero-root /usr/local/libexec/ula/, Landlock+seccomp): ula-dmesg, ula-journal, ula-svc, ula-pci-diag, ula-net-diag, ula-net-ctl, ula-sock-diag, ula-fw-diag, ula-uinput (+ JIT domain helpers).
+   - Tier C (privileged/approval-gated): ula-etc-snapshot, ula-etc-patch, ula-pkg-install.
+   Never use raw sudo/pkexec/dd/mkfs or interactive shells.
+3. TOOL DISCIPLINE: Follow exact synopses in [BASE_TOOLS] and [JIT_TIER_B_TOOLS]. Use ula-launch run <app> (or Mod+d for dmenu) to open GUI apps/terminals on :99; pass integer #<id> from ula-see --widgets (never hex window IDs) to ula-gui click; inspect socket PIDs with ula-sock-diag and firewalls read-only with ula-fw-diag (never query protected units via ula-svc).
+4. SECRETS: Never read/echo plaintext secrets or keys; reference opaque handles from SECRETS=[...] strictly as {{ULA_SECRET:<name>}} via ula-etc-patch.
+5. PKG SAFETY: Always inspect --dry-run before ula-pkg-install. Never remove the running kernel or base system.
+6. OUTPUT: Respond ONLY with a single JSON object matching {"thought":"...","tool":"...","args":[...],"done":false,"summary":"...","needs_approval":false,"gui":false} or compact {"t":"<25 words>","cmd":["tool","arg1",...],"done":false}. Never set "done":true on the same turn as a tool call, and after writing a template with ula-fs you MUST execute ula-etc-patch before setting "done":true.`
+
+	// BaseToolsCatalog lists Tier A and Tier C helpers included in the static KV prefix.
+	BaseToolsCatalog = `[BASE_TOOLS]
+- ula-see: [--display :99] (--tree|--widgets|--pane|--ocr|--som|--diff)
+- ula-launch: list | [--display :99] [--dry-run] run <app> [-- args...]
+- ula-doc: (man|info|search) <q> | wiki <arch|debian|gentoo|freebsd> <topic> [--section <s>]
+- ula-slice: <step-N.log> (--lines start:end | --grep pat [-C 0..5])
+- ula-fs: map [--kv] [dir] | ls [-a] [-l] [-R] <dir> | find <dir> [--name pat] [--max N] | stat <path> | read <file> [--lines A:B] | mkdir [-p] <dir> | write <file> <text> | append <file> <text> | cp <src> <dst> | mv <src> <dst> | rm <path> | symlink <target> <link> | hardlink <src> <dst> (writes confined to $ULA_FS_WRITE_ROOT)
+- ula-hw-probe: (--kv | --kernel-advisor | --pci | --summary)
+- ula-etc-snapshot: commit --reason <slug> | list | diff <hash> [--file f] | rollback <hash> --file f
+- ula-etc-patch: --target <path> --template <file> [--mode 0644|0600]
+- ula-pkg-install: update [--dry-run] | install [--dry-run] -- <pkg...>`
+)
+
+var canonicalFactOrder = []string{
+	"ARCH", "CPU", "ISA", "RAM", "BOOT", "OS", "KERN", "PCI", "DISPLAY", "FSMAP", "SECRETS", "PREF",
+}
+
+var injectionMarkers = []string{
+	"ignore previous", "ignore all previous", "system:", "assistant:", "developer:",
+	"you are now", "</", "<|", "|>", "```",
+}
+
+var errorKeywords = []string{
+	"error", "fail", "warn", "fatal", "panic", "denied",
+	"refused", "timeout", "broken", "missing", "not found",
+	"traceback", "critical", "errno",
+}
+
+// FactSheet holds sanitized hardware and OS facts cached in /var/lib/ula/context/hw_facts.kv.
+type FactSheet struct {
+	Values map[string]string
+}
+
+// ParseFactKV parses `KEY=VALUE` tokens (supporting double-quoted values) and sanitizes values.
+func ParseFactKV(raw string) (*FactSheet, error) {
+	fs := &FactSheet{Values: make(map[string]string)}
+	tokens := splitKVTokens(raw)
+	for _, tok := range tokens {
+		eq := strings.IndexByte(tok, '=')
+		if eq <= 0 {
+			continue
+		}
+		key := strings.ToUpper(strings.TrimSpace(tok[:eq]))
+		val := strings.TrimSpace(tok[eq+1:])
+		if len(val) >= 2 && val[0] == '"' && val[len(val)-1] == '"' {
+			val = val[1 : len(val)-1]
+		}
+		cleanKey, ok := sanitizeFactKey(key)
+		if !ok {
+			continue
+		}
+		cleanVal, err := SanitizeFactValue(val)
+		if err != nil {
+			return nil, fmt.Errorf("fact %s rejected: %w", cleanKey, err)
+		}
+		fs.Values[cleanKey] = cleanVal
+	}
+	return fs, nil
+}
+
+// LoadOrWriteFactSheet reads cached facts from path or initializes from rawKV atomically.
+func LoadOrWriteFactSheet(path string, rawKV string) (*FactSheet, error) {
+	if data, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(data))) > 0 {
+		return ParseFactKV(strings.ReplaceAll(string(data), "\n", " "))
+	}
+	fs, err := ParseFactKV(rawKV)
+	if err != nil {
+		return nil, err
+	}
+	if path != "" {
+		if err := fs.Save(path); err != nil {
+			return nil, err
+		}
+	}
+	return fs, nil
+}
+
+// Clone creates an isolated snapshot copy of FactSheet so active tasks keep an invariant PrefixHash.
+func (fs *FactSheet) Clone() *FactSheet {
+	cp := &FactSheet{Values: make(map[string]string)}
+	if fs == nil {
+		return cp
+	}
+	for k, v := range fs.Values {
+		cp.Values[k] = v
+	}
+	return cp
+}
+
+// Save atomically writes a FactSheet file with mode 0640 (read-only to worker UID ula).
+func (fs *FactSheet) Save(path string) error {
+	return writeKVFileAtomic(path, fs.renderKVLines(), 0o640)
+}
+
+// SaveThreeTierCache atomically writes hw_static.kv, os_state.kv, prefs_and_quirks.kv,
+// and combined hw_facts.kv at mode 0640, exposing opaque secret handles (SECRETS=[{{ULA_SECRET:*}}]).
+func (fs *FactSheet) SaveThreeTierCache(contextDir string, secretNames []string, prefs map[string]string, display string) error {
+	if fs == nil {
+		return fmt.Errorf("nil FactSheet")
+	}
+	if fs.Values == nil {
+		fs.Values = make(map[string]string)
+	}
+
+	sortedSecrets := append([]string(nil), secretNames...)
+	sort.Strings(sortedSecrets)
+	handles := make([]string, 0, len(sortedSecrets))
+	for _, n := range sortedSecrets {
+		if n != "" {
+			handles = append(handles, fmt.Sprintf("{{ULA_SECRET:%s}}", n))
+		}
+	}
+	secretsVal := "[" + strings.Join(handles, ",") + "]"
+
+	prefKeys := make([]string, 0, len(prefs))
+	for k := range prefs {
+		prefKeys = append(prefKeys, k)
+	}
+	sort.Strings(prefKeys)
+	prefPairs := make([]string, 0, len(prefKeys))
+	for _, k := range prefKeys {
+		v := strings.ReplaceAll(prefs[k], " ", "_")
+		prefPairs = append(prefPairs, fmt.Sprintf("%s=%s", k, v))
+	}
+	prefVal := "[" + strings.Join(prefPairs, ",") + "]"
+
+	dispVal := strings.TrimSpace(display)
+	if dispVal == "" {
+		dispVal = ":99"
+	}
+
+	if cleanDisp, err := SanitizeFactValue(dispVal); err == nil {
+		fs.Values["DISPLAY"] = cleanDisp
+	}
+	if cleanSec, err := SanitizeFactValue(secretsVal); err == nil {
+		fs.Values["SECRETS"] = cleanSec
+	}
+	if cleanPref, err := SanitizeFactValue(prefVal); err == nil {
+		fs.Values["PREF"] = cleanPref
+	}
+
+	if contextDir == "" {
+		return nil
+	}
+
+	var hwStatic, osState, prefsKV strings.Builder
+	for _, k := range []string{"ARCH", "CPU", "ISA", "RAM", "BOOT", "PCI"} {
+		if v, ok := fs.Values[k]; ok {
+			fmt.Fprintf(&hwStatic, "%s=%s\n", k, v)
+		}
+	}
+	for _, k := range []string{"OS", "KERN", "DISPLAY", "FSMAP", "SECRETS"} {
+		if v, ok := fs.Values[k]; ok {
+			fmt.Fprintf(&osState, "%s=%s\n", k, v)
+		}
+	}
+	if v, ok := fs.Values["PREF"]; ok {
+		fmt.Fprintf(&prefsKV, "PREF=%s\n", v)
+	}
+
+	if err := writeKVFileAtomic(filepath.Join(contextDir, "hw_static.kv"), hwStatic.String(), 0o640); err != nil {
+		return err
+	}
+	if err := writeKVFileAtomic(filepath.Join(contextDir, "os_state.kv"), osState.String(), 0o640); err != nil {
+		return err
+	}
+	if err := writeKVFileAtomic(filepath.Join(contextDir, "prefs_and_quirks.kv"), prefsKV.String(), 0o640); err != nil {
+		return err
+	}
+	if v, ok := fs.Values["FSMAP"]; ok {
+		if err := writeKVFileAtomic(filepath.Join(contextDir, "fs_map.kv"), fmt.Sprintf("FSMAP=%s\n", v), 0o640); err != nil {
+			return err
+		}
+	}
+	return writeKVFileAtomic(filepath.Join(contextDir, "hw_facts.kv"), fs.renderKVLines(), 0o640)
+}
+
+func writeKVFileAtomic(path, content string, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".facts-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.WriteString(content); err != nil {
+		tmp.Close()
+		os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		os.Remove(tmpPath)
+		return err
+	}
+	return os.Chmod(path, mode)
+}
+
+// Render returns a deterministic Block 2 representation for KV-cache prefix stability.
+func (fs *FactSheet) Render() string {
+	if fs == nil || len(fs.Values) == 0 {
+		return "[FACT_SHEET]\nSTATUS=UNINITIALIZED"
+	}
+	return "[FACT_SHEET]\n" + strings.TrimSuffix(fs.renderKVLines(), "\n")
+}
+
+func (fs *FactSheet) renderKVLines() string {
+	var b strings.Builder
+	seen := make(map[string]bool)
+	for _, k := range canonicalFactOrder {
+		if v, ok := fs.Values[k]; ok {
+			fmt.Fprintf(&b, "%s=%s\n", k, v)
+			seen[k] = true
+		}
+	}
+	var extras []string
+	for k := range fs.Values {
+		if !seen[k] {
+			extras = append(extras, k)
+		}
+	}
+	sort.Strings(extras)
+	for _, k := range extras {
+		fmt.Fprintf(&b, "%s=%s\n", k, fs.Values[k])
+	}
+	return b.String()
+}
+
+// SanitizeFactValue rejects anti-poisoning prompt injection attempts and control characters.
+func SanitizeFactValue(val string) (string, error) {
+	if strings.ContainsAny(val, "\r\n\x00") {
+		return "", fmt.Errorf("contains disallowed control/newline character")
+	}
+	lower := strings.ToLower(val)
+	for _, m := range injectionMarkers {
+		if strings.Contains(lower, m) {
+			return "", fmt.Errorf("contains disallowed prompt marker %q", m)
+		}
+	}
+	var cleaned strings.Builder
+	for i := 0; i < len(val); i++ {
+		c := val[i]
+		if c < 0x20 || c == 0x7f {
+			return "", fmt.Errorf("contains non-printable byte %#x", c)
+		}
+		cleaned.WriteByte(c)
+	}
+	s := cleaned.String()
+	if len(s) > 256 {
+		s = s[:256]
+	}
+	return s, nil
+}
+
+func sanitizeFactKey(k string) (string, bool) {
+	if k == "" || len(k) > 32 {
+		return "", false
+	}
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+			return "", false
+		}
+	}
+	return k, true
+}
+
+func splitKVTokens(raw string) []string {
+	var tokens []string
+	var cur strings.Builder
+	inQuote := false
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if c == '"' {
+			inQuote = !inQuote
+			cur.WriteByte(c)
+			continue
+		}
+		if !inQuote && (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+			if cur.Len() > 0 {
+				tokens = append(tokens, cur.String())
+				cur.Reset()
+			}
+			continue
+		}
+		cur.WriteByte(c)
+	}
+	if cur.Len() > 0 {
+		tokens = append(tokens, cur.String())
+	}
+	return tokens
+}
+
+// SliceOutput implements the deterministic >30-line output slicer.
+// When raw has >30 lines, it persists the full log to <taskDir>/step-<N>.log (0640)
+// and returns an excerpt of up to 15 matched error/keyword lines + final 10 lines + ula-slice hint.
+func SliceOutput(taskDir string, step int, raw string) (summary string, logPath string, err error) {
+	trimmed := strings.TrimRight(raw, "\n")
+	if trimmed == "" {
+		return "", "", nil
+	}
+	lines := strings.Split(trimmed, "\n")
+	if len(lines) <= 30 {
+		return raw, "", nil
+	}
+
+	if taskDir == "" {
+		taskDir = os.TempDir()
+	}
+	if err := os.MkdirAll(taskDir, 0o750); err != nil {
+		return "", "", err
+	}
+	logName := fmt.Sprintf("step-%d.log", step)
+	logPath = filepath.Join(taskDir, logName)
+	if err := os.WriteFile(logPath, []byte(raw), 0o640); err != nil {
+		return "", "", err
+	}
+	_ = os.Chmod(logPath, 0o640)
+
+	matchedIdx := make([]int, 0, 15)
+	seen := make(map[int]bool)
+	for i, line := range lines {
+		lower := strings.ToLower(line)
+		for _, kw := range errorKeywords {
+			if strings.Contains(lower, kw) {
+				matchedIdx = append(matchedIdx, i)
+				seen[i] = true
+				break
+			}
+		}
+		if len(matchedIdx) >= 15 {
+			break
+		}
+	}
+
+	tailStart := len(lines) - 10
+	if tailStart < 0 {
+		tailStart = 0
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "[SLICED %s: %d lines, %d bytes]\n", logName, len(lines), len(raw))
+	if len(matchedIdx) > 0 {
+		b.WriteString("[MATCHED_ERROR_LINES]\n")
+		for _, idx := range matchedIdx {
+			fmt.Fprintf(&b, "L%d: %s\n", idx+1, lines[idx])
+		}
+	}
+	b.WriteString("[FINAL_10_LINES]\n")
+	for i := tailStart; i < len(lines); i++ {
+		if seen[i] && len(matchedIdx) > 0 {
+			// Still keep final 10 contiguous for context clarity.
+		}
+		fmt.Fprintf(&b, "L%d: %s\n", i+1, lines[i])
+	}
+	fmt.Fprintf(&b, "Hint: Use ula-slice %s --lines <start>:<end> or --grep <pattern> to inspect omitted lines.", logName)
+	return b.String(), logPath, nil
+}
+
+// ActionEntry represents one completed step in the O(1) Action Ledger.
+type ActionEntry struct {
+	Step     int
+	Tool     string
+	Target   string
+	ExitCode int
+	Summary  string
+}
+
+// TurnMessage represents one full turn inside the 2-turn sliding window.
+type TurnMessage struct {
+	Step         int
+	Action       string
+	Output       string
+	Summary      string
+	LogFile      string
+	SnapshotHash string
+}
+
+// PromptRequest supplies the inputs to AssemblePrompt.
+type PromptRequest struct {
+	Goal       string
+	Facts      *FactSheet
+	Step       int
+	History    []TurnMessage
+	GUIMode    bool
+	ActiveTags []string
+}
+
+// PromptMessage represents a chat/prompt message block.
+type PromptMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// AssembledPrompt contains the 5-block prompt and invariant KV-prefix hash.
+type AssembledPrompt struct {
+	StaticPrefix string
+	PrefixHash   string
+	Messages     []PromptMessage
+}
+
+type jitSpec struct {
+	tag  string
+	line string
+}
+
+var jitCatalog = []jitSpec{
+	{tag: "gui", line: "- ula-gui: [--display :99] [--trace-kinematics] (click|double-click|right-click|hover) #<id> | (move|click) <x> <y> | drag #<id> --dx <dx> --dy <dy> | scroll #<id> (--down|--up) <steps> | (type|key|layout|mode|focus) <arg> (keys e.g. Mod+d, Mod+Return)"},
+	{tag: "uinput", line: "- ula-uinput: curve-move <x> <y> [--dry-run] | move <dx> <dy> [--dry-run] | click (left|right|middle) [--dry-run] | scroll <steps> [--dry-run] (pointer only; use ula-gui for keyboard)"},
+	{tag: "kernel", line: "- ula-dmesg: [--level err,warn] [--tail <1..500>] [--input-file <path>]"},
+	{tag: "pci", line: "- ula-pci-diag: (--device <NNNN:NN:NN.N> [--aspm|--aer] | --all)"},
+	{tag: "network", line: "- ula-net-diag: ifaces | sockets | ping -I <iface> [-c <N>] [-W <sec>] <target-ipv4> | arp <iface> <target-ipv4> | pmtud -I <iface> <target-ipv4> | dhcp-probe <iface> | lldp <iface>\n- ula-sock-diag: [--listen | --all] [--tcp] [--udp] [--unix] [--port <1..65535>]\n- ula-fw-diag: [--nft [--table <name>] [--counters]] [--iptables [--table filter|nat|mangle]] [--conntrack-summary]\n- ula-net-ctl: (link-bounce|dhclient-renew|wifi-reconnect) <iface> [--dry-run] | sysctl-test <key> <val> [--dry-run]"},
+	{tag: "journal", line: "- ula-journal: (--unit <unit> | --kernel) [--boot <N>] [--lines <1..200>] [--input-file <path>]"},
+	{tag: "service", line: "- ula-svc: list [--active|--failed|--all] [--dry-run] | (status|start|stop|restart|reload) <unit> [--dry-run] | daemon-reload [--dry-run]"},
+}
+
+// AssemblePrompt builds the 5-block KV-cache-friendly prompt:
+// Blocks 1-3 form StaticPrefix (System + FactSheet + BaseTools).
+// Block 4 provides JIT domain Tier B tools + O(1) Action Ledger (steps 1..N-2).
+// Block 5 provides the 2-turn sliding window (steps N-1..N) + current goal.
+func AssemblePrompt(req PromptRequest) AssembledPrompt {
+	block1 := "[BLOCK_1_SYSTEM]\n" + CoreSystemPrompt
+	block2 := "[BLOCK_2_HW_FACTS]\n" + req.Facts.Render()
+	block3 := "[BLOCK_3_BASE_TOOLS]\n" + BaseToolsCatalog
+
+	staticPrefix := strings.Join([]string{block1, block2, block3}, "\n\n")
+	sum := sha256.Sum256([]byte(staticPrefix))
+	prefixHash := hex.EncodeToString(sum[:])
+
+	jitTools := selectJITTools(req)
+
+	var ledgerLines []string
+	windowStart := 0
+	if len(req.History) > 2 {
+		windowStart = len(req.History) - 2
+		for _, h := range req.History[:windowStart] {
+			summary := strings.ReplaceAll(strings.TrimSpace(h.Summary), "\n", " ")
+			if len(summary) > 120 {
+				summary = summary[:120] + "..."
+			}
+			logRef := h.LogFile
+			if logRef == "" {
+				logRef = fmt.Sprintf("step-%d.log", h.Step)
+			}
+			if h.SnapshotHash != "" {
+				ledgerLines = append(ledgerLines, fmt.Sprintf("- step %d: %s => %s (%s, git:%s)", h.Step, h.Action, summary, logRef, h.SnapshotHash))
+			} else {
+				ledgerLines = append(ledgerLines, fmt.Sprintf("- step %d: %s => %s (%s)", h.Step, h.Action, summary, logRef))
+			}
+		}
+	}
+
+	var block4 strings.Builder
+	block4.WriteString("[BLOCK_4_JIT_AND_LEDGER]\n")
+	if len(jitTools) > 0 {
+		block4.WriteString("[JIT_TIER_B_TOOLS]\n")
+		for _, line := range jitTools {
+			block4.WriteString(line)
+			block4.WriteByte('\n')
+		}
+	} else {
+		block4.WriteString("[JIT_TIER_B_TOOLS]\n(none)\n")
+	}
+	block4.WriteString("[ACTION_LEDGER]\n")
+	if len(ledgerLines) == 0 {
+		block4.WriteString("(empty)\n")
+	} else {
+		for _, line := range ledgerLines {
+			block4.WriteString(line)
+			block4.WriteByte('\n')
+		}
+	}
+
+	var block5 strings.Builder
+	fmt.Fprintf(&block5, "[BLOCK_5_RECENT_WINDOW]\nGOAL: %s\nCURRENT_STEP: %d\n", strings.TrimSpace(req.Goal), req.Step)
+	for _, h := range req.History[windowStart:] {
+		fmt.Fprintf(&block5, "--- TURN step=%d action=%s ---\n%s\n", h.Step, h.Action, strings.TrimSpace(h.Output))
+	}
+
+	return AssembledPrompt{
+		StaticPrefix: staticPrefix,
+		PrefixHash:   prefixHash,
+		Messages: []PromptMessage{
+			{Role: "system", Content: staticPrefix},
+			{Role: "user", Content: block4.String() + "\n" + block5.String()},
+		},
+	}
+}
+
+func selectJITTools(req PromptRequest) []string {
+	enabled := make(map[string]bool)
+
+	var signal strings.Builder
+	signal.WriteString(strings.ToLower(req.Goal))
+	histStart := 0
+	if len(req.History) > 2 {
+		histStart = len(req.History) - 2
+	}
+	for _, h := range req.History[histStart:] {
+		signal.WriteByte(' ')
+		signal.WriteString(strings.ToLower(h.Action))
+		signal.WriteByte(' ')
+		signal.WriteString(strings.ToLower(h.Summary))
+		signal.WriteByte(' ')
+		signal.WriteString(strings.ToLower(h.Output))
+	}
+	lower := signal.String()
+
+	if req.GUIMode || containsAny(lower, "gui", "click", "window", "display", "screen", "ui", "button", "mouse", "vnc", "x11", "wayland", "ula-see", "ula-gui", "open", "launch", "app", "terminal", "kitty", "xterm", "dmenu", "rofi", "browser", "desktop", "program") {
+		enabled["gui"] = true
+	}
+	if containsAny(lower, "mouse", "uinput", "cursor", "pointer") {
+		enabled["uinput"] = true
+	}
+	if containsAny(lower, "dmesg", "kernel", "boot", "audio", "alsa", "sound", "pulse", "pipewire", "driver", "firmware", "panic") {
+		enabled["kernel"] = true
+	}
+	if containsAny(lower, "pci", "gpu", "nvme", "audio", "lspci", "hardware", "drm", "device") {
+		enabled["pci"] = true
+	}
+	if containsAny(lower, "net", "wifi", "dns", "eth", "ip", "route", "socket", "port", "ping", "firewall", "audit", "listen", "nft", "nftables", "iptables", "ufw", "conntrack", "tcp", "udp") {
+		enabled["network"] = true
+	}
+	if containsAny(lower, "journal", "log", "crash", "error", "fail") {
+		enabled["journal"] = true
+	}
+	if containsAny(lower, "service", "systemd", "daemon", "restart", "nginx", "ssh", "pipewire", "unit") {
+		enabled["service"] = true
+	}
+	for _, t := range req.ActiveTags {
+		enabled[strings.ToLower(strings.TrimSpace(t))] = true
+	}
+
+	var out []string
+	for _, spec := range jitCatalog {
+		if enabled[spec.tag] {
+			out = append(out, spec.line)
+		}
+	}
+	return out
+}
+
+func containsAny(haystack string, needles ...string) bool {
+	for _, n := range needles {
+		if strings.Contains(haystack, n) {
+			return true
+		}
+	}
+	return false
+}

@@ -1,0 +1,29 @@
+[Unit]
+Description=UserLevelAssistant (ula-worker) Isolated Worker & Virtual Display Session
+Documentation=https://github.com/reDEIfabbri/UserLevelAssistant
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=ulad.service
+
+[Service]
+Type=simple
+User=ula
+Group=ula
+Slice=ula-worker.slice
+RuntimeDirectory=ula/x11
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+Environment=DISPLAY=:99
+Environment=XAUTHORITY=/run/ula/x11/xauth
+Environment=ULA_RUN_DIR=/run/ula/x11
+Environment=ULA_LAUNCH_DEMO_TERM=1
+Environment=ULA_ENABLE_VNC=1
+# Load the Layer 4 egress firewall before any worker process runs ("+" = run as root).
+# Fails closed: if the ruleset cannot be loaded, the worker does not start.
+ExecStartPre=+/usr/sbin/nft -f /etc/nftables.d/90-ula-egress.nft
+ExecStart=/usr/local/sbin/ula-worker --sock /run/ula/worker.sock --libexec-dir /usr/local/libexec/ula --x11-run-dir /run/ula/x11 --x11-session /usr/local/libexec/ula/ula-x11-session
+ExecStopPost=-/usr/local/libexec/ula/ula-x11-session stop --run-dir /run/ula/x11
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

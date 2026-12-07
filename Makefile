@@ -1,0 +1,108 @@
+CC       ?= gcc
+CFLAGS   := -std=gnu11 -O2 -Wall -Wextra -Werror -Ihelpers/common
+LDFLAGS  := -lm -ldl
+
+GO       ?= go
+BUILD_DIR := build/libexec/ula
+GO_BIN_DIR := build/bin
+GO_BINS  := $(GO_BIN_DIR)/ulad $(GO_BIN_DIR)/ula $(GO_BIN_DIR)/ula-worker $(GO_BIN_DIR)/ula-tierc-broker
+GO_SRCS  := $(shell find cmd internal -type f -name '*.go') go.mod
+SANDBOX_SRC := helpers/common/ula_sandbox.c
+SANDBOX_HDR := helpers/common/ula_sandbox.h
+
+TIER_A_BINS := \
+	$(BUILD_DIR)/ula-see \
+	$(BUILD_DIR)/ula-gui \
+	$(BUILD_DIR)/ula-launch \
+	$(BUILD_DIR)/ula-doc \
+	$(BUILD_DIR)/ula-slice \
+	$(BUILD_DIR)/ula-hw-probe \
+	$(BUILD_DIR)/ula-fs
+
+TIER_B_BINS := \
+	$(BUILD_DIR)/ula-dmesg \
+	$(BUILD_DIR)/ula-pci-diag \
+	$(BUILD_DIR)/ula-net-diag \
+	$(BUILD_DIR)/ula-net-ctl \
+	$(BUILD_DIR)/ula-sock-diag \
+	$(BUILD_DIR)/ula-fw-diag \
+	$(BUILD_DIR)/ula-journal \
+	$(BUILD_DIR)/ula-svc \
+	$(BUILD_DIR)/ula-uinput
+
+TIER_C_BINS := \
+	$(BUILD_DIR)/ula-etc-snapshot \
+	$(BUILD_DIR)/ula-etc-patch \
+	$(BUILD_DIR)/ula-pkg-install
+
+ALL_HELPERS := $(TIER_A_BINS) $(TIER_B_BINS) $(TIER_C_BINS)
+
+.PHONY: all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 sync watch watch-test docker-up docker-watch clean
+
+all: build-helpers build-go
+
+build-helpers: $(ALL_HELPERS)
+
+$(GO_BIN_DIR):
+	mkdir -p $(GO_BIN_DIR)
+
+build-go: $(GO_BINS)
+
+$(GO_BIN_DIR)/ulad: $(GO_SRCS) | $(GO_BIN_DIR)
+	CGO_ENABLED=0 $(GO) build -o $@ ./cmd/ulad
+
+$(GO_BIN_DIR)/ula: $(GO_SRCS) | $(GO_BIN_DIR)
+	CGO_ENABLED=0 $(GO) build -o $@ ./cmd/ula
+
+$(GO_BIN_DIR)/ula-worker: $(GO_SRCS) | $(GO_BIN_DIR)
+	CGO_ENABLED=0 $(GO) build -o $@ ./cmd/ula-worker
+
+$(GO_BIN_DIR)/ula-tierc-broker: $(GO_SRCS) | $(GO_BIN_DIR)
+	CGO_ENABLED=0 $(GO) build -o $@ ./cmd/ula-tierc-broker
+
+$(BUILD_DIR):
+	mkdir -p $(BUILD_DIR)
+
+$(BUILD_DIR)/%: helpers/tier_a/%.c $(SANDBOX_SRC) $(SANDBOX_HDR) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $< $(SANDBOX_SRC) -o $@ $(LDFLAGS)
+
+$(BUILD_DIR)/%: helpers/tier_b/%.c $(SANDBOX_SRC) $(SANDBOX_HDR) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $< $(SANDBOX_SRC) -o $@ $(LDFLAGS)
+
+$(BUILD_DIR)/%: helpers/tier_c/%.c $(SANDBOX_SRC) $(SANDBOX_HDR) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $< $(SANDBOX_SRC) -o $@ $(LDFLAGS)
+
+test-milestone1: build-helpers
+	bash ./tests/milestone1_helpers_test.sh
+
+test-milestone2: build-helpers build-go
+	CGO_ENABLED=0 $(GO) test -v ./internal/... ./cmd/...
+	bash ./tests/milestone2_daemon_test.sh
+
+test-security: build-helpers build-go
+	bash ./tests/security_boundary_test.sh
+
+test-poc: test-milestone1 test-milestone2 test-security
+	bash ./tests/poc_e2e_test.sh
+
+test-mvp-m1: build-helpers build-go
+	CGO_ENABLED=0 $(GO) test -v ./internal/store/... ./internal/auth/... ./internal/webui/...
+	bash ./tests/mvp_milestone1_controlplane_test.sh
+
+sync:
+	sh ./scripts/watch-poc.sh --once
+
+watch:
+	sh ./scripts/watch-poc.sh
+
+watch-test:
+	sh ./scripts/watch-poc.sh --test
+
+docker-up:
+	sh ./scripts/watch-poc.sh --once --docker
+
+docker-watch:
+	docker compose -f deploy/docker/docker-compose.yml watch
+
+clean:
+	rm -rf build

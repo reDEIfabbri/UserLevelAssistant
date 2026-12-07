@@ -1,0 +1,79 @@
+// /etc/polkit-1/rules.d/90-ula.rules (mode 0644 root:root)
+//
+// Non-interactive policy for UID ula (the AI worker). DENY BY DEFAULT.
+//
+// Polkit authorizes the *user*, not the program: anything allowed here is
+// also allowed from the AI's own :99 shell (systemctl, nmcli, udisksctl, ...),
+// so helper-side checks in ula-svc / ula-mount-ctl are not a boundary. Every
+// grant below must therefore be safe when invoked directly by UID ula.
+//
+// Not granted on purpose (each of these is a root or secret-leak primitive):
+//   - systemd1 manage-units on arbitrary units (systemd-run transient units,
+//     debug-shell.service, emergency/rescue/poweroff targets)
+//   - systemd1 manage-unit-files (enable/disable/link/mask: no unit detail to scope)
+//   - systemd1 set-environment (LD_PRELOAD for every service started afterwards)
+//   - timedate1 set-time / set-local-rtc (backward clock steps; use ula-time-ctl)
+//   - NetworkManager settings.modify.system (GetSecrets returns stored PSKs/VPN keys)
+//   - all udisks2 actions (mounts outside /run/ula/mounts, rw by default)
+//   - org.freedesktop.policykit.exec (pkexec)
+
+polkit.addRule(function(action, subject) {
+    if (subject.user !== "ula") {
+        return polkit.Result.NOT_HANDLED;
+    }
+
+    // --- systemd: lifecycle verbs on an explicit list of services -----------
+    // Extend ULA_MANAGED_UNITS for the services your host needs the assistant
+    // to restart. Never add ula*, firewall, ssh, polkit, dbus, logind, display
+    // manager, getty, journald, auditd or apparmor units.
+    var ULA_MANAGED_UNITS = [
+        "NetworkManager.service", "wpa_supplicant.service", "iwd.service",
+        "systemd-networkd.service", "systemd-resolved.service",
+        "bluetooth.service", "avahi-daemon.service", "cups.service",
+        "ModemManager.service", "systemd-timesyncd.service", "chronyd.service",
+        "nginx.service", "apache2.service", "httpd.service",
+        "postgresql.service", "mariadb.service", "mysql.service",
+        "docker.service", "containerd.service"
+    ];
+    var ULA_ALLOWED_VERBS = ["start", "stop", "restart", "reload", "try-restart", "reload-or-restart", "reload-or-try-restart"];
+
+    if (action.id === "org.freedesktop.systemd1.manage-units") {
+        var unit = action.lookup("unit") || "";
+        var verb = action.lookup("verb") || "";
+        if (ULA_MANAGED_UNITS.indexOf(unit) !== -1 && ULA_ALLOWED_VERBS.indexOf(verb) !== -1) {
+            return polkit.Result.YES;
+        }
+        return polkit.Result.NO;
+    }
+    if (action.id === "org.freedesktop.systemd1.reload-daemon") {
+        // UID ula cannot write unit files, so re-reading them is harmless.
+        return polkit.Result.YES;
+    }
+
+    // --- time, locale, hostname -------------------------------------------
+    if (action.id === "org.freedesktop.timedate1.set-timezone" ||
+        action.id === "org.freedesktop.timedate1.set-ntp" ||
+        action.id === "org.freedesktop.locale1.set-locale" ||
+        action.id === "org.freedesktop.locale1.set-keyboard" ||
+        action.id === "org.freedesktop.hostname1.set-hostname" ||
+        action.id === "org.freedesktop.hostname1.set-static-hostname" ||
+        action.id === "org.freedesktop.hostname1.set-machine-info") {
+        return polkit.Result.YES;
+    }
+
+    // --- NetworkManager: control without access to stored secrets ----------
+    // System connection profiles (with PSKs) are written root-side by
+    // ula-etc-patch through ula-tierc-broker, then picked up via "reload".
+    if (action.id === "org.freedesktop.NetworkManager.network-control" ||
+        action.id === "org.freedesktop.NetworkManager.enable-disable-network" ||
+        action.id === "org.freedesktop.NetworkManager.enable-disable-wifi" ||
+        action.id === "org.freedesktop.NetworkManager.enable-disable-wwan" ||
+        action.id === "org.freedesktop.NetworkManager.wifi.scan" ||
+        action.id === "org.freedesktop.NetworkManager.reload") {
+        return polkit.Result.YES;
+    }
+
+    // Everything else, including actions whose upstream default is "yes",
+    // is denied for UID ula.
+    return polkit.Result.NO;
+});

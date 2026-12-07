@@ -1,0 +1,36 @@
+# Compiled binaries and build artifacts
+/build/
+/testfolder/
+*.o
+*.a
+*.so
+*.exe
+*.out
+
+# Local test and debugging outputs
+/FailedTasks/
+/deploy/docker/errors
+/TODO.md
+coverage.out
+*.test
+
+# Secrets, vaults, and runtime tokens (never commit!)
+*.vault
+secrets.vault
+*.token
+webui.token
+*.key
+*.psk
+*.pem
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Editor and OS files
+.DS_Store
+*.swp
+*.swo
+*~
+.idea/
+.vscode/

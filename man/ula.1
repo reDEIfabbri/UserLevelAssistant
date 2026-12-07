@@ -1,0 +1,634 @@
+.\" Manual page for ula(1) - UserLevelAssistant operator CLI.
+.\" Licensed under the Apache License, Version 2.0.
+.TH ULA 1 "December 2026" "UserLevelAssistant" "User Commands"
+.SH NAME
+ula \- operator command-line client for the UserLevelAssistant daemon
+.SH SYNOPSIS
+.B ula
+.RB [ \-\-sock
+.IR path ]
+.RB [ \-\-json ]
+.I command
+.RI [ args ...]
+.PP
+.B ula ask
+.RB [ \-\-wait ]
+.I goal
+.br
+.B ula status
+.br
+.B ula logs
+.I task-id
+.br
+.B ula approve
+.RB [ \-\-deny ]
+.I task-id
+.br
+.B ula rollback
+.I task-id
+.br
+.B ula export
+.I task-id
+.RB [ \-\-out
+.IR file.tar.gz ]
+.br
+\fBula pref\fR [\fBlist\fR | \fBset\fR \fIkey value\fR]
+.br
+.B ula token
+.br
+.B ula secret set
+.I name
+.RI [ value " | " \fB\-\-stdin\fR ]
+.RB [ \-\-vault\-file
+.IR path ]
+.RB [ \-\-pid
+.IR n ]
+.br
+.B ula secret list
+.RB [ \-\-vault\-file
+.IR path ]
+.br
+.B ula secret rm
+.I name
+.RB [ \-\-vault\-file
+.IR path ]
+.RB [ \-\-pid
+.IR n ]
+.br
+.B ula auth login
+.I provider
+.RB [ \-\-device\-url
+.IR url ]
+.RB [ \-\-token\-url
+.IR url ]
+.RB [ \-\-client\-id
+.IR id ]
+.RB [ \-\-scope
+.IR scope ]
+.RB [ \-\-vault\-file
+.IR path ]
+.RB [ \-\-pid
+.IR n ]
+.SH DESCRIPTION
+.B ula
+is the operator interface to
+.BR ulad ,
+the UserLevelAssistant control-plane daemon.
+.B ulad
+plans and runs autonomous troubleshooting and configuration tasks.
+It drives an LLM backend, executes typed, sandboxed helper programs through an
+isolated, network-blocked worker
+.RB ( ula\-worker )
+on a virtual X11 display
+.RB ( :99 ),
+and records a replayable, secret-scrubbed audit trail for every task.
+.PP
+.B ula
+talks to
+.B ulad
+over a local Unix domain socket (by default
+.IR /run/ula/operator.sock ),
+which is restricted to members of the
+.B ula\-operator
+group.
+Every response from
+.B ulad
+passes through its data-loss-prevention (DLP) scrubber, so registered secrets
+never appear in task output, logs, or exports.
+The only exception is
+.BR "ula token" ,
+which returns the Web UI operator token by design.
+.PP
+Tasks run asynchronously.
+.B ula ask
+returns a task ID immediately (or after a short wait with
+.BR \-\-wait ).
+Progress can then be followed with
+.BR "ula status" ,
+.BR "ula logs" ,
+or live in the Web UI.
+.SH GLOBAL OPTIONS
+Global options must appear
+.I before
+the command name.
+Anything after the command is passed to that command.
+For example, use
+.B ula \-\-json status
+and not
+.BR "ula status \-\-json" .
+.TP
+.BI \-\-sock " path"
+Path of the
+.B ulad
+operator socket.
+Overrides
+.B ULA_OPERATOR_SOCK
+and
+.BR ULA_RUN_DIR .
+.TP
+.B \-\-json
+Print the raw JSON response from
+.B ulad
+instead of the condensed
+.IB KEY = value
+text output.
+Useful for scripting with
+.BR jq (1).
+.SH COMMANDS
+.SS Tasks
+.TP
+.BR ask " [" \-\-wait "] " \fIgoal\fR
+Submit a new task described in natural language.
+All remaining arguments are joined with spaces to form the goal, so quoting is
+optional but recommended.
+Prints
+.IR "TASK_ID=... STATE=... STEP=... SUMMARY=..." .
+.RS
+.TP
+.B \-\-wait
+Block until the task finishes or stops at an approval gate, for at most
+30 seconds.
+After that, the current state is printed and the task continues in the
+background.
+.B \-\-wait
+must come before the goal text.
+Otherwise it is treated as part of the goal.
+.RE
+.TP
+.B status
+Show the daemon PID, active LLM backend, Web UI address, and one line per known
+task with its state, step counter, last tool used, and summary.
+With
+.BR \-\-json ,
+it also includes the system fact cache, the preferences, whether a worker is
+connected, and the number of live-stream viewers.
+.TP
+.BI logs " task-id"
+Print the DLP-scrubbed session log of a task
+.RI ( /var/log/ula/tasks/ task-id /session.log
+on the daemon side).
+.TP
+.BR approve " [" \-\-deny "] " \fItask-id\fR
+Resolve a pending approval gate for a task in state
+.BR awaiting_approval .
+Without
+.B \-\-deny
+the pending action is allowed.
+With it, the action is refused.
+Writing the word
+.B deny
+after the task ID has the same effect as
+.BR \-\-deny .
+Waits up to 20 seconds for the task to react, then prints its new state.
+Which actions need approval is set by the
+.B approval_policy
+preference (see
+.BR "APPROVAL POLICY" ).
+.TP
+.BI rollback " task-id"
+Revert the
+.I /etc
+changes a task made.
+.B ulad
+restores the pre-task snapshot taken by
+.B ula\-etc\-snapshot
+before the task's first privileged write.
+The task state becomes
+.BR rolled_back .
+Package installations are not undone.
+.TP
+.BI export " task-id" " \fR[\fB\-\-out \fIfile.tar.gz\fR]"
+Write a sanitized support bundle (session log, audit trail, and the generated
+.I reproduce.sh
+replay script, with secrets kept as
+.BI {{ULA_SECRET: name }}
+handles) as a gzip-compressed tar archive.
+.RS
+.PP
+The archive is written by the
+.B ulad
+process, not by
+.BR ula .
+The path must therefore be absolute and writable by the
+.B ulad
+service user, for example a path under
+.IR /var/log/ula .
+Without
+.BR \-\-out ,
+the bundle goes to
+.IB $TMPDIR / task-id \-bundle.tar.gz
+of the daemon.
+When
+.B ulad
+runs under systemd with
+.BR PrivateTmp=yes ,
+that location is not visible to other users.
+.RE
+.SS Configuration
+.TP
+.B pref \fR[\fBlist\fR]
+Print the current daemon preferences as JSON.
+This always prints JSON, regardless of
+.BR \-\-json .
+.TP
+.BI "pref set" " key value"
+Set a preference.
+Changes are saved to
+.I /var/lib/ula/prefs.json
+and take effect immediately.
+Known keys include
+.B approval_policy
+and
+.BR backend .
+.TP
+.B token
+Print the Web UI operator bearer token.
+Use it to log in to the dashboard at
+.I http://127.0.0.1:8420
+(or the address shown by
+.BR "ula status" ).
+Every dashboard API and the live stream require it; for players that
+cannot log in, append it to the stream URL:
+.IR http://127.0.0.1:8420/stream.ts?token= <token> .
+Fails if Web UI authentication is disabled.
+.SS Secrets
+Secrets are stored in the vault
+.RI ( /var/lib/ula/secrets.vault ,
+mode 0600, owned by
+.BR ulad )
+and loaded into the
+.B ulad
+DLP scrubber.
+The LLM and all task output only ever see the opaque handle
+.BI {{ULA_SECRET: name }}\fR.
+The real value is injected in memory by the Tier C helper
+.B ula\-etc\-patch
+when a configuration file is written.
+Secret names must match
+.BR [A\-Za\-z0\-9_.\-]+ .
+.TP
+.BI "secret set" " name " "\fR[\fIvalue\fR | \fB\-\-stdin\fR]"
+Create or replace a secret.
+If no
+.I value
+is given, or
+.B \-\-stdin
+is used, the value is read from standard input (up to 64 KiB, with trailing
+newlines stripped).
+Prefer standard input: a value given on the command line is visible in shell
+history and in
+.BR ps (1).
+.RS
+.PP
+Without
+.BR \-\-vault\-file ,
+the secret is sent to
+.BR ulad ,
+which stores it in its vault.
+.B ulad
+is the only writer of the vault; there is no second copy.
+.PP
+With
+.BI \-\-vault\-file " path" \fR,
+.B ula
+writes the vault file itself.
+It then tries to sync the secret to a running
+.B ulad
+and sends it
+.B SIGHUP
+so that the DLP scrubber is rebuilt.
+This mode works even when the daemon is not running, for example during
+provisioning.
+.RE
+.TP
+.B secret list
+List the names of stored secrets.
+Values are never printed.
+With
+.BR \-\-vault\-file ,
+the names are read from that file instead of asking
+.BR ulad .
+.TP
+.BI "secret rm" " name"
+Remove a secret, using the same daemon and vault-file logic as
+.BR "secret set" .
+.TP
+.BI \-\-vault\-file " path"
+Vault file to edit directly, for offline use while
+.B ulad
+is stopped (normally
+.IR /var/lib/ula/secrets.vault ;
+run as
+.B ulad
+or root).
+.TP
+.BI \-\-pid " n"
+PID of
+.B ulad
+to signal with
+.B SIGHUP
+after a vault-file change.
+By default the PID is read from
+.I ulad.json
+next to the operator socket.
+.SS Authentication
+.TP
+.BI "auth login" " provider"
+Run an RFC 8628 OAuth 2.0 device-authorization login.
+This is meant for headless machines.
+.B ula
+prints
+.I OAUTH_USER_CODE=... VERIFICATION_URI=...
+to standard error.
+Open the URI on any device, enter the code, and
+.B ula
+polls until the login completes or 5 minutes have passed.
+The issued tokens are stored straight into the vault as
+.IB provider _oauth_access_token
+and
+.IB provider _oauth_refresh_token
+and are never printed.
+.RS
+.PP
+Built-in endpoint presets exist for
+.BR github ,
+.BR openai ,
+.B gemini
+(alias
+.BR google ),
+and
+.BR openrouter .
+Any other provider name needs
+.B \-\-device\-url
+and
+.BR \-\-token\-url .
+.TP
+.BI \-\-device\-url " url"
+Device-authorization endpoint.
+.TP
+.BI \-\-token\-url " url"
+Token endpoint.
+.TP
+.BI \-\-client\-id " id"
+OAuth client ID.
+Defaults to
+.B ULA_OAUTH_CLIENT_ID
+or, if that is unset,
+.BR ula\-cli\-device .
+.TP
+.BI \-\-scope " scope"
+Override the requested scope.
+.TP
+.BR \-\-vault\-file ", " \-\-pid
+As for
+.BR secret .
+.RE
+.SH TASK STATES
+.TP 20
+.B queued
+Accepted and waiting for a worker.
+.TP
+.B running
+The agent loop is active.
+.TP
+.B awaiting_approval
+Stopped before a gated Tier C action; see
+.BR "ula approve" .
+.TP
+.B paused_quota
+The LLM provider quota is exhausted.
+The task resumes on its own when the quota resets.
+.TP
+.B interrupted
+The daemon restarted while the task was running.
+.TP
+.B done
+Finished successfully.
+.TP
+.B failed
+Finished with an error.
+.TP
+.B denied
+The operator refused a gated action.
+.TP
+.B rolled_back
+Its
+.I /etc
+changes were reverted by
+.BR "ula rollback" .
+.SH APPROVAL POLICY
+The
+.B approval_policy
+preference (initial value taken from
+.IR /etc/ula/config.toml )
+decides which privileged Tier C actions pause the task for operator approval:
+.TP 14
+.B tier_c_all
+Every mutating Tier C helper, including
+.I /etc
+patches, firmware installation, and certificate or key operations.
+This is the default; unknown values are treated as
+.BR tier_c_all .
+.TP
+.B tier_c_pkg
+Package installation only
+.RB ( ula\-pkg\-install ,
+.BR ula\-pkg\-local ).
+.TP
+.B auto
+Do not ask, except for helpers that run third\-party code as root or in
+the kernel
+.RB ( ula\-pkg\-local ,
+.BR ula\-kmod ),
+which always wait for approval.
+Use only on disposable machines.
+.SH ENVIRONMENT
+.TP
+.B ULA_OPERATOR_SOCK
+Full path of the operator socket.
+.TP
+.B ULA_RUN_DIR
+Runtime directory used when
+.B ULA_OPERATOR_SOCK
+is unset; the socket is
+.IR $ULA_RUN_DIR/operator.sock .
+Default:
+.IR /run/ula .
+.TP
+.B ULA_OAUTH_CLIENT_ID
+Default OAuth client ID for
+.BR "ula auth login" .
+.SH FILES
+.TP
+.I /run/ula/operator.sock
+Operator IPC socket (mode 0660, group
+.BR ula\-operator ).
+.TP
+.I /run/ula/ulad.json
+Daemon metadata, including the PID used for
+.BR SIGHUP .
+.TP
+.I /run/ula/x11/vnc.passwd
+Password for the VNC view of the
+.B :99
+desktop
+.RI ( 127.0.0.1:5900 ),
+regenerated at every boot.
+Readable by members of
+.BR ula\-operator .
+.TP
+.I /etc/ula/config.toml
+Daemon configuration.
+.TP
+.I /var/lib/ula/secrets.vault
+The only secret and credential vault (mode 0600, owner
+.BR ulad ).
+Plaintext, protected by file mode and user separation; not encrypted.
+.TP
+.I /var/lib/ula/prefs.json
+Persisted preferences.
+.TP
+.IR /var/log/ula/tasks/ task-id /
+Per-task session log, audit trail, and
+.IR reproduce.sh .
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+Error: the daemon is unreachable, the daemon returned an error (the HTTP status
+and message are printed), a subcommand was missing a required argument, or a
+vault file could not be read or written.
+.TP
+.B 2
+No command or an unknown command was given, or an option was invalid.
+.SH EXAMPLES
+Give your user access to the daemon (log in again afterwards):
+.PP
+.RS
+.EX
+sudo usermod \-aG ula\-operator "$USER"
+.EE
+.RE
+.PP
+Get the Web UI token and copy it to the clipboard:
+.PP
+.RS
+.EX
+ula token | wl\-copy        # or: xclip \-selection clipboard
+.EE
+.RE
+.PP
+Store a Wi-Fi passphrase without it appearing in shell history:
+.PP
+.RS
+.EX
+read \-rs PSK && printf '%s' "$PSK" | \e
+  ula secret set \-\-stdin wifi_psk
+unset PSK
+.EE
+.RE
+.PP
+Submit tasks from the command line:
+.PP
+.RS
+.EX
+ula ask \-\-wait "diagnose hardware and summarize PCI devices"
+ula ask "connect wlan0 to MyNetwork using {{ULA_SECRET:wifi_psk}}"
+.EE
+.RE
+.PP
+Capture the task ID for later commands:
+.PP
+.RS
+.EX
+id=$(ula \-\-json ask "why is the audio device missing?" | jq \-r .id)
+.EE
+.RE
+.PP
+Check tasks by ID:
+.PP
+.RS
+.EX
+ula status                                  # all tasks, one per line
+ula \-\-json status | jq '.tasks[] | select(.id == "'"$id"'")'
+ula logs "$id"                              # scrubbed session log
+watch \-n 2 ula status                       # poll progress
+.EE
+.RE
+.PP
+Handle an approval gate:
+.PP
+.RS
+.EX
+ula status | grep awaiting_approval
+ula approve "$id"            # allow
+ula approve \-\-deny "$id"     # refuse
+.EE
+.RE
+.PP
+Require approval for every privileged change:
+.PP
+.RS
+.EX
+ula pref set approval_policy tier_c_all
+ula pref list
+.EE
+.RE
+.PP
+Undo a task's configuration changes and export a support bundle:
+.PP
+.RS
+.EX
+ula rollback "$id"
+ula export "$id" \-\-out /var/log/ula/"$id"\-bundle.tar.gz
+.EE
+.RE
+.PP
+Log in to a provider from a headless server:
+.PP
+.RS
+.EX
+ula auth login openrouter
+.EE
+.RE
+.PP
+Talk to a daemon running on a non-default socket (for example in a container):
+.PP
+.RS
+.EX
+ula \-\-sock /tmp/ula\-dev/operator.sock status
+ULA_RUN_DIR=/tmp/ula\-dev ula ask "list failed systemd units"
+.EE
+.RE
+.SH SECURITY NOTES
+The AI worker runs as user
+.BR ula ,
+which is not a member of
+.BR ula\-operator .
+The worker can therefore never reach the operator socket to approve its own
+actions or read secrets.
+Treat membership in
+.B ula\-operator
+as administrative access: an operator can submit tasks that change system
+configuration through the Tier B and Tier C helpers.
+.PP
+The output of
+.B ula token
+is a credential.
+Do not paste it into task goals, tickets, or chat.
+.SH SEE ALSO
+.BR ulad (8),
+.BR ula\-worker (8),
+.BR systemctl (1),
+.BR jq (1)
+.PP
+Project documentation in the source tree:
+.IR README.md ,
+.IR ARCHITECTURE.md ,
+.IR PRIVILEGE_TIERS.md ,
+.IR plans/specs/00_core/ula.md .
+.PP
+.UR https://github.com/reDEIfabbri/UserLevelAssistant
+.UE

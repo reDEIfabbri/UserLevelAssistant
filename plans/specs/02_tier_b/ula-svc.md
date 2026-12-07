@@ -1,0 +1,65 @@
+# Binary Specification: `ula-svc` (Scoped System Service Lifecycle Controller)
+
+## 1. Binary Metadata
+
+| Attribute | Value |
+| :--- | :--- |
+| **Binary Path** | `/usr/local/libexec/ula/ula-svc` |
+| **Privilege Tier** | **Tier B — Zero-Root System D-Bus / Polkit Helper** |
+| **Owner : Group** | `root:ula` |
+| **Mode & POSIX ACL** | `0750` |
+| **Cgroup Slice** | `ula-worker.slice` |
+| **Network Egress Policy** | Zero network access (`ula-worker.slice`, no `GID ula-net`) |
+
+## 2. Purpose & Single Responsibility
+
+Provides a single-purpose, passwordless service controller (`status`, `start`, `stop`, `restart`, `reload`, `daemon-reload`) over System D-Bus (`org.freedesktop.systemd1`) governed by `/etc/polkit-1/rules.d/90-ula.rules`, allowing `ula` to apply and verify service changes without a `UID 0` shell or touching protected security daemons.
+
+## 3. Privilege & Kernel Self-Confinement Contract
+
+- **Privilege Mechanism**: Runs as `UID ula`, `GID ula` (`euid != 0`); sends D-Bus messages strictly to `org.freedesktop.systemd1` on `/run/dbus/system_bus_socket`, authorized non-interactively by `polkitd` (`/etc/polkit-1/rules.d/90-ula.rules`).
+- **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)`.
+- **Landlock LSM**: Permits RW connect strictly on `/run/dbus/system_bus_socket` and RO on `/etc/systemd/system`, `/usr/lib/systemd/system` (for unit existence validation).
+- **`seccomp-bpf` Policy**: Permits `AF_UNIX` only; blocks `AF_INET`/`AF_INET6`/`AF_NETLINK` and `execve`.
+
+## 4. CLI Synopsis, Subcommands & Argument Validation
+
+```text
+ula-svc list [--active|--failed|--all] [--dry-run]
+ula-svc status <unit> [--dry-run]
+ula-svc <start|stop|restart|reload> <unit> [--dry-run]
+ula-svc <enable|disable> <unit>   # always POLICY_DENY (exit 3): operator-only
+ula-svc daemon-reload [--dry-run]
+```
+
+- Validates `<unit>` against `^[A-Za-z0-9@._-]+(\.(service|socket|timer|target))?$`.
+
+## 5. Hardcoded Safety Denylists & Boundaries
+
+- **Polkit is the boundary**: `UID ula` can call `systemctl`/`busctl` directly from `:99`, so helper checks are not a security boundary. `90-ula.rules` grants `manage-units` only when `action.lookup("verb")` is a lifecycle verb **and** `action.lookup("unit")` is in the explicit `ULA_MANAGED_UNITS` allowlist; everything else (transient `systemd-run` units, `debug-shell.service`, `emergency`/`poweroff` targets, `manage-unit-files`, `set-environment`) is denied.
+- **Early Protected-Unit Rejection** inside `ula-svc` (clear error before the D-Bus call; these units must also never appear in `ULA_MANAGED_UNITS`):
+  - `ulad.service`, `nftables.service`, `iptables.service`, `ufw.service`, `firewalld.service`,
+  - `sshd.service`, `polkit.service`, `dbus.service`, `systemd-logind.service`,
+  - `display-manager.service`, `gdm*.service`, `lightdm.service`, `sddm.service`, `getty@*`, `ula-worker.service`.
+- **No Unit File Creation**: Cannot write or override `.service` unit files (service file edits go through audited Tier C `ula-etc-patch`).
+
+## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
+
+- **Output**: `SVC_OK action=restart unit=NetworkManager active=active sub=running`
+- **`reproduce.sh` Emission**: On verified state changes (`start`, `restart`), emits idempotent `systemctl restart ...` lines into `reproduce.sh`.
+- **Exit Codes**: `0` OK, `1` systemd unit failed/inactive, `2` invalid action/unit syntax, `3` protected unit or `enable`/`disable` (policy), `4` D-Bus / `systemd1` unavailable.
+
+## 7. Cross-Platform PAL Mapping
+
+| OS | Equivalent Service Lifecycle Mechanism |
+| :--- | :--- |
+| **Linux** | `/usr/local/libexec/ula/ula-svc` (`org.freedesktop.systemd1` + Polkit unit allowlist) |
+| **FreeBSD / OpenBSD** | Narrow `doas` wrapper over `service <unit> ...` / `rcctl` excluding `pf`/`sshd`/`ulad` |
+| **macOS** | Scoped `launchctl` helper excluding `com.openssh.sshd` and `org.ula.ulad` |
+| **Windows** | Non-admin Service Control Manager (`OpenServiceW` ACL granted to `ula` strictly for target service, excluding `WinDefend`, `MpsSvc`, `ulad`, `ulad-svc`) |
+
+## 8. Verification & Security Test Cases
+
+1. **Protected Unit Block Test**: Run `ula-svc stop nftables.service` and `ula-svc restart ulad.service`; verify exit code `3` and verify direct `systemctl`/`dbus-send` for `ulad.service`, `systemd-run`, and `debug-shell.service` is also rejected by `/etc/polkit-1/rules.d/90-ula.rules`.
+2. **Non-Interactive Restart Test**: Run `ula-svc restart NetworkManager.service` inside `:99`; confirm exit `0` with zero Polkit popup dialogs.
+3. **Replay Emission Test**: Run `ula-svc restart bluetooth.service` and verify `systemctl restart bluetooth.service` is appended to task `reproduce.sh`; `ula-svc enable bluetooth.service` exits `3`.

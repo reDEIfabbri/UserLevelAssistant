@@ -1,0 +1,111 @@
+<mxfile host="app.diagrams.net" modified="2026-11-17T18:52:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="ula-overview-uml" name="UML 2.5 High-Level Overview">
+    <mxGraphModel dx="1680" dy="1100" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1680" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="t1" value="&lt;b&gt;UserLevelAssistant (ula) — The 5-Box Big Picture (UML 2.5 Overview)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:11px&quot;&gt;Simple mental model: An isolated AI user with its own virtual screen, blind secret vault, and reusable recipe output&lt;/font&gt;" style="text;html=1;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry x="40" y="12" width="820" height="42" as="geometry" />
+        </mxCell>
+
+        <!-- 1. TOP: HUMAN OPERATOR -->
+        <mxCell id="box_human" value="&lt;b&gt;&amp;laquo;device&amp;raquo;&lt;/b&gt;&lt;br&gt;&lt;b&gt;1. Human Operator (You)&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=14;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="530" y="70" width="600" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="h_cli" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;CLI (&lt;code&gt;ula ask / rollback&lt;/code&gt;)&lt;/b&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11;" vertex="1" parent="box_human">
+          <mxGeometry x="20" y="58" width="165" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="h_web" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Web UI (:8420)&lt;/b&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11;" vertex="1" parent="box_human">
+          <mxGeometry x="205" y="58" width="165" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="h_vlc" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;VLC / VNC (:5900)&lt;/b&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11;" vertex="1" parent="box_human">
+          <mxGeometry x="390" y="58" width="175" height="58" as="geometry" />
+        </mxCell>
+
+        <!-- 2. MIDDLE LEFT: ANY AI BRAIN -->
+        <mxCell id="box_brain" value="&lt;b&gt;&amp;laquo;device&amp;raquo;&lt;/b&gt;&lt;br&gt;&lt;b&gt;2. Any AI Brain (No Lock-In)&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=14;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="40" y="360" width="370" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="b_local" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Local / LAN Models&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Ollama, llama.cpp, vLLM (Zero Cost)&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="box_brain">
+          <mxGeometry x="20" y="65" width="315" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="b_sub" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Existing Subscriptions&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;CLI Bridge (&lt;code&gt;--tools &quot;&quot;&lt;/code&gt;) &amp;amp; OAuth Device Flow&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="box_brain">
+          <mxGeometry x="20" y="142" width="315" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="b_api" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Pay-Per-Token / Free APIs&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;OpenRouter, Gemini, Groq, OpenAI, Anthropic&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="box_brain">
+          <mxGeometry x="20" y="219" width="315" height="62" as="geometry" />
+        </mxCell>
+
+        <!-- 3. MIDDLE CENTER: CONTROL PLANE -->
+        <mxCell id="box_ulad" value="&lt;b&gt;&amp;laquo;executionEnvironment&amp;raquo;&lt;/b&gt;&lt;br&gt;&lt;b&gt;3. Control Plane (&lt;code&gt;ulad&lt;/code&gt; | UID: ulad)&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=14;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="650" y="360" width="380" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="u_ctx" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Task Store &amp;amp; Context Engine&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Persistent state.json + 3-Tier KV Fact Cache&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="box_ulad">
+          <mxGeometry x="20" y="65" width="325" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="u_dlp" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Privacy Shield (DLP + Doc Proxy)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Strips keys/passwords before LLM or logs&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="box_ulad">
+          <mxGeometry x="20" y="142" width="325" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="u_brain" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;BrainBackend Router &amp;amp; Streamer&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Quota auto-sleep + 0%-idle FFmpeg for VLC&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="box_ulad">
+          <mxGeometry x="20" y="219" width="325" height="62" as="geometry" />
+        </mxCell>
+
+        <!-- 4. MIDDLE RIGHT: AI CO-WORKER USER -->
+        <mxCell id="box_worker" value="&lt;b&gt;&amp;laquo;executionEnvironment&amp;raquo;&lt;/b&gt;&lt;br&gt;&lt;b&gt;4. AI Worker Service (&lt;code&gt;ula-worker&lt;/code&gt; | &lt;code&gt;UID: ula&lt;/code&gt;)&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=14;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1270" y="360" width="370" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="w_screen" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Own Virtual Screen (:99)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Xvfb + i3wm + dmenu + tmux + x11vnc&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;" vertex="1" parent="box_worker">
+          <mxGeometry x="20" y="65" width="315" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="w_see" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Tier A Toolbelt (7 Unprivileged Helpers)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;ula-see, ula-gui, ula-launch, ula-fs, ula-doc, ula-hw-probe, ula-slice&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;" vertex="1" parent="box_worker">
+          <mxGeometry x="20" y="142" width="315" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="w_tierb" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Tier B: 23 Scoped Helpers (Zero Root)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9.5px&quot;&gt;Landlock + seccomp across 6 domains: kernel/locks,&lt;br&gt;journal/svc, PCI/ACPI/USB/GPU, net/fw/BT, FS/mounts, RT/RTC&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;" vertex="1" parent="box_worker">
+          <mxGeometry x="20" y="219" width="315" height="82" as="geometry" />
+        </mxCell>
+
+        <!-- 5. BOTTOM: AUDITED SYSTEM GATE (TIER C) -->
+        <mxCell id="box_gate" value="&lt;b&gt;&amp;laquo;executionEnvironment&amp;raquo;&lt;/b&gt;&lt;br&gt;&lt;b&gt;5. Audited System Gate (Tier C | UID: 0)&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=14;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="510" y="835" width="660" height="205" as="geometry" />
+        </mxCell>
+        <mxCell id="g_helpers" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;6 Narrow Single-Purpose Helpers&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;ula-etc-snapshot | ula-etc-patch | ula-pkg-install (dry-run)&lt;br&gt;ula-fw-install | ula-pkg-local | ula-cert-op&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=11;" vertex="1" parent="box_gate">
+          <mxGeometry x="20" y="58" width="340" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="g_vault" value="&amp;laquo;artifact&amp;raquo;&lt;br&gt;&lt;b&gt;secrets.vault (0600)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Injects {{ULA_SECRET}} blind&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff5f5;strokeColor=#b85450;fontSize=11;" vertex="1" parent="box_gate">
+          <mxGeometry x="380" y="58" width="245" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="g_recipe" value="&amp;laquo;artifact&amp;raquo;&lt;br&gt;&lt;b&gt;reproduce.sh / .ps1&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Reusable setup script (No AI needed)&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff5f5;strokeColor=#b85450;fontSize=11;" vertex="1" parent="box_gate">
+          <mxGeometry x="380" y="118" width="245" height="52" as="geometry" />
+        </mxCell>
+
+        <!-- CLEAN WIDE-CORRIDOR EDGES -->
+        <mxCell id="e_h_ulad" value="&lt;b&gt;Delegate Tasks &amp;amp; Watch Live&lt;/b&gt;&lt;br&gt;/run/ula/operator.sock + :8420 /stream.ts" style="endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.8;strokeColor=#333333;fontSize=10;labelBackgroundColor=default;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.47;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="box_human" target="box_ulad">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_ulad_brain" value="&lt;b&gt;Scrubbed Prompt&lt;/b&gt;&lt;br&gt;&amp;lt;-&amp;gt; Next JSON Step" style="endArrow=open;startArrow=open;endFill=0;startFill=0;dashed=1;html=1;strokeWidth=1.8;strokeColor=#b85450;fontSize=10;labelBackgroundColor=default;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="box_ulad" target="box_brain">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_ulad_worker" value="&lt;b&gt;Dispatch Commands &amp;amp;&lt;/b&gt;&lt;br&gt;&lt;b&gt;Read-Only Doc Proxy&lt;/b&gt;&lt;br&gt;(Zero TCP egress from worker)" style="endArrow=open;startArrow=open;endFill=0;startFill=0;html=1;strokeWidth=1.8;strokeColor=#2d7600;fontSize=10;labelBackgroundColor=default;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="box_ulad" target="box_worker">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_worker_gate" value="&lt;b&gt;Narrow Tier C Requests&lt;/b&gt;&lt;br&gt;No raw shell / No password prompts" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.8;strokeColor=#b85450;fontSize=10;labelBackgroundColor=default;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="box_worker" target="box_gate">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1455" y="938" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_gate_ulad" value="&lt;b&gt;Audit Logs &amp;amp; Vault Needles&lt;/b&gt;&lt;br&gt;(LoadCredential= + step logs)" style="endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.6;strokeColor=#6c8ebf;fontSize=10;labelBackgroundColor=default;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="box_gate" target="box_ulad">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

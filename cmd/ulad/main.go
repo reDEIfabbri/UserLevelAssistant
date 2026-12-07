@@ -1,0 +1,2552 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"ula/internal/auth"
+	"ula/internal/brain"
+	ulactx "ula/internal/context"
+	"ula/internal/dlp"
+	"ula/internal/ipc"
+	"ula/internal/replay"
+	"ula/internal/store"
+	"ula/internal/stream"
+	"ula/internal/tierc"
+	"ula/internal/webui"
+)
+
+type DaemonConfig struct {
+	ConfigFile        string
+	RunDir            string
+	StateDir          string
+	LogDir            string
+	LibexecDir        string
+	EtcRoot           string
+	ListenAddr        string
+	Backend           string
+	LLMURL            string
+	LLMModel          string
+	LLMKey            string
+	StrictLocalLLM    bool
+	QuotaSleepEnabled bool
+	QuotaShortMax     time.Duration
+	WebTokenFile      string
+	DisableWebAuth    bool
+	ApprovalPolicy    string
+	Display           string
+	DmesgSample       string
+}
+
+var allowedHelpers = map[string]bool{
+	"ula-see":          true,
+	"ula-gui":          true,
+	"ula-launch":       true,
+	"ula-doc":          true,
+	"ula-slice":        true,
+	"ula-hw-probe":     true,
+	"ula-fs":           true,
+	"ula-dmesg":        true,
+	"ula-pci-diag":     true,
+	"ula-net-diag":     true,
+	"ula-net-ctl":      true,
+	"ula-sock-diag":    true,
+	"ula-fw-diag":      true,
+	"ula-journal":      true,
+	"ula-svc":          true,
+	"ula-uinput":       true,
+	"ula-etc-snapshot": true,
+	"ula-etc-patch":    true,
+	"ula-pkg-install":  true,
+}
+
+type taskRecord struct {
+	mu              sync.Mutex
+	snap            webui.TaskSnapshot
+	approvalCh      chan bool
+	doneCh          chan struct{}
+	closedDoneCh    bool
+	history         []ulactx.TurnMessage
+	lastTool        string
+	lastExit        int
+	lastOut         string
+	guiMode         bool
+	nextStep        int
+	quotaPauses     int
+	preSnapshotHash string
+	patchedFiles    []string
+	pausedUntil     *time.Time
+}
+
+func (tr *taskRecord) notifyStateChange() {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if !tr.closedDoneCh && (tr.snap.State == "done" || tr.snap.State == "failed" || tr.snap.State == "denied" ||
+		tr.snap.State == "rolled_back" || tr.snap.State == "interrupted" || tr.snap.State == "awaiting_approval") {
+		tr.closedDoneCh = true
+		close(tr.doneCh)
+	}
+}
+
+func (tr *taskRecord) reopenWaitLocked() chan struct{} {
+	tr.doneCh = make(chan struct{})
+	tr.closedDoneCh = false
+	return tr.doneCh
+}
+
+const internalWebTokenSecretName = "ula_web_operator_token"
+
+var snapshotHashRe = regexp.MustCompile(`\bhash=([0-9a-fA-F]{7,40})\b`)
+
+type Daemon struct {
+	cfg       DaemonConfig
+	scrubber  *dlp.Scrubber
+	store     *store.Store
+	vaultPath string
+	factsPath string
+	prefsPath string
+	webToken  string
+	facts     *ulactx.FactSheet
+	brain     brain.Backend
+	brainCfg  webui.BrainConfig
+	streamer  *stream.Streamer
+
+	runCtx         context.Context
+	resumableQuota []string
+
+	mu    sync.RWMutex
+	tasks map[string]*taskRecord
+	order []string
+	seq   int
+	prefs map[string]string
+
+	workerMu          sync.Mutex
+	workerJobCh       chan workerExecRequest
+	workerPending     map[string]chan workerExecResult
+	workerLastSeen    time.Time
+	workerPollers     int
+	workerFactsSynced bool
+	workerSeq         uint64
+}
+
+type workerExecRequest struct {
+	ID         string   `json:"id"`
+	Tool       string   `json:"tool"`
+	Args       []string `json:"args"`
+	Env        []string `json:"env,omitempty"`
+	TimeoutSec int      `json:"timeout_sec"`
+}
+
+type workerExecResult struct {
+	ID       string `json:"id"`
+	Output   string `json:"output"`
+	ExitCode int    `json:"exit_code"`
+}
+
+func main() {
+	cfg := parseFlags()
+	d, err := newDaemon(cfg)
+	if err != nil {
+		log.Fatalf("ulad init failed: %v", err)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	if err := d.Run(ctx); err != nil {
+		log.Fatalf("ulad runtime error: %v", err)
+	}
+}
+
+func parseFlags() DaemonConfig {
+	defaultEtcRoot := "/etc"
+	defaultStrictLocal := strings.EqualFold(envOr("ULA_BACKEND", "demo"), "local_lan")
+	if v := os.Getenv("ULA_STRICT_LOCAL_LLM"); v != "" {
+		defaultStrictLocal = v == "1" || strings.EqualFold(v, "true")
+	}
+	defaultQuotaSleep := true
+	if v := os.Getenv("ULA_QUOTA_SLEEP"); v != "" {
+		defaultQuotaSleep = v == "1" || strings.EqualFold(v, "true")
+	}
+
+	var cfg DaemonConfig
+	flag.StringVar(&cfg.ConfigFile, "config", envOr("ULA_CONFIG", ""), "Optional path to /etc/ula/config.toml")
+	flag.StringVar(&cfg.RunDir, "run-dir", envOr("ULA_RUN_DIR", "/run/ula"), "Runtime socket directory")
+	flag.StringVar(&cfg.StateDir, "state-dir", envOr("ULA_STATE_DIR", "/var/lib/ula"), "Persistent state directory")
+	flag.StringVar(&cfg.LogDir, "log-dir", envOr("ULA_LOG_DIR", "/var/log/ula"), "Task log/replay directory")
+	flag.StringVar(&cfg.LibexecDir, "libexec-dir", envOr("ULA_LIBEXEC_DIR", "/usr/local/libexec/ula"), "Compiled C helper directory")
+	flag.StringVar(&cfg.EtcRoot, "etc-root", envOr("ULA_TEST_ETC_ROOT", defaultEtcRoot), "Managed etc root for Tier C snapshots/patches")
+	flag.StringVar(&cfg.ListenAddr, "listen", envOr("ULA_WEB_ADDR", "127.0.0.1:8420"), "Web UI HTTP bind address")
+	flag.StringVar(&cfg.Backend, "backend", envOr("ULA_BACKEND", "demo"), "Brain backend: demo | http_api | local_lan | cli_bridge | oauth_device")
+	flag.StringVar(&cfg.LLMURL, "llm-url", envOr("ULA_LLM_URL", ""), "OpenAI-compatible LLM base URL")
+	flag.StringVar(&cfg.LLMModel, "llm-model", envOr("ULA_LLM_MODEL", "default"), "LLM model name")
+	flag.StringVar(&cfg.LLMKey, "llm-key", envOr("ULA_LLM_KEY", ""), "Optional API bearer key")
+	flag.BoolVar(&cfg.StrictLocalLLM, "strict-local-llm", defaultStrictLocal, "Restrict LLM endpoints strictly to loopback/RFC1918")
+	flag.BoolVar(&cfg.QuotaSleepEnabled, "quota-sleep", defaultQuotaSleep, "Pause and resume tasks on sustained quota/429 limits")
+	flag.DurationVar(&cfg.QuotaShortMax, "quota-short-max", 15*time.Second, "Max inline 429 backoff before task transitions to paused_quota")
+	flag.StringVar(&cfg.WebTokenFile, "web-token-file", envOr("ULA_WEB_TOKEN_FILE", ""), "Operator Web UI token file (default <run-dir>/webui.token)")
+	flag.BoolVar(&cfg.DisableWebAuth, "disable-web-auth", false, "Disable operator bearer/cookie auth on Web UI routes")
+	flag.StringVar(&cfg.Display, "display", envOr("DISPLAY", ":99"), "Virtual X11 display")
+	flag.StringVar(&cfg.DmesgSample, "dmesg-sample", envOr("ULA_DMESG_INPUT", ""), "Optional dmesg sample file for non-root diagnostics")
+	flag.Parse()
+
+	explicit := make(map[string]bool)
+	flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if cfg.ConfigFile != "" {
+		applyTOMLDefaults(&cfg, explicit)
+	}
+	return cfg
+}
+
+func applyTOMLDefaults(cfg *DaemonConfig, explicit map[string]bool) {
+	data, err := os.ReadFile(cfg.ConfigFile)
+	if err != nil {
+		return
+	}
+	for _, rawLine := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "[") {
+			continue
+		}
+		if idx := strings.IndexByte(line, '#'); idx >= 0 {
+			// Avoid truncating quoted # values if needed; simple config keys don't contain #.
+			if !strings.Contains(line[:idx], "\"") {
+				line = strings.TrimSpace(line[:idx])
+			}
+		}
+		eq := strings.IndexByte(line, '=')
+		if eq <= 0 {
+			continue
+		}
+		k := strings.TrimSpace(line[:eq])
+		v := strings.TrimSpace(line[eq+1:])
+		v = strings.Trim(v, `"`)
+		switch k {
+		case "listen_http":
+			if !explicit["listen"] && os.Getenv("ULA_WEB_ADDR") == "" && v != "" {
+				cfg.ListenAddr = v
+			}
+		case "approval_policy":
+			if v != "" {
+				cfg.ApprovalPolicy = v
+			}
+		case "display":
+			if !explicit["display"] && os.Getenv("DISPLAY") == "" && v != "" {
+				cfg.Display = v
+			}
+		case "strict_local_llm":
+			if !explicit["strict-local-llm"] && os.Getenv("ULA_STRICT_LOCAL_LLM") == "" {
+				cfg.StrictLocalLLM = strings.EqualFold(v, "true") || v == "1"
+			}
+		case "quota_sleep_enabled":
+			if !explicit["quota-sleep"] && os.Getenv("ULA_QUOTA_SLEEP") == "" {
+				cfg.QuotaSleepEnabled = strings.EqualFold(v, "true") || v == "1"
+			}
+		}
+	}
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func newDaemon(cfg DaemonConfig) (*Daemon, error) {
+	if cfg.QuotaShortMax <= 0 {
+		cfg.QuotaShortMax = 15 * time.Second
+	}
+	for _, dir := range []string{
+		cfg.RunDir,
+		cfg.StateDir,
+		filepath.Join(cfg.StateDir, "context"),
+		filepath.Join(cfg.StateDir, "tasks"),
+		filepath.Join(cfg.StateDir, "workspace"),
+		filepath.Join(cfg.StateDir, "etc-git"),
+		filepath.Join(cfg.LogDir, "tasks"),
+	} {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return nil, fmt.Errorf("mkdir %s: %w", dir, err)
+		}
+	}
+	if cfg.EtcRoot != "" && filepath.Clean(cfg.EtcRoot) != "/etc" {
+		if err := os.MkdirAll(cfg.EtcRoot, 0o750); err != nil {
+			return nil, fmt.Errorf("mkdir %s: %w", cfg.EtcRoot, err)
+		}
+	}
+
+	// Single source of truth for secrets: <state-dir>/secrets.vault
+	// (/var/lib/ula/secrets.vault, 0600 ulad). ulad is its only writer (via
+	// operator.sock, the Web UI and `ula auth login`); Tier C helpers read it
+	// as root through ula-tierc-broker. The legacy /etc/ula/secrets.vault is
+	// migrated into it by install.sh and no longer read.
+	scrubber := dlp.NewScrubber()
+	vaultPath := filepath.Join(cfg.StateDir, "secrets.vault")
+	if err := scrubber.MergeVault(vaultPath); err != nil {
+		return nil, fmt.Errorf("load vault: %w", err)
+	}
+
+	var webToken string
+	if !cfg.DisableWebAuth {
+		tokPath := cfg.WebTokenFile
+		if tokPath == "" {
+			tokPath = filepath.Join(cfg.RunDir, "webui.token")
+		}
+		tok, err := auth.LoadOrCreateOperatorToken(tokPath)
+		if err != nil {
+			return nil, fmt.Errorf("init operator web token: %w", err)
+		}
+		webToken = tok
+		_ = scrubber.SetRuntimeSecret(internalWebTokenSecretName, webToken)
+	}
+
+	// tier_c_all: every mutating Tier C helper (including ula-etc-patch) waits
+	// for the operator unless the operator opts into tier_c_pkg or auto.
+	defPolicy := "tier_c_all"
+	if cfg.ApprovalPolicy != "" {
+		defPolicy = cfg.ApprovalPolicy
+	}
+	prefsPath := filepath.Join(cfg.StateDir, "prefs.json")
+	prefs := map[string]string{
+		"approval_policy": defPolicy,
+		"backend":         cfg.Backend,
+	}
+	if data, err := os.ReadFile(prefsPath); err == nil {
+		var loaded map[string]string
+		if json.Unmarshal(data, &loaded) == nil {
+			for k, v := range loaded {
+				prefs[k] = v
+			}
+		}
+	}
+
+	factsPath := filepath.Join(cfg.StateDir, "context", "hw_facts.kv")
+	rawKV := probeFacts(cfg.LibexecDir)
+	facts, err := ulactx.LoadOrWriteFactSheet(factsPath, rawKV)
+	if err != nil {
+		facts, _ = ulactx.ParseFactKV("ARCH=unknown STATUS=DEGRADED")
+	}
+
+	brCfg, initSecretName := normalizeBrainConfig(webui.BrainConfig{
+		Backend:        strings.ToLower(cfg.Backend),
+		BaseURL:        cfg.LLMURL,
+		Model:          cfg.LLMModel,
+		APIKey:         cfg.LLMKey,
+		HasAPIKey:      cfg.LLMKey != "",
+		StrictLocalLLM: cfg.StrictLocalLLM || strings.EqualFold(cfg.Backend, "local_lan"),
+	})
+	if brCfg.APIKey != "" && initSecretName != "" {
+		// A key from config/env is used and scrubbed but not copied into the
+		// vault; keys entered via the Web UI or `ula secret set` are persisted.
+		if hasVaultSecret(scrubber, initSecretName) {
+			_ = scrubber.SetSecret(initSecretName, brCfg.APIKey)
+		} else {
+			_ = scrubber.SetRuntimeSecret(initSecretName, brCfg.APIKey)
+		}
+	}
+	backend, err := buildBackendFromWebConfig(brCfg, scrubber, cfg.QuotaShortMax)
+	if err != nil {
+		return nil, err
+	}
+	brCfg.APIKey = ""
+	if initSecretName != "" {
+		if _, _, err := scrubber.InjectTemplate("{{ULA_SECRET:" + initSecretName + "}}"); err == nil {
+			brCfg.HasAPIKey = true
+		}
+	}
+
+	if dispBytes, dispErr := os.ReadFile(filepath.Join(cfg.RunDir, "display")); dispErr == nil {
+		if activeDisp := strings.TrimSpace(string(dispBytes)); activeDisp != "" {
+			cfg.Display = activeDisp
+		}
+	}
+
+	// Xvfb :99 requires an MIT-MAGIC-COOKIE (ula-x11-session writes <x11 run dir>/xauth
+	// and grants ulad read access). ffmpeg inherits this for the live stream.
+	if os.Getenv("XAUTHORITY") == "" {
+		xauth := filepath.Join(cfg.RunDir, "x11", "xauth")
+		if _, err := os.Stat(filepath.Join(cfg.RunDir, "xauth")); err == nil {
+			xauth = filepath.Join(cfg.RunDir, "xauth")
+		}
+		_ = os.Setenv("XAUTHORITY", xauth)
+	}
+
+	streamer := stream.NewStreamer(stream.Config{
+		Display: cfg.Display,
+		DisplayFiles: []string{
+			filepath.Join(cfg.RunDir, "x11", "display"),
+			filepath.Join(cfg.RunDir, "display"),
+		},
+		VideoSize: "1280x720",
+		Framerate: 25,
+	})
+
+	stMgr := store.New(filepath.Join(cfg.StateDir, "tasks", "state.json"), scrubber)
+	st, err := stMgr.Load()
+	if err != nil {
+		return nil, fmt.Errorf("load task store: %w", err)
+	}
+	resumableQuota := store.RecoverState(st, time.Now())
+
+	d := &Daemon{
+		cfg:            cfg,
+		scrubber:       scrubber,
+		store:          stMgr,
+		vaultPath:      vaultPath,
+		factsPath:      factsPath,
+		prefsPath:      prefsPath,
+		webToken:       webToken,
+		facts:          facts,
+		brain:          backend,
+		brainCfg:       brCfg,
+		streamer:       streamer,
+		resumableQuota: resumableQuota,
+		tasks:          make(map[string]*taskRecord, len(st.Tasks)),
+		order:          append([]string(nil), st.Order...),
+		seq:            st.Seq,
+		prefs:          prefs,
+		workerJobCh:    make(chan workerExecRequest, 16),
+		workerPending:  make(map[string]chan workerExecResult),
+	}
+	for id, rec := range st.Tasks {
+		if rec == nil {
+			continue
+		}
+		tr := &taskRecord{
+			snap:            rec.Snapshot,
+			approvalCh:      make(chan bool, 1),
+			doneCh:          make(chan struct{}),
+			history:         append([]ulactx.TurnMessage(nil), rec.History...),
+			lastTool:        rec.LastTool,
+			lastExit:        rec.LastExit,
+			lastOut:         rec.LastOut,
+			guiMode:         rec.GUIMode,
+			nextStep:        rec.NextStep,
+			quotaPauses:     rec.QuotaPauses,
+			preSnapshotHash: rec.PreSnapshotHash,
+			patchedFiles:    append([]string(nil), rec.PatchedFiles...),
+			pausedUntil:     rec.PausedUntil,
+		}
+		if tr.snap.State != "paused_quota" {
+			tr.closedDoneCh = true
+			close(tr.doneCh)
+		}
+		d.tasks[id] = tr
+	}
+	if len(st.Tasks) > 0 {
+		d.persistTasks()
+	}
+	d.refreshContextFiles()
+	return d, nil
+}
+
+func probeFacts(libexecDir string) string {
+	bin := filepath.Join(libexecDir, "ula-hw-probe")
+	if _, err := os.Stat(bin); err != nil {
+		return `ARCH=x86_64 OS="Linux" STATUS=PROBE_UNAVAILABLE`
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, "--kv").Output()
+	if err != nil {
+		return `ARCH=x86_64 OS="Linux" STATUS=PROBE_FALLBACK`
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func probeFSMap(libexecDir, etcRoot, workspaceDir string) string {
+	bin := filepath.Join(libexecDir, "ula-fs")
+	if _, err := os.Stat(bin); err != nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "map", "--kv")
+	env := []string{
+		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"ULA_FS_WRITE_ROOT=" + workspaceDir,
+	}
+	if etcRoot != "" && filepath.Clean(etcRoot) != "/etc" {
+		env = append(env, "ULA_ETC_ROOT="+etcRoot)
+	}
+	cmd.Env = env
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func normalizeBrainConfig(cfg webui.BrainConfig) (webui.BrainConfig, string) {
+	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
+	backend := strings.ToLower(strings.TrimSpace(cfg.Backend))
+
+	if provider == "" {
+		switch backend {
+		case "gemini", "openai", "openrouter", "local_lan", "cli_bridge", "demo":
+			provider = backend
+		case "http_api":
+			u := strings.ToLower(cfg.BaseURL)
+			switch {
+			case strings.Contains(u, "generativelanguage.googleapis.com"):
+				provider = "gemini"
+			case strings.Contains(u, "api.openai.com"):
+				provider = "openai"
+			case strings.Contains(u, "openrouter.ai"):
+				provider = "openrouter"
+			}
+		case "":
+			provider = "demo"
+		}
+	}
+
+	switch provider {
+	case "gemini", "openai", "openrouter":
+		defURL, defModel, secretName, strict := brain.ProviderDefaults(provider)
+		cfg.Provider = provider
+		cfg.Backend = "http_api"
+		if strings.TrimSpace(cfg.BaseURL) == "" {
+			cfg.BaseURL = defURL
+		}
+		if strings.TrimSpace(cfg.Model) == "" {
+			cfg.Model = defModel
+		}
+		cfg.StrictLocalLLM = cfg.StrictLocalLLM || strict
+		return cfg, secretName
+	case "local_lan":
+		defURL, defModel, secretName, _ := brain.ProviderDefaults("local_lan")
+		cfg.Provider = "local_lan"
+		cfg.Backend = "local_lan"
+		if strings.TrimSpace(cfg.BaseURL) == "" {
+			cfg.BaseURL = defURL
+		}
+		if strings.TrimSpace(cfg.Model) == "" {
+			cfg.Model = defModel
+		}
+		cfg.StrictLocalLLM = true
+		return cfg, secretName
+	case "cli_bridge":
+		cfg.Provider = "cli_bridge"
+		cfg.Backend = "cli_bridge"
+		return cfg, "llm_api_key"
+	case "oauth_device":
+		oauthProv := provider
+		if oauthProv == "" || oauthProv == "oauth_device" {
+			oauthProv = "openai"
+		}
+		defURL, defModel, _, strict := brain.ProviderDefaults(oauthProv)
+		if strings.TrimSpace(cfg.BaseURL) == "" && defURL != "" {
+			cfg.BaseURL = defURL
+		}
+		if strings.TrimSpace(cfg.Model) == "" && defModel != "" {
+			cfg.Model = defModel
+		}
+		cfg.Provider = oauthProv
+		cfg.Backend = "oauth_device"
+		cfg.StrictLocalLLM = cfg.StrictLocalLLM || strict
+		ak, _ := auth.VaultTokenKeys(oauthProv)
+		return cfg, ak
+	case "demo":
+		cfg.Provider = "demo"
+		cfg.Backend = "demo"
+		return cfg, "llm_api_key"
+	default:
+		if backend == "" {
+			backend = "demo"
+		}
+		cfg.Backend = backend
+		return cfg, "llm_api_key"
+	}
+}
+
+func hasVaultSecret(scrubber *dlp.Scrubber, name string) bool {
+	if scrubber == nil || name == "" {
+		return false
+	}
+	_, _, err := scrubber.InjectTemplate("{{ULA_SECRET:" + name + "}}")
+	return err == nil
+}
+
+func vaultSecretValue(scrubber *dlp.Scrubber, name string) string {
+	if scrubber == nil || name == "" {
+		return ""
+	}
+	inj, _, err := scrubber.InjectTemplate("{{ULA_SECRET:" + name + "}}")
+	if err != nil {
+		return ""
+	}
+	return inj
+}
+
+func appendProviderBuckets(backends *[]brain.Backend, provider, primaryModel, baseURL, apiKey string, strict bool, scrubber *dlp.Scrubber) error {
+	baseName := "http_api"
+	if strict {
+		baseName = "local_lan"
+	} else if provider != "" && provider != "http_api" {
+		baseName = "http_api:" + provider
+	}
+	models := brain.ProviderModelBuckets(provider, primaryModel)
+	if len(models) == 0 {
+		models = []string{primaryModel}
+	}
+	for _, m := range models {
+		name := baseName
+		if len(models) > 1 {
+			name = baseName + ":" + m
+		}
+		hb, err := brain.NewHTTPBrain(brain.HTTPConfig{
+			Name:           name,
+			BaseURL:        baseURL,
+			APIKey:         apiKey,
+			Model:          m,
+			StrictLocalLLM: strict,
+			MaxRPM:         60,
+			Scrubber:       scrubber,
+		})
+		if err != nil {
+			return err
+		}
+		*backends = append(*backends, hb)
+	}
+	return nil
+}
+
+func buildBackendFromWebConfig(cfg webui.BrainConfig, scrubber *dlp.Scrubber, maxSleep429 time.Duration) (brain.Backend, error) {
+	if maxSleep429 <= 0 {
+		maxSleep429 = 15 * time.Second
+	}
+	cfg, secretName := normalizeBrainConfig(cfg)
+	switch strings.ToLower(strings.TrimSpace(cfg.Backend)) {
+	case "", "demo":
+		return brain.NewDemoBrain(), nil
+	case "http_api", "local_lan", "oauth_device":
+		strict := cfg.StrictLocalLLM || strings.EqualFold(cfg.Backend, "local_lan")
+		apiKey := cfg.APIKey
+		if apiKey == "" && secretName != "" {
+			apiKey = vaultSecretValue(scrubber, secretName)
+		}
+		var backends []brain.Backend
+		if err := appendProviderBuckets(&backends, cfg.Provider, cfg.Model, cfg.BaseURL, apiKey, strict, scrubber); err != nil {
+			return nil, err
+		}
+		if !strict {
+			for _, alt := range []string{"gemini", "openrouter", "openai"} {
+				if strings.EqualFold(alt, cfg.Provider) {
+					continue
+				}
+				altURL, altModel, altSec, _ := brain.ProviderDefaults(alt)
+				if altKey := vaultSecretValue(scrubber, altSec); altKey != "" {
+					_ = appendProviderBuckets(&backends, alt, altModel, altURL, altKey, false, scrubber)
+				}
+			}
+		}
+		// Never silently fall back to DemoBrain when an explicit HTTP/LAN/OAuth LLM is configured.
+		return brain.NewFailoverBrain(maxSleep429, backends...), nil
+	case "cli_bridge":
+		cb, err := brain.NewCLIBridgeBrain(brain.CLIBridgeConfig{
+			Name:     "cli_bridge",
+			Binary:   cfg.CLIBinary,
+			Args:     cfg.CLIArgs,
+			Scrubber: scrubber,
+		})
+		if err != nil {
+			return nil, err
+		}
+		backends := []brain.Backend{cb}
+		for _, alt := range []string{"gemini", "openrouter", "openai"} {
+			altURL, altModel, altSec, _ := brain.ProviderDefaults(alt)
+			if altKey := vaultSecretValue(scrubber, altSec); altKey != "" {
+				_ = appendProviderBuckets(&backends, alt, altModel, altURL, altKey, false, scrubber)
+			}
+		}
+		return brain.NewFailoverBrain(maxSleep429, backends...), nil
+	default:
+		return nil, fmt.Errorf("unknown backend %q", cfg.Backend)
+	}
+}
+
+func (d *Daemon) Run(ctx context.Context) error {
+	d.mu.Lock()
+	d.runCtx = ctx
+	resumable := append([]string(nil), d.resumableQuota...)
+	d.resumableQuota = nil
+	d.mu.Unlock()
+
+	docProxy, err := ipc.StartDocProxyWithAuth(ctx, filepath.Join(d.cfg.RunDir, "doc-proxy.sock"), ipc.PeerAuthPolicy{
+		AllowSelf:     true,
+		AllowedUsers:  []string{"ula"},
+		AllowedGroups: []string{"ula"},
+	})
+	if err != nil {
+		return fmt.Errorf("doc-proxy.sock: %w", err)
+	}
+	defer docProxy.Close()
+
+	opSrv, err := ipc.StartUnixHTTPWithAuth(filepath.Join(d.cfg.RunDir, "operator.sock"), 0o660, ipc.PeerAuthPolicy{
+		AllowSelf:     true,
+		AllowedGroups: []string{"ula-operator"},
+	}, d.operatorHandler())
+	if err != nil {
+		return fmt.Errorf("operator.sock: %w", err)
+	}
+	defer func() {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = opSrv.Close(shutCtx)
+	}()
+
+	wkSrv, err := ipc.StartUnixHTTPWithAuth(filepath.Join(d.cfg.RunDir, "worker.sock"), 0o660, ipc.PeerAuthPolicy{
+		AllowSelf:     true,
+		AllowedUsers:  []string{"ula"},
+		AllowedGroups: []string{"ula"},
+	}, d.workerHandler())
+	if err != nil {
+		return fmt.Errorf("worker.sock: %w", err)
+	}
+	defer func() {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = wkSrv.Close(shutCtx)
+	}()
+
+	webLn, err := net.Listen("tcp", d.cfg.ListenAddr)
+	if err != nil {
+		return fmt.Errorf("web listen %s: %w", d.cfg.ListenAddr, err)
+	}
+	d.cfg.ListenAddr = webLn.Addr().String()
+	web := webui.NewServer(d, d.scrubber, d.streamer)
+	if d.webToken != "" {
+		web.SetAuthToken(d.webToken)
+	}
+	httpSrv := &http.Server{Handler: web.Handler()}
+	go func() {
+		if err := httpSrv.Serve(webLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("web server error: %v", err)
+		}
+	}()
+	defer func() {
+		d.streamer.StopNow()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = httpSrv.Shutdown(shutCtx)
+	}()
+
+	sighupCh := make(chan os.Signal, 2)
+	signal.Notify(sighupCh, syscall.SIGHUP)
+	defer signal.Stop(sighupCh)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-sighupCh:
+				n := d.ReloadVault()
+				log.Printf("SIGHUP reloaded vault entries=%d", n)
+			}
+		}
+	}()
+
+	for _, id := range resumable {
+		go d.resumeQuotaTask(id)
+	}
+
+	_, brName := d.getBrain()
+	// Write runtime endpoint metadata (non-secret) for diagnostics and tests.
+	metaPath := filepath.Join(d.cfg.RunDir, "ulad.json")
+	metaBytes, _ := json.MarshalIndent(map[string]any{
+		"pid":      os.Getpid(),
+		"web_addr": d.cfg.ListenAddr,
+		"backend":  brName,
+		"run_dir":  d.cfg.RunDir,
+	}, "", "  ")
+	_ = os.WriteFile(metaPath, metaBytes, 0o644)
+	defer os.Remove(metaPath)
+
+	log.Printf("ulad listening: web=http://%s operator_sock=%s worker_sock=%s doc_proxy=%s backend=%s",
+		d.cfg.ListenAddr,
+		filepath.Join(d.cfg.RunDir, "operator.sock"),
+		filepath.Join(d.cfg.RunDir, "worker.sock"),
+		filepath.Join(d.cfg.RunDir, "doc-proxy.sock"),
+		brName,
+	)
+
+	<-ctx.Done()
+	log.Printf("ulad shutting down")
+	return nil
+}
+
+// Tasks implements webui.StateProvider.
+func (d *Daemon) Tasks() []webui.TaskSnapshot {
+	d.mu.RLock()
+	recs := make([]*taskRecord, 0, len(d.order))
+	for _, id := range d.order {
+		if tr, ok := d.tasks[id]; ok {
+			recs = append(recs, tr)
+		}
+	}
+	d.mu.RUnlock()
+
+	out := make([]webui.TaskSnapshot, 0, len(recs))
+	for _, tr := range recs {
+		tr.mu.Lock()
+		snap := tr.snap
+		tr.mu.Unlock()
+		out = append(out, snap)
+	}
+	return out
+}
+
+func (d *Daemon) Facts() map[string]string {
+	fs := d.getFactsSnapshot()
+	if fs == nil {
+		return map[string]string{}
+	}
+	return fs.Values
+}
+
+func (d *Daemon) getFactsSnapshot() *ulactx.FactSheet {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if d.facts == nil {
+		return nil
+	}
+	return d.facts.Clone()
+}
+
+func (d *Daemon) userSecretNames() []string {
+	raw := d.scrubber.ListNames()
+	out := make([]string, 0, len(raw))
+	for _, n := range raw {
+		if n == internalWebTokenSecretName {
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+func (d *Daemon) refreshContextFiles() {
+	fsMapRaw := probeFSMap(d.cfg.LibexecDir, d.cfg.EtcRoot, filepath.Join(d.cfg.StateDir, "workspace"))
+	secretNames := d.userSecretNames()
+	prefs := d.Prefs()
+	d.mu.Lock()
+	if d.facts != nil {
+		trimmed := strings.TrimSpace(fsMapRaw)
+		if strings.HasPrefix(trimmed, "FSMAP=") {
+			val := strings.TrimPrefix(trimmed, "FSMAP=")
+			if cleanMap, err := ulactx.SanitizeFactValue(val); err == nil && cleanMap != "" {
+				d.facts.Values["FSMAP"] = cleanMap
+			}
+		}
+		_ = d.facts.SaveThreeTierCache(filepath.Join(d.cfg.StateDir, "context"), secretNames, prefs, d.resolveDisplay())
+	}
+	d.mu.Unlock()
+}
+
+func (d *Daemon) SecretNames() []string {
+	return d.userSecretNames()
+}
+
+func (d *Daemon) ReloadVault() int {
+	if d.vaultPath != "" {
+		if _, err := os.Stat(d.vaultPath); err == nil {
+			_ = d.scrubber.LoadVault(d.vaultPath) // keeps runtime-only secrets
+		}
+	}
+	if d.webToken != "" {
+		_ = d.scrubber.SetRuntimeSecret(internalWebTokenSecretName, d.webToken)
+	}
+	d.rebuildBrainFromVault()
+	d.refreshContextFiles()
+	return len(d.userSecretNames())
+}
+
+func (d *Daemon) rebuildBrainFromVault() {
+	d.mu.RLock()
+	cfg := d.brainCfg
+	d.mu.RUnlock()
+	if strings.TrimSpace(cfg.Backend) == "" {
+		return
+	}
+	if backend, err := buildBackendFromWebConfig(cfg, d.scrubber, d.cfg.QuotaShortMax); err == nil {
+		d.mu.Lock()
+		d.brain = backend
+		d.mu.Unlock()
+	}
+}
+
+func (d *Daemon) persistTasks() {
+	if d.store == nil {
+		return
+	}
+	d.mu.RLock()
+	st := &store.State{
+		Seq:   d.seq,
+		Order: append([]string(nil), d.order...),
+		Tasks: make(map[string]*store.TaskRecord, len(d.order)),
+	}
+	recs := make([]*taskRecord, 0, len(d.order))
+	ids := make([]string, 0, len(d.order))
+	for _, id := range d.order {
+		if tr, ok := d.tasks[id]; ok {
+			recs = append(recs, tr)
+			ids = append(ids, id)
+		}
+	}
+	d.mu.RUnlock()
+
+	now := time.Now().UTC()
+	for i, tr := range recs {
+		tr.mu.Lock()
+		sr := &store.TaskRecord{
+			Snapshot:        tr.snap,
+			History:         append([]ulactx.TurnMessage(nil), tr.history...),
+			LastTool:        tr.lastTool,
+			LastExit:        tr.lastExit,
+			LastOut:         tr.lastOut,
+			GUIMode:         tr.guiMode,
+			NextStep:        tr.nextStep,
+			QuotaPauses:     tr.quotaPauses,
+			PreSnapshotHash: tr.preSnapshotHash,
+			PatchedFiles:    append([]string(nil), tr.patchedFiles...),
+			UpdatedAt:       now,
+		}
+		if tr.pausedUntil != nil {
+			pu := *tr.pausedUntil
+			sr.PausedUntil = &pu
+		}
+		tr.mu.Unlock()
+		st.Tasks[ids[i]] = sr
+	}
+	_ = d.store.Save(st)
+}
+
+func (d *Daemon) writeHUDStatus(snap webui.TaskSnapshot) {
+	x11Dir := d.resolveX11RunDir()
+	if err := os.MkdirAll(x11Dir, 0o755); err != nil {
+		return
+	}
+	_, brName := d.getBrain()
+	line := fmt.Sprintf("TASK=%s | STATE=%s | STEP=%d | BRAIN=%s", snap.ID, snap.State, snap.Step, brName)
+	if snap.PausedUntil != "" {
+		line += " | PAUSED_UNTIL=" + snap.PausedUntil
+	}
+	if snap.LastTool != "" {
+		line += " | LAST=" + snap.LastTool
+	}
+	if snap.Summary != "" {
+		line += " | " + singleLinePreview(d.scrubber.Scrub(snap.Summary), 100)
+	}
+	hudPath := filepath.Join(x11Dir, "hud-status.txt")
+	if tmp, err := os.CreateTemp(x11Dir, ".hud-*"); err == nil {
+		tmpName := tmp.Name()
+		_, _ = tmp.WriteString(line + "\n")
+		_ = tmp.Chmod(0o644)
+		_ = tmp.Close()
+		_ = os.Rename(tmpName, hudPath)
+	}
+}
+
+func (d *Daemon) Prefs() map[string]string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	out := make(map[string]string, len(d.prefs))
+	for k, v := range d.prefs {
+		out[k] = v
+	}
+	return out
+}
+
+func (d *Daemon) getBrain() (brain.Backend, string) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.brain, d.brain.Name()
+}
+
+func (d *Daemon) BrainStatus() webui.BrainConfig {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	out, secretName := normalizeBrainConfig(d.brainCfg)
+	out.APIKey = ""
+	out.ProviderKeys = map[string]bool{
+		"gemini":     hasVaultSecret(d.scrubber, "gemini_api_key"),
+		"openai":     hasVaultSecret(d.scrubber, "openai_api_key"),
+		"openrouter": hasVaultSecret(d.scrubber, "openrouter_api_key"),
+		"local_lan":  hasVaultSecret(d.scrubber, "llm_api_key"),
+	}
+	out.HasAPIKey = hasVaultSecret(d.scrubber, secretName)
+	return out
+}
+
+func (d *Daemon) ConfigureBrain(cfg webui.BrainConfig) error {
+	cfg, secretName := normalizeBrainConfig(cfg)
+	if cfg.APIKey != "" && secretName != "" {
+		if err := d.SetSecret(secretName, cfg.APIKey); err != nil {
+			return err
+		}
+		cfg.HasAPIKey = true
+	} else {
+		cfg.HasAPIKey = hasVaultSecret(d.scrubber, secretName)
+	}
+	backend, err := buildBackendFromWebConfig(cfg, d.scrubber, d.cfg.QuotaShortMax)
+	if err != nil {
+		return err
+	}
+	cfg.APIKey = ""
+	d.mu.Lock()
+	d.brain = backend
+	d.brainCfg = cfg
+	if cfg.Backend == "oauth_device" {
+		d.prefs["backend"] = "oauth_device"
+	} else if cfg.Provider != "" {
+		d.prefs["backend"] = cfg.Provider
+	} else {
+		d.prefs["backend"] = cfg.Backend
+	}
+	raw, _ := json.MarshalIndent(d.prefs, "", "  ")
+	_ = os.WriteFile(d.prefsPath, raw, 0o644)
+	d.mu.Unlock()
+	d.refreshContextFiles()
+	return nil
+}
+
+func (d *Daemon) SetSecret(name, value string) error {
+	if name == internalWebTokenSecretName {
+		return fmt.Errorf("reserved secret name %q", name)
+	}
+	if err := d.scrubber.SetSecret(name, value); err != nil {
+		return err
+	}
+	if err := d.scrubber.SaveVault(d.vaultPath); err != nil {
+		return err
+	}
+	d.rebuildBrainFromVault()
+	d.refreshContextFiles()
+	return nil
+}
+
+func (d *Daemon) RemoveSecret(name string) bool {
+	if name == internalWebTokenSecretName {
+		return false
+	}
+	removed := d.scrubber.RemoveSecret(name)
+	if removed {
+		_ = d.scrubber.SaveVault(d.vaultPath)
+		d.rebuildBrainFromVault()
+		d.refreshContextFiles()
+	}
+	return removed
+}
+
+func (d *Daemon) SetPref(key, value string) error {
+	d.mu.Lock()
+	d.prefs[key] = d.scrubber.Scrub(value)
+	raw, _ := json.MarshalIndent(d.prefs, "", "  ")
+	err := os.WriteFile(d.prefsPath, raw, 0o644)
+	d.mu.Unlock()
+	if err == nil {
+		d.refreshContextFiles()
+	}
+	return err
+}
+
+func (d *Daemon) TaskDetail(taskID string) (webui.TaskDetail, error) {
+	cleanID := filepath.Base(strings.TrimSpace(taskID))
+	d.mu.RLock()
+	tr, ok := d.tasks[cleanID]
+	d.mu.RUnlock()
+	if !ok {
+		return webui.TaskDetail{}, fmt.Errorf("task %q not found", taskID)
+	}
+	tr.mu.Lock()
+	snap := tr.snap
+	tr.mu.Unlock()
+
+	taskDir := filepath.Join(d.cfg.LogDir, "tasks", cleanID)
+	steps, _ := replay.ReadAudit(taskDir)
+	for i := range steps {
+		steps[i].Summary = d.scrubber.Scrub(steps[i].Summary)
+	}
+	sessBytes, _ := os.ReadFile(filepath.Join(taskDir, "session.log"))
+	repBytes, _ := os.ReadFile(filepath.Join(taskDir, "reproduce.sh"))
+	panelBytes, _ := os.ReadFile(filepath.Join(d.resolveX11RunDir(), "panel-events.log"))
+
+	return webui.TaskDetail{
+		Task:        snap,
+		Steps:       steps,
+		SessionLog:  d.scrubber.Scrub(string(sessBytes)),
+		ReproduceSh: d.scrubber.Scrub(string(repBytes)),
+		PanelEvents: d.scrubber.Scrub(string(panelBytes)),
+	}, nil
+}
+
+func (d *Daemon) ExportTaskBytes(taskID string) ([]byte, error) {
+	cleanID := filepath.Base(strings.TrimSpace(taskID))
+	taskDir := filepath.Join(d.cfg.LogDir, "tasks", cleanID)
+	if _, err := os.Stat(taskDir); err != nil {
+		return nil, fmt.Errorf("task %q not found", cleanID)
+	}
+	return replay.ExportTarGzBytes(taskDir, d.scrubber)
+}
+
+func (d *Daemon) DirectGUIAction(tool string, args []string) (string, int, error) {
+	base := filepath.Base(tool)
+	if base != "ula-see" && base != "ula-gui" {
+		return "", 3, fmt.Errorf("disallowed GUI helper %q", tool)
+	}
+	rawOut, rc := d.runHelper(base, args, d.cfg.LogDir)
+	cleanOut := d.scrubber.Scrub(rawOut)
+	d.narrateToTmux(fmt.Sprintf("[direct-gui] %s %s rc=%d", base, strings.Join(args, " "), rc))
+	return cleanOut, rc, nil
+}
+
+func (d *Daemon) SubmitGoal(goal string) (webui.TaskSnapshot, error) {
+	tr, _, err := d.enqueueTask(goal)
+	if err != nil {
+		return webui.TaskSnapshot{}, err
+	}
+	tr.mu.Lock()
+	snap := tr.snap
+	tr.mu.Unlock()
+	return snap, nil
+}
+
+func (d *Daemon) ApproveTask(taskID string, allow bool) error {
+	_, err := d.approveTaskWait(taskID, allow)
+	return err
+}
+
+func (d *Daemon) approveTaskWait(taskID string, allow bool) (chan struct{}, error) {
+	d.mu.RLock()
+	tr, ok := d.tasks[taskID]
+	d.mu.RUnlock()
+	if !ok {
+		return nil, fmt.Errorf("task %q not found", taskID)
+	}
+	tr.mu.Lock()
+	if !tr.snap.PendingApproval {
+		tr.mu.Unlock()
+		return nil, fmt.Errorf("task %q is not awaiting approval", taskID)
+	}
+	tr.snap.PendingApproval = false
+	tr.snap.PendingCommand = ""
+	tr.snap.State = "running"
+	waitCh := tr.reopenWaitLocked()
+	ch := tr.approvalCh
+	snap := tr.snap
+	tr.mu.Unlock()
+
+	d.persistTasks()
+	d.writeHUDStatus(snap)
+
+	select {
+	case ch <- allow:
+		return waitCh, nil
+	default:
+		return nil, fmt.Errorf("approval already delivered for task %q", taskID)
+	}
+}
+
+func (d *Daemon) RollbackTask(taskID string) (webui.TaskSnapshot, error) {
+	cleanID := filepath.Base(strings.TrimSpace(taskID))
+	d.mu.RLock()
+	tr, ok := d.tasks[cleanID]
+	d.mu.RUnlock()
+	if !ok {
+		return webui.TaskSnapshot{}, fmt.Errorf("task %q not found", taskID)
+	}
+
+	tr.mu.Lock()
+	if tr.snap.State == "running" || tr.snap.State == "queued" || tr.snap.State == "awaiting_approval" {
+		st := tr.snap.State
+		tr.mu.Unlock()
+		return webui.TaskSnapshot{}, fmt.Errorf("cannot rollback task %q while in state %q", cleanID, st)
+	}
+	preHash := tr.preSnapshotHash
+	files := append([]string(nil), tr.patchedFiles...)
+	artDir := tr.snap.ArtifactDir
+	step := tr.snap.Step
+	goal := tr.snap.Goal
+	tr.mu.Unlock()
+
+	if preHash == "" || len(files) == 0 {
+		return webui.TaskSnapshot{}, fmt.Errorf("task %q has no recorded pre-mutation snapshot or patched files", cleanID)
+	}
+
+	for i := len(files) - 1; i >= 0; i-- {
+		rel := files[i]
+		out, rc := d.runHelper("ula-etc-snapshot", []string{"rollback", preHash, "--file", rel}, artDir)
+		if rc != 0 {
+			return webui.TaskSnapshot{}, fmt.Errorf("ula-etc-snapshot rollback %s --file %s failed (rc=%d): %s",
+				preHash, rel, rc, strings.TrimSpace(d.scrubber.Scrub(out)))
+		}
+	}
+
+	summary := fmt.Sprintf("Rolled back %d file(s) (%s) to snapshot %s", len(files), strings.Join(files, ", "), preHash)
+	if rec, err := replay.NewRecorder(filepath.Join(d.cfg.LogDir, "tasks"), cleanID, goal, d.scrubber); err == nil {
+		_ = rec.RecordStep(replay.AuditEntry{
+			Step:         step + 1,
+			Event:        "task_rollback",
+			Tool:         "ula-etc-snapshot",
+			Args:         []string{"rollback", preHash, "--file", files[0]},
+			ExitCode:     0,
+			SnapshotHash: preHash,
+			Summary:      summary,
+		})
+		rec.Close()
+	}
+
+	tr.mu.Lock()
+	tr.snap.State = "rolled_back"
+	tr.snap.CanRollback = false
+	tr.snap.Summary = summary
+	snap := tr.snap
+	tr.mu.Unlock()
+
+	d.refreshContextFiles()
+	d.persistTasks()
+	d.writeHUDStatus(snap)
+	d.narrateToTmux(fmt.Sprintf("[task %s] rolled_back: %s", cleanID, preHash))
+	return snap, nil
+}
+
+func (d *Daemon) enqueueTask(goal string) (*taskRecord, chan struct{}, error) {
+	cleanGoal := strings.TrimSpace(d.scrubber.Scrub(goal))
+	if cleanGoal == "" {
+		return nil, nil, errors.New("goal cannot be empty")
+	}
+
+	d.mu.Lock()
+	d.seq++
+	rnd := make([]byte, 2)
+	_, _ = rand.Read(rnd)
+	id := fmt.Sprintf("task-%04d-%s", d.seq, hex.EncodeToString(rnd))
+	brName := d.brain.Name()
+	tr := &taskRecord{
+		snap: webui.TaskSnapshot{
+			ID:          id,
+			Goal:        cleanGoal,
+			State:       "queued",
+			Backend:     brName,
+			ArtifactDir: filepath.Join(d.cfg.LogDir, "tasks", id),
+		},
+		approvalCh: make(chan bool, 1),
+		doneCh:     make(chan struct{}),
+		nextStep:   1,
+	}
+	d.tasks[id] = tr
+	d.order = append(d.order, id)
+	doneCh := tr.doneCh
+	snap := tr.snap
+	d.mu.Unlock()
+
+	d.persistTasks()
+	d.writeHUDStatus(snap)
+	go d.executeTask(tr, 1)
+	return tr, doneCh, nil
+}
+
+func (d *Daemon) resumeQuotaTask(id string) {
+	d.mu.RLock()
+	tr, ok := d.tasks[id]
+	ctx := d.runCtx
+	d.mu.RUnlock()
+	if !ok || tr == nil {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	tr.mu.Lock()
+	pausedUntil := tr.pausedUntil
+	startStep := tr.nextStep
+	if startStep <= 0 {
+		startStep = 1
+	}
+	goal := tr.snap.Goal
+	tr.mu.Unlock()
+
+	if pausedUntil != nil {
+		if wait := time.Until(*pausedUntil); wait > 0 {
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
+	}
+
+	rec, err := replay.NewRecorder(filepath.Join(d.cfg.LogDir, "tasks"), id, goal, d.scrubber)
+	if err != nil {
+		return
+	}
+	_ = rec.RecordStep(replay.AuditEntry{
+		Step:     startStep,
+		Event:    "quota_resumed",
+		ExitCode: 0,
+		Summary:  "Resumed automatically after daemon restart / quota window",
+	})
+	tr.mu.Lock()
+	tr.pausedUntil = nil
+	tr.snap.PausedUntil = ""
+	tr.snap.State = "running"
+	tr.snap.Summary = fmt.Sprintf("Resumed at step %d", startStep)
+	snap := tr.snap
+	tr.mu.Unlock()
+
+	d.persistTasks()
+	d.writeHUDStatus(snap)
+	d.runTaskLoop(ctx, tr, rec, startStep)
+}
+
+func (d *Daemon) executeTask(tr *taskRecord, startStep int) {
+	d.mu.RLock()
+	ctx := d.runCtx
+	d.mu.RUnlock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	tr.mu.Lock()
+	id := tr.snap.ID
+	goal := tr.snap.Goal
+	tr.snap.State = "running"
+	snap := tr.snap
+	tr.mu.Unlock()
+	d.persistTasks()
+	d.writeHUDStatus(snap)
+
+	rec, err := replay.NewRecorder(filepath.Join(d.cfg.LogDir, "tasks"), id, goal, d.scrubber)
+	if err != nil {
+		tr.mu.Lock()
+		tr.snap.State = "failed"
+		tr.snap.Summary = d.scrubber.Scrub(err.Error())
+		failSnap := tr.snap
+		tr.mu.Unlock()
+		d.persistTasks()
+		d.writeHUDStatus(failSnap)
+		tr.notifyStateChange()
+		return
+	}
+	d.narrateToTmux(fmt.Sprintf("[task %s] started: %s", id, goal))
+	d.runTaskLoop(ctx, tr, rec, startStep)
+}
+
+func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Recorder, startStep int) {
+	defer rec.Close()
+
+	// Snapshot fact sheet once per task so Block 2 PrefixHash stays immutable across turns.
+	factsSnap := d.getFactsSnapshot()
+
+	tr.mu.Lock()
+	id := tr.snap.ID
+	goal := tr.snap.Goal
+	history := append([]ulactx.TurnMessage(nil), tr.history...)
+	lastTool := tr.lastTool
+	lastExit := tr.lastExit
+	lastOut := tr.lastOut
+	guiMode := tr.guiMode
+	quotaPauses := tr.quotaPauses
+	tr.mu.Unlock()
+
+	const maxSteps = 12
+	for step := startStep; step <= maxSteps; step++ {
+		if ctx.Err() != nil {
+			return
+		}
+		prompt := ulactx.AssemblePrompt(ulactx.PromptRequest{
+			Goal:    goal,
+			Facts:   factsSnap,
+			Step:    step,
+			History: history,
+			GUIMode: guiMode,
+		})
+
+		activeBrain, _ := d.getBrain()
+		dec, err := activeBrain.Decide(ctx, brain.Request{
+			TaskID:   id,
+			Goal:     goal,
+			Step:     step,
+			Prompt:   prompt,
+			LastTool: lastTool,
+			LastExit: lastExit,
+			LastOut:  lastOut,
+		})
+		if err != nil {
+			var qerr *brain.ErrQuotaExceeded
+			if errors.As(err, &qerr) && d.cfg.QuotaSleepEnabled && quotaPauses < 6 {
+				quotaPauses++
+				wait := qerr.RetryAfter
+				if wait <= 0 {
+					wait = 2 * time.Second
+				}
+				if wait > 5*time.Hour {
+					wait = 5 * time.Hour
+				}
+				resumeAt := time.Now().Add(wait).UTC()
+				resumeStr := resumeAt.Format(time.RFC3339)
+				pauseMsg := fmt.Sprintf("PAUSED — Quota reset at %s (%v)", resumeStr, wait)
+
+				_ = rec.RecordStep(replay.AuditEntry{
+					Step:     step,
+					Event:    "quota_paused",
+					ExitCode: 0,
+					Summary:  pauseMsg,
+				})
+				tr.mu.Lock()
+				tr.snap.State = "paused_quota"
+				tr.snap.Step = step
+				tr.snap.PausedUntil = resumeStr
+				tr.snap.Summary = pauseMsg
+				tr.history = append([]ulactx.TurnMessage(nil), history...)
+				tr.lastTool = lastTool
+				tr.lastExit = lastExit
+				tr.lastOut = lastOut
+				tr.guiMode = guiMode
+				tr.nextStep = step
+				tr.quotaPauses = quotaPauses
+				tr.pausedUntil = &resumeAt
+				pauseSnap := tr.snap
+				tr.mu.Unlock()
+
+				d.persistTasks()
+				d.writeHUDStatus(pauseSnap)
+				d.narrateToTmux(fmt.Sprintf("[task %s] %s", id, pauseMsg))
+
+				timer := time.NewTimer(wait)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+
+				_ = rec.RecordStep(replay.AuditEntry{
+					Step:     step,
+					Event:    "quota_resumed",
+					ExitCode: 0,
+					Summary:  fmt.Sprintf("Resumed at step %d after quota cooldown", step),
+				})
+				tr.mu.Lock()
+				tr.pausedUntil = nil
+				tr.snap.PausedUntil = ""
+				tr.snap.State = "running"
+				tr.snap.Summary = fmt.Sprintf("Resumed step %d", step)
+				runSnap := tr.snap
+				tr.mu.Unlock()
+
+				d.persistTasks()
+				d.writeHUDStatus(runSnap)
+				step--
+				continue
+			}
+
+			summary := d.scrubber.Scrub(fmt.Sprintf("brain failure at step %d: %v", step, err))
+			_ = rec.RecordStep(replay.AuditEntry{
+				Step:     step,
+				Event:    "brain_error",
+				ExitCode: 1,
+				Summary:  summary,
+			})
+			tr.mu.Lock()
+			tr.snap.State = "failed"
+			tr.snap.Step = step
+			tr.snap.Summary = summary
+			failSnap := tr.snap
+			tr.mu.Unlock()
+			d.persistTasks()
+			d.writeHUDStatus(failSnap)
+			tr.notifyStateChange()
+			return
+		}
+
+		if dec.GUIMode {
+			guiMode = true
+		}
+
+		toolBase := filepath.Base(strings.TrimSpace(dec.Tool))
+		hasValidTool := strings.TrimSpace(dec.Tool) != "" && allowedHelpers[toolBase]
+
+		if dec.Done && !hasValidTool {
+			if hint := d.unfinishedGoalHint(goal, history); hint != "" && step < maxSteps {
+				_ = rec.RecordStep(replay.AuditEntry{
+					Step:     step,
+					Event:    "verification_retry",
+					ExitCode: 0,
+					Summary:  hint,
+				})
+				history = append(history, ulactx.TurnMessage{
+					Step:    step,
+					Action:  "verifier",
+					Output:  hint,
+					Summary: hint,
+				})
+				lastTool = "verifier"
+				lastExit = 1
+				lastOut = hint
+				continue
+			}
+			d.completeTaskDone(tr, rec, id, step, dec.Summary, history)
+			return
+		}
+
+		if !allowedHelpers[toolBase] {
+			msg := fmt.Sprintf("POLICY_DENY: disallowed tool %q", dec.Tool)
+			_ = rec.RecordStep(replay.AuditEntry{
+				Step:     step,
+				Event:    "policy_deny",
+				Tool:     dec.Tool,
+				Args:     dec.Args,
+				ExitCode: 3,
+				Summary:  msg,
+			})
+			tr.mu.Lock()
+			tr.snap.State = "failed"
+			tr.snap.Step = step
+			tr.snap.Summary = msg
+			failSnap := tr.snap
+			tr.mu.Unlock()
+			d.persistTasks()
+			d.writeHUDStatus(failSnap)
+			tr.notifyStateChange()
+			return
+		}
+
+		if dec.NeedsApproval || d.requiresApproval(toolBase, dec.Args) {
+			cmdStr := d.scrubber.Scrub(toolBase + " " + strings.Join(dec.Args, " "))
+			_ = rec.RecordStep(replay.AuditEntry{
+				Step:     step,
+				Event:    "approval_requested",
+				Tool:     toolBase,
+				Args:     dec.Args,
+				ExitCode: 0,
+				Summary:  "Awaiting operator approval: " + cmdStr,
+			})
+			tr.mu.Lock()
+			tr.snap.State = "awaiting_approval"
+			tr.snap.Step = step
+			tr.snap.PendingApproval = true
+			tr.snap.PendingCommand = cmdStr
+			waitSnap := tr.snap
+			tr.mu.Unlock()
+			d.persistTasks()
+			d.writeHUDStatus(waitSnap)
+			tr.notifyStateChange()
+
+			var allow bool
+			select {
+			case <-ctx.Done():
+				return
+			case allow = <-tr.approvalCh:
+			}
+			if !allow {
+				tr.mu.Lock()
+				tr.snap.State = "denied"
+				tr.snap.Summary = "Operator denied action: " + cmdStr
+				denySnap := tr.snap
+				tr.mu.Unlock()
+				_ = rec.RecordStep(replay.AuditEntry{
+					Step:     step,
+					Event:    "approval_denied",
+					Tool:     toolBase,
+					Args:     dec.Args,
+					ExitCode: 3,
+					Summary:  "Denied by operator",
+				})
+				d.persistTasks()
+				d.writeHUDStatus(denySnap)
+				tr.notifyStateChange()
+				return
+			}
+			_ = rec.RecordStep(replay.AuditEntry{
+				Step:     step,
+				Event:    "approval_granted",
+				Tool:     toolBase,
+				Args:     dec.Args,
+				ExitCode: 0,
+				Summary:  "Approved by operator",
+			})
+		}
+
+		resolvedArgs, prepErr := d.prepareHelperArgs(rec, toolBase, dec.Args)
+		if prepErr != nil {
+			msg := d.scrubber.Scrub(prepErr.Error())
+			tr.mu.Lock()
+			tr.snap.State = "failed"
+			tr.snap.Step = step
+			tr.snap.Summary = msg
+			failSnap := tr.snap
+			tr.mu.Unlock()
+			d.persistTasks()
+			d.writeHUDStatus(failSnap)
+			tr.notifyStateChange()
+			return
+		}
+
+		if toolBase == "ula-etc-patch" || toolBase == "ula-pkg-install" {
+			d.ensurePreTaskSnapshot(tr, rec.Dir())
+		}
+
+		start := time.Now()
+		rawOut, rc := d.runHelper(toolBase, resolvedArgs, rec.Dir())
+		durMs := time.Since(start).Milliseconds()
+
+		scrubbedOut := d.scrubber.Scrub(rawOut)
+		// Drop any raw secret copies aggressively after scrubbing.
+		rawOut = ""
+		d.narrateToTmux(fmt.Sprintf("[step %d] %s %s => rc=%d", step, toolBase, strings.Join(resolvedArgs, " "), rc))
+
+		if toolBase == "ula-etc-snapshot" && rc == 0 && len(resolvedArgs) > 0 && resolvedArgs[0] == "commit" {
+			if h := extractSnapshotHash(scrubbedOut); h != "" {
+				tr.mu.Lock()
+				if tr.preSnapshotHash == "" {
+					tr.preSnapshotHash = h
+				}
+				tr.mu.Unlock()
+			}
+		}
+		if toolBase == "ula-etc-patch" && rc == 0 {
+			d.recordPatchedTargetAndPostSnapshot(tr, resolvedArgs, rec.Dir())
+		}
+
+		windowOut, slicedLog, sliceErr := ulactx.SliceOutput(rec.Dir(), step, scrubbedOut)
+		if sliceErr != nil {
+			windowOut = scrubbedOut
+		}
+		if slicedLog == "" && len(scrubbedOut) > 0 {
+			slicedLog, _ = rec.WriteStepLog(step, scrubbedOut)
+		}
+
+		oneLine := singleLinePreview(windowOut, 180)
+		_ = rec.RecordStep(replay.AuditEntry{
+			Step:       step,
+			Event:      "tool_exec",
+			Tool:       toolBase,
+			Args:       resolvedArgs,
+			ExitCode:   rc,
+			DurationMs: durMs,
+			Summary:    oneLine,
+			LogFile:    filepath.Base(slicedLog),
+		})
+
+		logBase := ""
+		if slicedLog != "" {
+			logBase = filepath.Base(slicedLog)
+		}
+		history = append(history, ulactx.TurnMessage{
+			Step:    step,
+			Action:  toolBase,
+			Output:  windowOut,
+			Summary: fmt.Sprintf("rc=%d %s", rc, oneLine),
+			LogFile: logBase,
+		})
+
+		lastTool = toolBase
+		lastExit = rc
+		lastOut = windowOut
+
+		tr.mu.Lock()
+		tr.snap.Step = step
+		tr.snap.LastTool = toolBase
+		tr.snap.Summary = oneLine
+		tr.history = append([]ulactx.TurnMessage(nil), history...)
+		tr.lastTool = lastTool
+		tr.lastExit = lastExit
+		tr.lastOut = lastOut
+		tr.guiMode = guiMode
+		tr.nextStep = step + 1
+		stepSnap := tr.snap
+		tr.mu.Unlock()
+		d.persistTasks()
+		d.writeHUDStatus(stepSnap)
+
+		if dec.Done && rc == 0 && d.unfinishedGoalHint(goal, history) == "" {
+			d.completeTaskDone(tr, rec, id, step, dec.Summary, history)
+			return
+		}
+	}
+
+	_, _ = rec.CompileReproduceScript()
+	d.refreshContextFiles()
+	tr.mu.Lock()
+	tr.snap.State = "done"
+	tr.snap.Summary = "Reached max step budget cleanly."
+	doneSnap := tr.snap
+	tr.mu.Unlock()
+	d.persistTasks()
+	d.writeHUDStatus(doneSnap)
+	tr.notifyStateChange()
+}
+
+func (d *Daemon) completeTaskDone(tr *taskRecord, rec *replay.Recorder, id string, step int, rawSummary string, history []ulactx.TurnMessage) {
+	summary := d.scrubber.Scrub(rawSummary)
+	if summary == "" {
+		summary = "Task completed."
+	}
+	_ = rec.RecordStep(replay.AuditEntry{
+		Step:     step,
+		Event:    "task_done",
+		ExitCode: 0,
+		Summary:  summary,
+	})
+	_, _ = rec.CompileReproduceScript()
+	d.refreshContextFiles()
+	tr.mu.Lock()
+	tr.snap.State = "done"
+	tr.snap.Step = step
+	tr.snap.Summary = summary
+	tr.history = append([]ulactx.TurnMessage(nil), history...)
+	tr.nextStep = step
+	doneSnap := tr.snap
+	tr.mu.Unlock()
+	d.persistTasks()
+	d.writeHUDStatus(doneSnap)
+	d.narrateToTmux(fmt.Sprintf("[task %s] done: %s", id, summary))
+	tr.notifyStateChange()
+}
+
+func (d *Daemon) unfinishedGoalHint(goal string, history []ulactx.TurnMessage) string {
+	lowGoal := strings.ToLower(goal)
+	ranPatch := false
+	ranSnapshot := false
+	wroteWorkspaceFile := ""
+	for _, h := range history {
+		if h.Action == "ula-etc-patch" && strings.HasPrefix(h.Summary, "rc=0 ") {
+			ranPatch = true
+		}
+		if h.Action == "ula-etc-snapshot" && strings.HasPrefix(h.Summary, "rc=0 ") {
+			ranSnapshot = true
+		}
+		if h.Action == "ula-fs" && strings.Contains(h.Output, "FS_OK action=write path=") {
+			if idx := strings.Index(h.Output, "path="); idx >= 0 {
+				rest := h.Output[idx+len("path="):]
+				if fields := strings.Fields(rest); len(fields) > 0 {
+					wroteWorkspaceFile = fields[0]
+				}
+			}
+		}
+	}
+	if !ranSnapshot && strings.Contains(lowGoal, "snapshot") && strings.Contains(lowGoal, "/etc") {
+		return "INCOMPLETE_TASK: Goal requires an /etc snapshot, but ula-etc-snapshot has not been executed yet. Call tool=\"ula-etc-snapshot\" with args=[\"commit\", \"--reason\", \"...\"] before setting done=true."
+	}
+	needsPatch := (strings.Contains(lowGoal, "patch") && (strings.Contains(lowGoal, "/etc/") || strings.Contains(lowGoal, "config") || strings.Contains(lowGoal, ".conf"))) ||
+		(wroteWorkspaceFile != "" && (strings.Contains(lowGoal, "/etc/") || strings.Contains(lowGoal, "patch")))
+	if !ranPatch && needsPatch {
+		tmplHint := "<template-file>"
+		if wroteWorkspaceFile != "" {
+			tmplHint = wroteWorkspaceFile
+		}
+		targetHint := "</etc/target.conf>"
+		for _, tok := range strings.Fields(goal) {
+			cleanTok := strings.Trim(tok, ",.;:\"'`()")
+			if strings.HasPrefix(cleanTok, "/etc/") {
+				targetHint = cleanTok
+				break
+			}
+		}
+		return fmt.Sprintf("INCOMPLETE_TASK: You have not executed ula-etc-patch yet. Call tool=\"ula-etc-patch\" with args=[\"--target\", %q, \"--template\", %q] before setting done=true.", targetHint, tmplHint)
+	}
+	return ""
+}
+
+func extractSnapshotHash(out string) string {
+	m := snapshotHashRe.FindStringSubmatch(out)
+	if len(m) >= 2 {
+		return m[1]
+	}
+	return ""
+}
+
+func safeSnapshotSlug(id string) string {
+	var b strings.Builder
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
+			b.WriteByte(c)
+		}
+	}
+	if b.Len() == 0 {
+		return "task"
+	}
+	return b.String()
+}
+
+func (d *Daemon) ensurePreTaskSnapshot(tr *taskRecord, taskDir string) {
+	tr.mu.Lock()
+	already := tr.preSnapshotHash != ""
+	id := tr.snap.ID
+	tr.mu.Unlock()
+	if already {
+		return
+	}
+	out, rc := d.runHelper("ula-etc-snapshot", []string{"commit", "--reason", "pre-" + safeSnapshotSlug(id)}, taskDir)
+	if rc == 0 {
+		if h := extractSnapshotHash(out); h != "" {
+			tr.mu.Lock()
+			if tr.preSnapshotHash == "" {
+				tr.preSnapshotHash = h
+			}
+			tr.mu.Unlock()
+		}
+	}
+}
+
+func (d *Daemon) recordPatchedTargetAndPostSnapshot(tr *taskRecord, resolvedArgs []string, taskDir string) {
+	var targetPath string
+	for i := 0; i+1 < len(resolvedArgs); i++ {
+		if resolvedArgs[i] == "--target" {
+			targetPath = resolvedArgs[i+1]
+			break
+		}
+	}
+	if targetPath != "" {
+		rel := targetPath
+		cleanTarget := filepath.Clean(targetPath)
+		if d.cfg.EtcRoot != "" {
+			cleanRoot := filepath.Clean(d.cfg.EtcRoot)
+			if r, err := filepath.Rel(cleanRoot, cleanTarget); err == nil && !strings.HasPrefix(r, "..") && r != "." {
+				rel = r
+			} else if strings.HasPrefix(cleanTarget, "/etc/") {
+				rel = strings.TrimPrefix(cleanTarget, "/etc/")
+			} else if strings.HasPrefix(cleanTarget, "/") {
+				rel = filepath.Base(cleanTarget)
+			}
+		} else if strings.HasPrefix(cleanTarget, "/etc/") {
+			rel = strings.TrimPrefix(cleanTarget, "/etc/")
+		}
+		tr.mu.Lock()
+		exists := false
+		for _, p := range tr.patchedFiles {
+			if p == rel {
+				exists = true
+				break
+			}
+		}
+		if !exists {
+			tr.patchedFiles = append(tr.patchedFiles, rel)
+		}
+		if tr.preSnapshotHash != "" && len(tr.patchedFiles) > 0 {
+			tr.snap.CanRollback = true
+		}
+		id := tr.snap.ID
+		tr.mu.Unlock()
+
+		_, _ = d.runHelper("ula-etc-snapshot", []string{"commit", "--reason", "post-" + safeSnapshotSlug(id)}, taskDir)
+	}
+}
+
+// alwaysApprove lists helpers that run arbitrary third-party code as root or
+// in the kernel (package scriptlets, out-of-tree modules / DKMS). They wait
+// for the operator under every approval_policy, including "auto".
+var alwaysApprove = map[string]bool{
+	"ula-pkg-local": true,
+	"ula-kmod":      true,
+}
+
+func (d *Daemon) requiresApproval(toolBase string, _ []string) bool {
+	if alwaysApprove[toolBase] {
+		return true
+	}
+	d.mu.RLock()
+	policy := d.prefs["approval_policy"]
+	d.mu.RUnlock()
+	switch policy {
+	case "auto":
+		return false
+	case "tier_c_pkg":
+		return toolBase == "ula-pkg-install" || toolBase == "ula-pkg-local"
+	default: // "tier_c_all", and any unknown value fails safe to it
+		return toolBase == "ula-etc-patch" || toolBase == "ula-pkg-install" ||
+			toolBase == "ula-pkg-local" || toolBase == "ula-fw-install" || toolBase == "ula-cert-op"
+	}
+}
+
+func (d *Daemon) prepareHelperArgs(rec *replay.Recorder, toolBase string, args []string) ([]string, error) {
+	out := append([]string(nil), args...)
+
+	if toolBase == "ula-dmesg" && d.cfg.DmesgSample != "" {
+		hasInput := false
+		for _, a := range out {
+			if a == "--input-file" {
+				hasInput = true
+				break
+			}
+		}
+		if !hasInput {
+			out = append(out, "--input-file", d.cfg.DmesgSample)
+		}
+	}
+
+	if toolBase == "ula-etc-patch" {
+		for i := 0; i+1 < len(out); i++ {
+			if out[i] == "--target" && !strings.HasPrefix(out[i+1], "/") {
+				out[i+1] = filepath.Join(d.cfg.EtcRoot, filepath.Base(out[i+1]))
+			}
+			if out[i] == "--template" && !strings.HasPrefix(out[i+1], "/") {
+				tmplName := filepath.Base(out[i+1])
+				tmplPath := filepath.Join(rec.Dir(), "patches", tmplName)
+				if _, err := os.Stat(tmplPath); errors.Is(err, os.ErrNotExist) {
+					secretName := "wifi_psk"
+					names := d.scrubber.ListNames()
+					if len(names) > 0 {
+						foundWifi := false
+						for _, n := range names {
+							if n == "wifi_psk" {
+								foundWifi = true
+								break
+							}
+						}
+						if !foundWifi {
+							secretName = names[0]
+						}
+					}
+					content := fmt.Sprintf("network={\n  ssid=\"ULA-POC\"\n  psk=\"{{ULA_SECRET:%s}}\"\n}\n", secretName)
+					savedPath, saveErr := rec.SavePatch(tmplName, content)
+					if saveErr != nil {
+						return nil, saveErr
+					}
+					tmplPath = savedPath
+				}
+				out[i+1] = tmplPath
+			}
+		}
+	}
+
+	return out, nil
+}
+
+func (d *Daemon) resolveX11RunDir() string {
+	sub := filepath.Join(d.cfg.RunDir, "x11")
+	for _, marker := range []string{"display", "tmux.sock", "panel-events.log", "ula-see-cache.json"} {
+		if _, err := os.Stat(filepath.Join(sub, marker)); err == nil {
+			return sub
+		}
+	}
+	if _, err := os.Stat(filepath.Join(d.cfg.RunDir, "display")); err == nil {
+		return d.cfg.RunDir
+	}
+	if info, err := os.Stat(sub); err == nil && info.IsDir() {
+		return sub
+	}
+	return d.cfg.RunDir
+}
+
+func (d *Daemon) resolveDisplay() string {
+	for _, p := range []string{
+		filepath.Join(d.cfg.RunDir, "x11", "display"),
+		filepath.Join(d.cfg.RunDir, "display"),
+	} {
+		if b, err := os.ReadFile(p); err == nil {
+			if disp := strings.TrimSpace(string(b)); disp != "" {
+				return disp
+			}
+		}
+	}
+	return d.cfg.Display
+}
+
+func (d *Daemon) hasActiveWorker() bool {
+	d.workerMu.Lock()
+	defer d.workerMu.Unlock()
+	if d.workerPollers > 0 {
+		return true
+	}
+	return !d.workerLastSeen.IsZero() && time.Since(d.workerLastSeen) < 35*time.Second
+}
+
+func (d *Daemon) needsWorkerFactSync() bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if d.facts == nil {
+		return true
+	}
+	st := d.facts.Values["STATUS"]
+	if st == "PROBE_FALLBACK" || st == "PROBE_UNAVAILABLE" {
+		return true
+	}
+	return strings.TrimSpace(d.facts.Values["FSMAP"]) == ""
+}
+
+func (d *Daemon) syncFactsFromWorker() {
+	if !d.hasActiveWorker() {
+		return
+	}
+	hwEnv := []string{
+		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+	}
+	if hwRaw, rc := d.dispatchToWorker("ula-hw-probe", []string{"--kv"}, hwEnv, 10); rc == 0 && strings.TrimSpace(hwRaw) != "" {
+		if parsed, err := ulactx.ParseFactKV(hwRaw); err == nil {
+			d.mu.Lock()
+			if d.facts != nil {
+				if parsed.Values["STATUS"] == "" {
+					delete(d.facts.Values, "STATUS")
+				}
+				for k, v := range parsed.Values {
+					d.facts.Values[k] = v
+				}
+			} else {
+				d.facts = parsed
+			}
+			d.mu.Unlock()
+		}
+	}
+
+	fsEnv := []string{
+		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"ULA_FS_WRITE_ROOT=" + filepath.Join(d.cfg.StateDir, "workspace"),
+	}
+	if d.cfg.EtcRoot != "" && filepath.Clean(d.cfg.EtcRoot) != "/etc" {
+		fsEnv = append(fsEnv, "ULA_ETC_ROOT="+d.cfg.EtcRoot)
+	}
+	if fsRaw, rc := d.dispatchToWorker("ula-fs", []string{"map", "--kv"}, fsEnv, 10); rc == 0 {
+		trimmed := strings.TrimSpace(fsRaw)
+		if strings.HasPrefix(trimmed, "FSMAP=") {
+			val := strings.TrimPrefix(trimmed, "FSMAP=")
+			if cleanMap, err := ulactx.SanitizeFactValue(val); err == nil && cleanMap != "" {
+				d.mu.Lock()
+				if d.facts != nil {
+					d.facts.Values["FSMAP"] = cleanMap
+				}
+				d.mu.Unlock()
+			}
+		}
+	}
+
+	secretNames := d.scrubber.ListNames()
+	prefs := d.Prefs()
+	d.mu.Lock()
+	if d.facts != nil {
+		_ = d.facts.Save(d.factsPath)
+		_ = d.facts.SaveThreeTierCache(filepath.Join(d.cfg.StateDir, "context"), secretNames, prefs, d.resolveDisplay())
+	}
+	d.mu.Unlock()
+}
+
+func (d *Daemon) dispatchToWorker(toolBase string, args, env []string, timeoutSec int) (string, int) {
+	if timeoutSec <= 0 {
+		timeoutSec = 20
+	}
+	d.workerMu.Lock()
+	d.workerSeq++
+	jobID := fmt.Sprintf("job-%d-%d", time.Now().UnixNano(), d.workerSeq)
+	resCh := make(chan workerExecResult, 1)
+	d.workerPending[jobID] = resCh
+	d.workerMu.Unlock()
+
+	defer func() {
+		d.workerMu.Lock()
+		delete(d.workerPending, jobID)
+		d.workerMu.Unlock()
+	}()
+
+	req := workerExecRequest{
+		ID:         jobID,
+		Tool:       toolBase,
+		Args:       args,
+		Env:        env,
+		TimeoutSec: timeoutSec,
+	}
+
+	enqueueTimer := time.NewTimer(3 * time.Second)
+	defer enqueueTimer.Stop()
+	select {
+	case d.workerJobCh <- req:
+	case <-enqueueTimer.C:
+		return fmt.Sprintf("worker queue full dispatching %s", toolBase), 1
+	}
+
+	waitTimer := time.NewTimer(time.Duration(timeoutSec+5) * time.Second)
+	defer waitTimer.Stop()
+	select {
+	case res := <-resCh:
+		return res.Output, res.ExitCode
+	case <-waitTimer.C:
+		return fmt.Sprintf("worker execution timeout for %s", toolBase), 1
+	}
+}
+
+// tierCBrokerSock returns the ula-tierc-broker socket path, or "" when no
+// broker is running (development, Docker, and test setups run Tier C helpers
+// in-process or unprivileged through the worker instead).
+func (d *Daemon) tierCBrokerSock() string {
+	sock := os.Getenv("ULA_TIERC_SOCK")
+	if sock == "" {
+		sock = filepath.Join(d.cfg.RunDir, "tierc.sock")
+	}
+	if st, err := os.Stat(sock); err == nil && st.Mode()&os.ModeSocket != 0 {
+		return sock
+	}
+	return ""
+}
+
+func (d *Daemon) runHelper(toolBase string, args []string, taskDir string) (string, int) {
+	x11Dir := d.resolveX11RunDir()
+	env := []string{
+		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"DISPLAY=" + d.resolveDisplay(),
+		"XAUTHORITY=" + filepath.Join(x11Dir, "xauth"),
+		"ULA_TASK_DIR=" + taskDir,
+		"ULA_SEE_CACHE=" + filepath.Join(x11Dir, "ula-see-cache.json"),
+		"ULA_TMUX_PANE_FILE=" + filepath.Join(x11Dir, "tmux-pane.txt"),
+		"ULA_PANEL_EVENTS=" + filepath.Join(x11Dir, "panel-events.log"),
+		"ULA_DOC_PROXY_SOCK=" + filepath.Join(d.cfg.RunDir, "doc-proxy.sock"),
+		"ULA_GIT_DIR=" + filepath.Join(d.cfg.StateDir, "etc-git"),
+		"ULA_FS_WRITE_ROOT=" + filepath.Join(d.cfg.StateDir, "workspace"),
+	}
+	if d.cfg.EtcRoot != "" && filepath.Clean(d.cfg.EtcRoot) != "/etc" {
+		env = append(env,
+			"ULA_ETC_ROOT="+d.cfg.EtcRoot,
+			"ULA_TEST_ETC_ROOT="+d.cfg.EtcRoot,
+		)
+	}
+	if mockPkg := os.Getenv("ULA_MOCK_DRYRUN_OUTPUT"); mockPkg != "" {
+		env = append(env, "ULA_MOCK_DRYRUN_OUTPUT="+mockPkg)
+	}
+
+	// Tier C (root) helpers go through ula-tierc-broker, which only accepts
+	// jobs from UID ulad. The worker (UID ula) has no sudo rights, so ulad's
+	// approval gate cannot be bypassed from the AI side.
+	if tierc.IsTierC(toolBase) {
+		if sock := d.tierCBrokerSock(); sock != "" {
+			timeout := 120
+			if strings.HasPrefix(toolBase, "ula-pkg-") || toolBase == "ula-fw-install" {
+				timeout = 900
+			}
+			res, err := tierc.NewClient(sock).Exec(tierc.Request{Tool: toolBase, Args: args, Env: env, TimeoutSec: timeout})
+			if err != nil {
+				return d.scrubber.Scrub(err.Error()), 1
+			}
+			return res.Output, res.ExitCode
+		}
+	}
+
+	if d.hasActiveWorker() {
+		return d.dispatchToWorker(toolBase, args, env, 20)
+	}
+
+	env = append(env, "ULA_VAULT_PATH="+d.vaultPath)
+
+	binPath := filepath.Join(d.cfg.LibexecDir, toolBase)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binPath, args...)
+	cmd.Env = env
+
+	outBytes, err := cmd.CombinedOutput()
+	rc := 0
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			rc = exitErr.ExitCode()
+		} else {
+			rc = 1
+			if len(outBytes) == 0 {
+				return fmt.Sprintf("exec %s failed: %v", binPath, err), rc
+			}
+		}
+	}
+	return string(outBytes), rc
+}
+
+func singleLinePreview(s string, maxLen int) string {
+	s = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", " | "))
+	if len(s) > maxLen {
+		return s[:maxLen] + "..."
+	}
+	return s
+}
+
+func (d *Daemon) narrateToTmux(line string) {
+	x11Dir := d.resolveX11RunDir()
+	tmuxSock := filepath.Join(x11Dir, "tmux.sock")
+	if _, err := os.Stat(tmuxSock); err != nil {
+		return
+	}
+	clean := d.scrubber.Scrub(line)
+	var b strings.Builder
+	for i := 0; i < len(clean) && i < 160; i++ {
+		c := clean[i]
+		isSafe := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == ' ' || c == '.' || c == ',' || c == ':' || c == '_' || c == '=' || c == '#' ||
+			c == '/' || c == '-' || c == '[' || c == ']' || c == '(' || c == ')' || c == '+'
+		if isSafe {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte(' ')
+		}
+	}
+	safeText := strings.TrimSpace(b.String())
+	if safeText == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = exec.CommandContext(ctx, "tmux", "-S", tmuxSock, "send-keys", "-t", "ula", "echo '"+safeText+"'", "C-m").Run()
+	if paneOut, err := exec.CommandContext(ctx, "tmux", "-S", tmuxSock, "capture-pane", "-p", "-t", "ula").Output(); err == nil {
+		paneFile := filepath.Join(x11Dir, "tmux-pane.txt")
+		_ = os.WriteFile(paneFile, d.scrubber.ScrubBytes(paneOut), 0o644)
+	}
+}
+
+func (d *Daemon) operatorHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/ask", d.handleOpAsk)
+	mux.HandleFunc("/v1/status", d.handleOpStatus)
+	mux.HandleFunc("/v1/logs", d.handleOpLogs)
+	mux.HandleFunc("/v1/approve", d.handleOpApprove)
+	mux.HandleFunc("/v1/rollback", d.handleOpRollback)
+	mux.HandleFunc("/v1/export", d.handleOpExport)
+	mux.HandleFunc("/v1/pref", d.handleOpPref)
+	mux.HandleFunc("/v1/auth/token", d.handleOpToken)
+	mux.HandleFunc("/v1/secret/set", d.handleOpSecretSet)
+	mux.HandleFunc("/v1/secret/list", d.handleOpSecretList)
+	mux.HandleFunc("/v1/secret/rm", d.handleOpSecretRm)
+	return mux
+}
+
+func (d *Daemon) workerHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/health", func(w http.ResponseWriter, r *http.Request) {
+		writeScrubbedJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "worker"}, d.scrubber)
+	})
+	mux.HandleFunc("/v1/facts", func(w http.ResponseWriter, r *http.Request) {
+		writeScrubbedJSON(w, http.StatusOK, d.Facts(), d.scrubber)
+	})
+	mux.HandleFunc("/v1/jobs/next", d.handleWorkerNextJob)
+	mux.HandleFunc("/v1/jobs/result", d.handleWorkerJobResult)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "forbidden on worker socket", http.StatusForbidden)
+	})
+	return mux
+}
+
+func (d *Daemon) handleWorkerNextJob(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	d.workerMu.Lock()
+	d.workerPollers++
+	d.workerLastSeen = time.Now()
+	triggerSync := !d.workerFactsSynced && d.needsWorkerFactSync()
+	if triggerSync {
+		d.workerFactsSynced = true
+	}
+	d.workerMu.Unlock()
+
+	if triggerSync {
+		go d.syncFactsFromWorker()
+	}
+
+	defer func() {
+		d.workerMu.Lock()
+		if d.workerPollers > 0 {
+			d.workerPollers--
+		}
+		d.workerLastSeen = time.Now()
+		d.workerMu.Unlock()
+	}()
+
+	timer := time.NewTimer(25 * time.Second)
+	defer timer.Stop()
+	select {
+	case job := <-d.workerJobCh:
+		writeScrubbedJSON(w, http.StatusOK, job, d.scrubber)
+	case <-timer.C:
+		w.WriteHeader(http.StatusNoContent)
+	case <-r.Context().Done():
+	}
+}
+
+func (d *Daemon) handleWorkerJobResult(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var res workerExecResult
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&res); err != nil || res.ID == "" {
+		http.Error(w, "invalid job result", http.StatusBadRequest)
+		return
+	}
+	d.workerMu.Lock()
+	d.workerLastSeen = time.Now()
+	ch := d.workerPending[res.ID]
+	d.workerMu.Unlock()
+
+	if ch != nil {
+		select {
+		case ch <- res:
+		default:
+		}
+	}
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{"ok": true}, d.scrubber)
+}
+
+func (d *Daemon) handleOpAsk(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Goal string `json:"goal"`
+		Wait bool   `json:"wait"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	tr, waitCh, err := d.enqueueTask(req.Goal)
+	if err != nil {
+		http.Error(w, d.scrubber.Scrub(err.Error()), http.StatusBadRequest)
+		return
+	}
+	if req.Wait {
+		select {
+		case <-waitCh:
+		case <-time.After(30 * time.Second):
+		case <-r.Context().Done():
+		}
+	}
+	tr.mu.Lock()
+	snap := tr.snap
+	tr.mu.Unlock()
+	writeScrubbedJSON(w, http.StatusOK, snap, d.scrubber)
+}
+
+func (d *Daemon) handleOpStatus(w http.ResponseWriter, r *http.Request) {
+	_, brName := d.getBrain()
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{
+		"pid":              os.Getpid(),
+		"backend":          brName,
+		"web_addr":         d.cfg.ListenAddr,
+		"run_dir":          d.cfg.RunDir,
+		"worker_connected": d.hasActiveWorker(),
+		"active_viewers":   d.streamer.ActiveViewers(),
+		"facts":            d.Facts(),
+		"prefs":            d.Prefs(),
+		"tasks":            d.Tasks(),
+	}, d.scrubber)
+}
+
+func (d *Daemon) handleOpLogs(w http.ResponseWriter, r *http.Request) {
+	taskID := filepath.Base(strings.TrimSpace(r.URL.Query().Get("task_id")))
+	if taskID == "" || taskID == "." {
+		http.Error(w, "task_id required", http.StatusBadRequest)
+		return
+	}
+	sessPath := filepath.Join(d.cfg.LogDir, "tasks", taskID, "session.log")
+	data, err := os.ReadFile(sessPath)
+	if err != nil {
+		http.Error(w, "task logs not found", http.StatusNotFound)
+		return
+	}
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{
+		"task_id": taskID,
+		"log":     d.scrubber.Scrub(string(data)),
+	}, d.scrubber)
+}
+
+func (d *Daemon) handleOpApprove(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		TaskID string `json:"task_id"`
+		Allow  bool   `json:"allow"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	waitCh, err := d.approveTaskWait(req.TaskID, req.Allow)
+	if err != nil {
+		http.Error(w, d.scrubber.Scrub(err.Error()), http.StatusBadRequest)
+		return
+	}
+	select {
+	case <-waitCh:
+	case <-time.After(20 * time.Second):
+	case <-r.Context().Done():
+	}
+	d.mu.RLock()
+	tr := d.tasks[req.TaskID]
+	d.mu.RUnlock()
+	if tr != nil {
+		tr.mu.Lock()
+		snap := tr.snap
+		tr.mu.Unlock()
+		writeScrubbedJSON(w, http.StatusOK, snap, d.scrubber)
+		return
+	}
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{"ok": true}, d.scrubber)
+}
+
+func (d *Daemon) handleOpExport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		TaskID  string `json:"task_id"`
+		OutPath string `json:"out_path"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	taskID := filepath.Base(req.TaskID)
+	taskDir := filepath.Join(d.cfg.LogDir, "tasks", taskID)
+	if _, err := os.Stat(taskDir); err != nil {
+		http.Error(w, "task not found", http.StatusNotFound)
+		return
+	}
+	outPath := req.OutPath
+	if outPath == "" {
+		outPath = filepath.Join(os.TempDir(), taskID+"-bundle.tar.gz")
+	}
+	if err := replay.ExportTarGz(taskDir, outPath, d.scrubber); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{"task_id": taskID, "out_path": outPath}, d.scrubber)
+}
+
+func (d *Daemon) handleOpPref(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		writeScrubbedJSON(w, http.StatusOK, d.Prefs(), d.scrubber)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Key == "" {
+		http.Error(w, "key is required", http.StatusBadRequest)
+		return
+	}
+	_ = d.SetPref(req.Key, req.Value)
+	writeScrubbedJSON(w, http.StatusOK, d.Prefs(), d.scrubber)
+}
+
+func (d *Daemon) handleOpSecretSet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, 64*1024))
+	if err := dec.Decode(&req); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	err := d.SetSecret(req.Name, req.Value)
+	// Never retain req.Value beyond SetSecret.
+	req.Value = ""
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{
+		"ok":   true,
+		"name": req.Name,
+	}, d.scrubber)
+}
+
+func (d *Daemon) handleOpSecretList(w http.ResponseWriter, r *http.Request) {
+	names := d.scrubber.ListNames()
+	sort.Strings(names)
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{"names": names}, d.scrubber)
+}
+
+func (d *Daemon) handleOpSecretRm(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" {
+		http.Error(w, "name required", http.StatusBadRequest)
+		return
+	}
+	removed := d.RemoveSecret(req.Name)
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{"removed": removed, "name": req.Name}, d.scrubber)
+}
+
+func (d *Daemon) handleOpRollback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		TaskID string `json:"task_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.TaskID) == "" {
+		http.Error(w, "task_id required", http.StatusBadRequest)
+		return
+	}
+	snap, err := d.RollbackTask(req.TaskID)
+	if err != nil {
+		http.Error(w, d.scrubber.Scrub(err.Error()), http.StatusBadRequest)
+		return
+	}
+	writeScrubbedJSON(w, http.StatusOK, snap, d.scrubber)
+}
+
+func (d *Daemon) handleOpToken(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if d.webToken == "" {
+		http.Error(w, "web operator auth is disabled", http.StatusNotFound)
+		return
+	}
+	// Bypass scrubber strictly on SO_PEERCRED-protected operator.sock for operator token retrieval.
+	b, _ := json.Marshal(map[string]string{"token": d.webToken})
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(b)
+}
+
+func writeScrubbedJSON(w http.ResponseWriter, code int, v any, scrubber *dlp.Scrubber) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		http.Error(w, "marshal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_, _ = w.Write(scrubber.ScrubBytes(b))
+}

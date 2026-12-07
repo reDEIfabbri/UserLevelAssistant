@@ -1,0 +1,156 @@
+<mxfile host="app.diagrams.net" modified="2026-11-17T18:52:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="ula-use-case-uml" name="UML 2.5 Use Case Diagram">
+    <mxGraphModel dx="1660" dy="1120" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1660" pageHeight="1120" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="t_uc" value="&lt;b&gt;UserLevelAssistant (ula) — UML 2.5 Use Case Diagram&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:11px&quot;&gt;Strict uml-diagrams.org UML 2.5 notation: Cooperating OS Users (Human Operator &amp;amp; AI User UID ula), &amp;laquo;include&amp;raquo;, and &amp;laquo;extend&amp;raquo; with extension points&lt;/font&gt;" style="text;html=1;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry x="40" y="12" width="960" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Primary Actor 1: Human Operator (Left) -->
+        <mxCell id="actor_human" value="&lt;b&gt;Human Operator&lt;/b&gt;" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="65" y="370" width="50" height="95" as="geometry" />
+        </mxCell>
+
+        <!-- Secondary & Cooperating Actors (Right) -->
+        <mxCell id="actor_llm" value="&lt;b&gt;AI Brain Provider&lt;/b&gt;&lt;br&gt;(Local, Free, or Sub)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1480" y="120" width="50" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="actor_ai_user" value="&lt;b&gt;AI Assistant User&lt;/b&gt;&lt;br&gt;(UID: ula Co-Worker)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1480" y="425" width="50" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="actor_docs" value="&lt;b&gt;OS Docs &amp;amp; Mirrors&lt;/b&gt;&lt;br&gt;(Wikis, apt / pacman)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1480" y="810" width="50" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- System Boundary -->
+        <mxCell id="sys_bound" value="&lt;b&gt;&amp;laquo;system&amp;raquo; UserLevelAssistant Harness (ula)&lt;/b&gt;" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=center;spacingTop=10;fillColor=#f9f9f9;strokeColor=#333333;strokeWidth=2;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="240" y="65" width="1090" height="1010" as="geometry" />
+        </mxCell>
+
+        <!-- COLUMN 1 (x=45..330): Human-Initiated Use Cases -->
+        <mxCell id="uc_ask" value="&lt;b&gt;Assign Asynchronous Task&lt;/b&gt;&lt;br&gt;(&lt;code&gt;ula ask &quot;...&quot;&lt;/code&gt;)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="sys_bound">
+          <mxGeometry x="45" y="65" width="285" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_watch" value="&lt;b&gt;Watch Live Virtual Screen&lt;/b&gt;&lt;br&gt;(VLC /stream.ts, Web UI :8420, VNC :5900)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="sys_bound">
+          <mxGeometry x="45" y="205" width="285" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_secret" value="&lt;b&gt;Store Blind Secrets in Vault&lt;/b&gt;&lt;br&gt;(&lt;code&gt;ula secret set&lt;/code&gt; &amp;rarr; {{ULA_SECRET}})" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" vertex="1" parent="sys_bound">
+          <mxGeometry x="45" y="335" width="285" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_review" value="&lt;b&gt;Review Logs, Approve &amp;amp; Rollback&lt;/b&gt;&lt;br&gt;(&lt;code&gt;ula logs&lt;/code&gt; / &lt;code&gt;approve&lt;/code&gt; / &lt;code&gt;rollback&lt;/code&gt;)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="sys_bound">
+          <mxGeometry x="45" y="465" width="285" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_export" value="&lt;b&gt;Export Reproducible Setup Script&lt;/b&gt;&lt;br&gt;(&lt;code&gt;reproduce.sh&lt;/code&gt; / &lt;code&gt;.ps1&lt;/code&gt;)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="sys_bound">
+          <mxGeometry x="45" y="595" width="285" height="75" as="geometry" />
+        </mxCell>
+
+        <!-- COLUMN 2 (x=395..630): Mandatory Included Safety Checks & Condition Note -->
+        <mxCell id="uc_snap" value="&lt;b&gt;Snapshot /etc to&lt;/b&gt;&lt;br&gt;&lt;b&gt;Local Git History&lt;/b&gt;" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" vertex="1" parent="sys_bound">
+          <mxGeometry x="395" y="220" width="235" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="note_ext_gui" value="&lt;b&gt;Condition:&lt;/b&gt; [GUI window or TUI required]&lt;br&gt;&lt;b&gt;Extension point:&lt;/b&gt; GUI / TUI Required" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;darkOpacity=0.05;size=14;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="sys_bound">
+          <mxGeometry x="395" y="355" width="235" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_dry" value="&lt;b&gt;Simulate Dry-Run&lt;/b&gt;&lt;br&gt;&lt;b&gt;Dependency Check&lt;/b&gt;" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" vertex="1" parent="sys_bound">
+          <mxGeometry x="405" y="695" width="225" height="78" as="geometry" />
+        </mxCell>
+
+        <!-- COLUMN 3 (x=715..1040): AI Planning & Autonomous OS-User Use Cases -->
+        <mxCell id="uc_plan" value="&lt;b&gt;Plan Next Step via&lt;/b&gt;&lt;br&gt;&lt;b&gt;Scrubbed Context&lt;/b&gt;" style="ellipse;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="sys_bound">
+          <mxGeometry x="715" y="65" width="325" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_cfg" value="&lt;b&gt;Configure System &amp;amp; Inject Blind Secrets&lt;/b&gt;&lt;hr style=&quot;border:none;border-top:1px solid #82b366;width:72%;margin:4px auto;&quot;/&gt;&lt;font style=&quot;font-size:10px&quot;&gt;&lt;b&gt;extension points:&lt;/b&gt; GUI / TUI Required&lt;/font&gt;" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="sys_bound">
+          <mxGeometry x="715" y="205" width="325" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_gui" value="&lt;b&gt;Launch &amp;amp; Operate GUI/TUI Apps&lt;/b&gt;&lt;br&gt;(Virtual Screen :99, &lt;code&gt;ula-launch&lt;/code&gt; / dmenu)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="sys_bound">
+          <mxGeometry x="715" y="385" width="325" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_hw" value="&lt;b&gt;Diagnose Hardware,&lt;/b&gt;&lt;br&gt;&lt;b&gt;Drivers &amp;amp; Kernels&lt;/b&gt;" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="sys_bound">
+          <mxGeometry x="715" y="540" width="325" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_pkg" value="&lt;b&gt;Install Packages &amp;amp; Firmware&lt;/b&gt;" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="sys_bound">
+          <mxGeometry x="715" y="695" width="325" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="uc_wiki" value="&lt;b&gt;Research Man Pages &amp;amp;&lt;/b&gt;&lt;br&gt;&lt;b&gt;Online Wikis&lt;/b&gt;" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="sys_bound">
+          <mxGeometry x="715" y="855" width="325" height="78" as="geometry" />
+        </mxCell>
+
+        <!-- ASSOCIATIONS: Human Operator -> Left Column -->
+        <mxCell id="a_h_ask" value="" style="endArrow=none;html=1;strokeWidth=1.5;strokeColor=#333333;" edge="1" parent="1" source="actor_human" target="uc_ask">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a_h_watch" value="" style="endArrow=none;html=1;strokeWidth=1.5;strokeColor=#333333;" edge="1" parent="1" source="actor_human" target="uc_watch">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a_h_secret" value="" style="endArrow=none;html=1;strokeWidth=1.5;strokeColor=#333333;" edge="1" parent="1" source="actor_human" target="uc_secret">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a_h_review" value="" style="endArrow=none;html=1;strokeWidth=1.5;strokeColor=#333333;" edge="1" parent="1" source="actor_human" target="uc_review">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a_h_export" value="" style="endArrow=none;html=1;strokeWidth=1.5;strokeColor=#333333;" edge="1" parent="1" source="actor_human" target="uc_export">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ASSOCIATIONS: AI Brain Provider -> Plan Next Step -->
+        <mxCell id="a_llm_plan" value="" style="endArrow=none;html=1;strokeWidth=1.5;strokeColor=#d6b656;" edge="1" parent="1" source="uc_plan" target="actor_llm">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ASSOCIATIONS: AI Assistant User (UID ula) -> Autonomous OS-User Use Cases -->
+        <mxCell id="a_ai_cfg" value="" style="endArrow=none;html=1;strokeWidth=1.5;strokeColor=#2d7600;" edge="1" parent="1" source="uc_cfg" target="actor_ai_user">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a_ai_gui" value="" style="endArrow=none;html=1;strokeWidth=1.5;strokeColor=#2d7600;" edge="1" parent="1" source="uc_gui" target="actor_ai_user">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a_ai_hw" value="" style="endArrow=none;html=1;strokeWidth=1.5;strokeColor=#2d7600;" edge="1" parent="1" source="uc_hw" target="actor_ai_user">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a_ai_pkg" value="" style="endArrow=none;html=1;strokeWidth=1.5;strokeColor=#2d7600;" edge="1" parent="1" source="uc_pkg" target="actor_ai_user">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ASSOCIATIONS: OS Docs & Mirrors -> Package Install & Wiki Research (NOT Git Snapshot) -->
+        <mxCell id="a_docs_pkg" value="" style="endArrow=none;html=1;strokeWidth=1.5;strokeColor=#6c8ebf;" edge="1" parent="1" source="uc_pkg" target="actor_docs">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a_docs_wiki" value="" style="endArrow=none;html=1;strokeWidth=1.5;strokeColor=#6c8ebf;" edge="1" parent="1" source="uc_wiki" target="actor_docs">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- INCLUDE & EXTEND RELATIONSHIPS INSIDE SYSTEM BOUNDARY -->
+        <mxCell id="inc_ask_plan" value="&amp;laquo;include&amp;raquo;" style="endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.5;strokeColor=#d6b656;fontSize=10;labelBackgroundColor=default;" edge="1" parent="sys_bound" source="uc_ask" target="uc_plan">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="inc_cfg_snap" value="&amp;laquo;include&amp;raquo;" style="endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.5;strokeColor=#b85450;fontSize=10;labelBackgroundColor=default;" edge="1" parent="sys_bound" source="uc_cfg" target="uc_snap">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="inc_pkg_dry" value="&amp;laquo;include&amp;raquo;" style="endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.5;strokeColor=#b85450;fontSize=10;labelBackgroundColor=default;" edge="1" parent="sys_bound" source="uc_pkg" target="uc_dry">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="inc_hw_wiki" value="&amp;laquo;include&amp;raquo;" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.5;strokeColor=#6c8ebf;fontSize=10;labelBackgroundColor=default;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="sys_bound" source="uc_hw" target="uc_wiki">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="370" y="579" />
+              <mxPoint x="370" y="894" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Strict UML 2.5 Extend + Attached Condition Note -->
+        <mxCell id="ext_gui_cfg" value="&amp;laquo;extend&amp;raquo;" style="endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.5;strokeColor=#2d7600;fontSize=10;labelBackgroundColor=default;" edge="1" parent="sys_bound" source="uc_gui" target="uc_cfg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="link_note_ext" value="" style="endArrow=none;dashed=1;dashPattern=3 3;html=1;strokeWidth=1.2;strokeColor=#d6b656;exitX=1;exitY=0.5;exitDx=0;exitDy=0;" edge="1" parent="sys_bound" source="note_ext_gui" target="ext_gui_cfg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

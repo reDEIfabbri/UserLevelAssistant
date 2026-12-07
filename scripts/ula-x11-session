@@ -1,0 +1,308 @@
+#!/bin/sh
+# UserLevelAssistant Virtual Display (:99) Session Manager
+# Starts isolated Xvfb :99 + cursor + tmux + i3wm (+ optional x11vnc)
+
+set -eu
+
+DISPLAY_NUM="${DISPLAY:-:99}"
+RUN_DIR="${ULA_RUN_DIR:-/run/ula}"
+I3_CFG="${ULA_I3_CONFIG:-/etc/ula/i3.conf}"
+RES="${ULA_DISPLAY_RES:-1280x720x24}"
+VNC_PORT="${ULA_VNC_PORT:-5900}"
+ACTION="${1:-}"
+if [ -n "$ACTION" ]; then
+    shift
+fi
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --display)
+            DISPLAY_NUM="$2"; shift 2 ;;
+        --run-dir)
+            RUN_DIR="$2"; shift 2 ;;
+        --i3-config)
+            I3_CFG="$2"; shift 2 ;;
+        --resolution)
+            RES="$2"; shift 2 ;;
+        --vnc-port)
+            VNC_PORT="$2"; shift 2 ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            exit 2 ;;
+    esac
+done
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+DISP_IDX="${DISPLAY_NUM##*:}"
+XSOCK="/tmp/.X11-unix/X${DISP_IDX}"
+XTCP_PORT=$((6000 + DISP_IDX))
+XVFB_PID_FILE="$RUN_DIR/xvfb.pid"
+I3_PID_FILE="$RUN_DIR/i3.pid"
+VNC_PID_FILE="$RUN_DIR/x11vnc.pid"
+PANEL_PID_FILE="$RUN_DIR/panel.pid"
+XAUTH_FILE="${ULA_XAUTHORITY:-$RUN_DIR/xauth}"
+VNC_PASS_FILE="$RUN_DIR/vnc.passwd"
+
+mkdir -p /tmp/.X11-unix 2>/dev/null && chmod 1777 /tmp/.X11-unix 2>/dev/null || true
+
+if [ -w /tmp/.X11-unix ] && { [ ! -e "$XSOCK" ] || [ -O "$XSOCK" ]; }; then
+    USE_TCP_FALLBACK=0
+    CLIENT_DISPLAY=":${DISP_IDX}"
+else
+    USE_TCP_FALLBACK=1
+    CLIENT_DISPLAY="127.0.0.1:${DISP_IDX}"
+fi
+
+check_tcp_port() {
+    python3 - "$1" >/dev/null 2>&1 <<'PYEOF'
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.settimeout(0.2)
+try:
+    s.connect(("127.0.0.1", int(sys.argv[1])))
+finally:
+    s.close()
+PYEOF
+}
+
+# X11 access control: Xvfb only accepts clients holding this MIT-MAGIC-COOKIE.
+# The file is readable by the session owner (UID ula) and, via ACL, by ulad
+# (for ffmpeg streaming). Without it, any local user could drive :99.
+setup_xauth() {
+    if ! command -v xauth >/dev/null 2>&1; then
+        echo "ERROR: xauth not installed; refusing to start Xvfb without X access control (install xauth / xorg-xauth)" >&2
+        return 1
+    fi
+    cookie="$(mcookie 2>/dev/null || od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+    old_umask="$(umask)"
+    umask 077
+    rm -f "$XAUTH_FILE"
+    : > "$XAUTH_FILE"
+    # FamilyWild (ffff) entry: valid for :N, unix/:N and 127.0.0.1:N alike.
+    xauth -q -f "$XAUTH_FILE" add ":${DISP_IDX}" . "$cookie"
+    xauth -q -f "$XAUTH_FILE" nlist ":${DISP_IDX}" | sed -e 's/^..../ffff/' | xauth -q -f "$XAUTH_FILE" nmerge -
+    umask "$old_umask"
+    if command -v setfacl >/dev/null 2>&1 && getent passwd ulad >/dev/null 2>&1 && [ "$(id -un)" != "ulad" ]; then
+        setfacl -m u:ulad:r "$XAUTH_FILE" || echo "WARN: could not grant ulad read access to $XAUTH_FILE (live stream will fail)" >&2
+    fi
+    XAUTHORITY="$XAUTH_FILE"
+    export XAUTHORITY
+}
+
+# VNC password: random 8 characters (the VNC protocol limit), regenerated per
+# boot (/run is tmpfs). Readable by the session owner and, via ACL, by the
+# ula-operator group; operators read it with: cat <run-dir>/vnc.passwd
+setup_vnc_password() {
+    if [ ! -s "$VNC_PASS_FILE" ]; then
+        old_umask="$(umask)"
+        umask 077
+        od -An -N6 -tx1 /dev/urandom | tr -d ' \n' | cut -c1-8 > "$VNC_PASS_FILE"
+        umask "$old_umask"
+    fi
+    if command -v setfacl >/dev/null 2>&1 && getent group ula-operator >/dev/null 2>&1; then
+        setfacl -m g:ula-operator:r "$VNC_PASS_FILE" || echo "WARN: could not grant ula-operator read access to $VNC_PASS_FILE" >&2
+    fi
+}
+
+start_vnc() {
+    VNC_PID=""
+    if [ "${ULA_ENABLE_VNC:-0}" != "1" ] || ! command -v x11vnc >/dev/null 2>&1; then
+        return 0
+    fi
+
+    if [ -f "$VNC_PID_FILE" ]; then
+        old_vnc_pid="$(cat "$VNC_PID_FILE" 2>/dev/null || true)"
+        if [ -n "$old_vnc_pid" ] && kill -0 "$old_vnc_pid" 2>/dev/null; then
+            VNC_PID="$old_vnc_pid"
+            return 0
+        fi
+        rm -f "$VNC_PID_FILE"
+    fi
+
+    setup_vnc_password
+
+    # x11vnc 0.9.17 rejects unsupported -pidfile and exits immediately if WAYLAND_DISPLAY /
+    # XDG_SESSION_TYPE=wayland leaks into its environment; launch cleanly and manage PID directly.
+    if [ "${ULA_VNC_ALLOW_CONTAINER:-0}" = "1" ]; then
+        env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE -u XAUTHORITY \
+            x11vnc -display "$CLIENT_DISPLAY" -auth "$XAUTH_FILE" -noxdamage -noshm -rfbport "$VNC_PORT" -forever -shared -passwdfile "$VNC_PASS_FILE" \
+            </dev/null >"$RUN_DIR/x11vnc.log" 2>&1 &
+    else
+        env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE -u XAUTHORITY \
+            x11vnc -display "$CLIENT_DISPLAY" -auth "$XAUTH_FILE" -localhost -noxdamage -noshm -rfbport "$VNC_PORT" -forever -shared -passwdfile "$VNC_PASS_FILE" \
+            </dev/null >"$RUN_DIR/x11vnc.log" 2>&1 &
+    fi
+    VNC_PID=$!
+    echo "$VNC_PID" > "$VNC_PID_FILE"
+
+    vnc_ready=0
+    v=0
+    while [ "$v" -lt 25 ]; do
+        if ! kill -0 "$VNC_PID" 2>/dev/null; then
+            break
+        fi
+        if check_tcp_port "$VNC_PORT"; then
+            vnc_ready=1
+            break
+        fi
+        sleep 0.1
+        v=$((v + 1))
+    done
+
+    if [ "$vnc_ready" -ne 1 ]; then
+        if ! kill -0 "$VNC_PID" 2>/dev/null; then
+            VNC_PID=""
+            rm -f "$VNC_PID_FILE"
+            echo "WARN: x11vnc failed to start on port $VNC_PORT; see $RUN_DIR/x11vnc.log" >&2
+            tail -n 10 "$RUN_DIR/x11vnc.log" >&2 || true
+        else
+            echo "WARN: x11vnc (pid=$VNC_PID) running but port $VNC_PORT did not respond within 2.5s; see $RUN_DIR/x11vnc.log" >&2
+        fi
+    fi
+}
+
+start_session() {
+    mkdir -p "$RUN_DIR"
+
+    if [ -f "$XVFB_PID_FILE" ] && kill -0 "$(cat "$XVFB_PID_FILE")" 2>/dev/null; then
+        XAUTHORITY="$XAUTH_FILE"
+        export XAUTHORITY
+        start_vnc
+        vnc_info=""
+        if [ -n "${VNC_PID:-}" ]; then
+            vnc_info=" vnc_pid=$VNC_PID vnc_port=$VNC_PORT"
+        fi
+        echo "Xvfb already running on $CLIENT_DISPLAY (pid=$(cat "$XVFB_PID_FILE"))${vnc_info}"
+        return 0
+    fi
+
+    setup_xauth || return 1
+
+    if [ "$USE_TCP_FALLBACK" -eq 0 ]; then
+        Xvfb ":${DISP_IDX}" -screen 0 "$RES" -auth "$XAUTH_FILE" -nolisten tcp </dev/null >"$RUN_DIR/xvfb.log" 2>&1 &
+    else
+        Xvfb ":${DISP_IDX}" -screen 0 "$RES" -auth "$XAUTH_FILE" -nolisten unix -listen tcp </dev/null >"$RUN_DIR/xvfb.log" 2>&1 &
+    fi
+    XVFB_PID=$!
+    echo "$XVFB_PID" > "$XVFB_PID_FILE"
+
+    ready=0
+    i=0
+    while [ "$i" -lt 40 ]; do
+        if ! kill -0 "$XVFB_PID" 2>/dev/null; then
+            echo "Xvfb failed to start on $CLIENT_DISPLAY; see $RUN_DIR/xvfb.log" >&2
+            cat "$RUN_DIR/xvfb.log" >&2 || true
+            return 1
+        fi
+        if [ "$USE_TCP_FALLBACK" -eq 0 ]; then
+            if [ -S "$XSOCK" ]; then
+                ready=1
+                break
+            fi
+        else
+            if check_tcp_port "$XTCP_PORT"; then
+                ready=1
+                break
+            fi
+        fi
+        sleep 0.1
+        i=$((i + 1))
+    done
+
+    if [ "$ready" -ne 1 ]; then
+        echo "Timed out waiting for X11 listener on $CLIENT_DISPLAY" >&2
+        return 1
+    fi
+    printf '%s\n' "$CLIENT_DISPLAY" > "$RUN_DIR/display"
+
+    if command -v xsetroot >/dev/null 2>&1; then
+        DISPLAY="$CLIENT_DISPLAY" xsetroot -cursor_name left_ptr -solid "#111827" >/dev/null 2>&1 || true
+    fi
+
+    if command -v tmux >/dev/null 2>&1; then
+        tmux -S "$RUN_DIR/tmux.sock" kill-server >/dev/null 2>&1 || true
+        DISPLAY="$CLIENT_DISPLAY" tmux -S "$RUN_DIR/tmux.sock" new-session -d -s ula >/dev/null 2>&1 || true
+        DISPLAY="$CLIENT_DISPLAY" tmux -S "$RUN_DIR/tmux.sock" send-keys -t ula "printf '=== UserLevelAssistant (:99) Virtual Desktop Ready ===\n'" C-m >/dev/null 2>&1 || true
+    fi
+
+    if command -v i3 >/dev/null 2>&1 && [ -f "$I3_CFG" ]; then
+        DISPLAY="$CLIENT_DISPLAY" i3 -c "$I3_CFG" </dev/null >"$RUN_DIR/i3.log" 2>&1 &
+        echo "$!" > "$I3_PID_FILE"
+        sleep 0.2
+    fi
+
+    if [ "${ULA_LAUNCH_DEMO_TERM:-0}" = "1" ] && command -v xterm >/dev/null 2>&1 && command -v tmux >/dev/null 2>&1; then
+        DISPLAY="$CLIENT_DISPLAY" xterm -title "ula-tmux $CLIENT_DISPLAY" -e tmux -S "$RUN_DIR/tmux.sock" attach -t ula </dev/null >/dev/null 2>&1 &
+    fi
+
+    if [ "${ULA_LAUNCH_DEMO_TERM:-0}" = "1" ] && command -v python3 >/dev/null 2>&1; then
+        PANEL_SCRIPT="$SCRIPT_DIR/ula-x11-panel.py"
+        if [ ! -f "$PANEL_SCRIPT" ] && [ -f /usr/local/libexec/ula/ula-x11-panel.py ]; then
+            PANEL_SCRIPT="/usr/local/libexec/ula/ula-x11-panel.py"
+        fi
+        if [ -f "$PANEL_SCRIPT" ]; then
+            DISPLAY="$CLIENT_DISPLAY" ULA_RUN_DIR="$RUN_DIR" ULA_SEE_CACHE="$RUN_DIR/ula-see-cache.json" \
+                python3 "$PANEL_SCRIPT" </dev/null >"$RUN_DIR/panel.log" 2>&1 &
+            echo "$!" > "$PANEL_PID_FILE"
+        fi
+    fi
+
+    start_vnc
+    vnc_info=""
+    if [ -n "${VNC_PID:-}" ]; then
+        vnc_info=" vnc_pid=$VNC_PID vnc_port=$VNC_PORT"
+    fi
+
+    echo "ULA_X11_OK display=$CLIENT_DISPLAY xvfb_pid=$XVFB_PID res=$RES socket=$XSOCK${vnc_info}"
+}
+
+stop_session() {
+    for pf in "$PANEL_PID_FILE" "$VNC_PID_FILE" "$I3_PID_FILE" "$XVFB_PID_FILE"; do
+        if [ -f "$pf" ]; then
+            pid="$(cat "$pf" 2>/dev/null || true)"
+            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+                kill "$pid" 2>/dev/null || true
+                sleep 0.1
+                if kill -0 "$pid" 2>/dev/null; then
+                    kill -9 "$pid" 2>/dev/null || true
+                fi
+            fi
+            rm -f "$pf"
+        fi
+    done
+    if command -v tmux >/dev/null 2>&1 && [ -S "$RUN_DIR/tmux.sock" ]; then
+        tmux -S "$RUN_DIR/tmux.sock" kill-server >/dev/null 2>&1 || true
+    fi
+    rm -f "$RUN_DIR/tmux.sock" "$RUN_DIR/display"
+    echo "ULA_X11_STOPPED display=$CLIENT_DISPLAY"
+}
+
+status_session() {
+    vnc_info=""
+    if [ -f "$VNC_PID_FILE" ]; then
+        vnc_pid="$(cat "$VNC_PID_FILE" 2>/dev/null || true)"
+        if [ -n "$vnc_pid" ] && kill -0 "$vnc_pid" 2>/dev/null; then
+            vnc_info=" vnc_pid=$vnc_pid vnc_port=$VNC_PORT"
+        fi
+    fi
+    if [ -f "$XVFB_PID_FILE" ] && kill -0 "$(cat "$XVFB_PID_FILE")" 2>/dev/null; then
+        if [ "$USE_TCP_FALLBACK" -eq 0 ] && [ -S "$XSOCK" ]; then
+            echo "ULA_X11_RUNNING display=$CLIENT_DISPLAY xvfb_pid=$(cat "$XVFB_PID_FILE") socket=$XSOCK${vnc_info}"
+            return 0
+        elif [ "$USE_TCP_FALLBACK" -eq 1 ] && check_tcp_port "$XTCP_PORT"; then
+            echo "ULA_X11_RUNNING display=$CLIENT_DISPLAY xvfb_pid=$(cat "$XVFB_PID_FILE") tcp_port=$XTCP_PORT${vnc_info}"
+            return 0
+        fi
+    fi
+    echo "ULA_X11_STOPPED display=$CLIENT_DISPLAY"
+    return 1
+}
+
+case "$ACTION" in
+    start)  start_session ;;
+    stop)   stop_session ;;
+    status) status_session ;;
+    *)
+        echo "Usage: ula-x11-session (start|stop|status) [--display :99] [--run-dir <dir>] [--i3-config <path>] [--resolution 1280x720x24] [--vnc-port 5900]" >&2
+        exit 2 ;;
+esac

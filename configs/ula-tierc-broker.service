@@ -1,0 +1,22 @@
+[Unit]
+Description=UserLevelAssistant Tier C root helper broker (accepts jobs from ulad only)
+Documentation=https://github.com/reDEIfabbri/UserLevelAssistant
+# The worker unit loads the Layer 4 egress ruleset; Tier C helpers and package
+# scriptlets run in the same slice, so they must not start before it.
+Requires=ula-worker.service
+After=ula-worker.service
+Before=ulad.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+# Same slice as the worker: the egress firewall's cgroupv2 match also drops
+# network traffic from root helpers and package install scripts.
+Slice=ula-worker.slice
+ExecStart=/usr/local/sbin/ula-tierc-broker --sock /run/ula/tierc.sock --libexec-dir /usr/local/libexec/ula --allowed-user ulad
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

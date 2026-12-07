@@ -1,0 +1,34 @@
+[Unit]
+Description=UserLevelAssistant (ulad) Control Plane Daemon
+Documentation=https://github.com/reDEIfabbri/UserLevelAssistant
+After=network-online.target systemd-journald.service ula-worker.service
+Wants=network-online.target ula-worker.service
+
+[Service]
+Type=simple
+User=ulad
+Group=ula-net
+Slice=system.slice
+Environment=HOME=/var/lib/ula-net
+ExecStart=/usr/local/sbin/ulad --config /etc/ula/config.toml
+Restart=on-failure
+RestartSec=3
+
+# Secrets live only in /var/lib/ula/secrets.vault (0600 ulad), written by ulad
+# itself; there is no second root-owned vault or LoadCredential copy.
+
+# Privilege & Filesystem Hardening
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+BindPaths=-/tmp/.X11-unix
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/ula /var/lib/ula-net /var/log/ula
+RuntimeDirectory=ula
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+
+[Install]
+WantedBy=multi-user.target

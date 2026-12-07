@@ -1,0 +1,47 @@
+#!/usr/sbin/nft -f
+# /etc/nftables.d/90-ula-egress.nft
+#
+# Layer 4 worker network egress isolation: drops every TCP/UDP packet sent by
+# AI worker processes, while AF_UNIX IPC (operator/worker/doc-proxy sockets)
+# keeps working and two loopback-only exceptions remain (see below).
+#
+# Loaded by ula-worker.service (ExecStartPre=+/usr/sbin/nft -f ...) on every
+# worker start, NOT by nftables.service:
+#   - `socket cgroupv2` paths are resolved to a cgroup inode when this file is
+#     loaded, so the slice must already exist. ExecStartPre runs inside the
+#     worker's cgroup, which guarantees that, and re-loading on every start
+#     picks up a fresh inode if systemd garbage-collected the slice.
+#   - Distro default /etc/nftables.conf files do not include nftables.d/.
+#
+# Two independent matches:
+#   1. meta skuid "ula": every socket owned by the worker user, no matter which
+#      cgroup it runs in. Does not depend on boot order.
+#   2. socket cgroupv2 "ula.slice/ula-worker.slice": also catches UID 0
+#      processes in the slice (ula-tierc-broker, Tier C helpers, package
+#      scriptlets).
+#      systemd treats "-" as slice hierarchy, so ula-worker.slice lives under
+#      ula.slice (see systemd.slice(5)); it is never under system.slice.
+#
+# Loopback exceptions (both answered by cookie/password-protected servers
+# that run in the worker slice itself):
+#   - tcp sport 5900 replies: x11vnc answering local VNC viewers.
+#   - 127.0.0.1:6099: X11 over TCP for display :99. scripts/ula-x11-session
+#     falls back to it when another user owns a stale /tmp/.X11-unix/X99;
+#     without this, i3/xterm/x11vnc/ula-gui (UID ula) could not reach Xvfb.
+#     Keep the port in sync with the display number (6000 + N).
+
+# Idempotent reload: create-if-missing, then delete, then define from scratch.
+table inet ula_egress
+delete table inet ula_egress
+
+table inet ula_egress {
+    chain worker_output {
+        type filter hook output priority 0; policy accept;
+
+        oifname "lo" tcp sport 5900 ct direction reply accept
+        oifname "lo" ip daddr 127.0.0.1 tcp dport 6099 accept
+        oifname "lo" tcp sport 6099 ct direction reply accept
+        meta skuid "ula" meta l4proto { tcp, udp } counter drop
+        socket cgroupv2 level 2 "ula.slice/ula-worker.slice" meta skgid != "ula-net" meta l4proto { tcp, udp } counter drop
+    }
+}

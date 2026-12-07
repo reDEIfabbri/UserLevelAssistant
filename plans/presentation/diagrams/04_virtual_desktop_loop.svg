@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 380" role="img" aria-label="Isolated Virtual Screen :99 and Curved Human-Kinematics Pointer">
+  <defs>
+    <marker id="arr-stream" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+    </marker>
+    <marker id="arr-curve" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3fb950"/>
+    </marker>
+  </defs>
+
+  <rect x="4" y="4" width="1112" height="372" rx="18" fill="#0f1621" stroke="#30363d" stroke-width="2"/>
+
+  <!-- Left: Human Physical Desktop :0 -->
+  <rect x="26" y="42" width="276" height="296" rx="14" fill="#161b22" stroke="#8b949e" stroke-width="2"/>
+  <text x="164" y="82" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, monospace" font-size="17" font-weight="700">DISPLAY :0 / Wayland</text>
+  <text x="164" y="122" text-anchor="middle" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="24" font-weight="700">Your Desktop</text>
+  <rect x="52" y="152" width="224" height="106" rx="10" fill="#1f2630" stroke="#30363d" stroke-width="1.5"/>
+  <text x="164" y="192" text-anchor="middle" fill="#3fb950" font-family="system-ui, sans-serif" font-size="19" font-weight="700">100% Untouched</text>
+  <text x="164" y="224" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="17">Your mouse &amp; focus</text>
+  <text x="164" y="298" text-anchor="middle" fill="#f85149" font-family="system-ui, sans-serif" font-size="17" font-weight="700">AI Blocked from :0</text>
+
+  <!-- Center: AI Virtual Display :99 -->
+  <rect x="330" y="30" width="470" height="320" rx="14" fill="#111924" stroke="#3fb950" stroke-width="3"/>
+  <rect x="348" y="44" width="434" height="34" rx="8" fill="#0d2b1f"/>
+  <text x="565" y="67" text-anchor="middle" fill="#3fb950" font-family="ui-monospace, monospace" font-size="16" font-weight="700">Xvfb :99 + i3wm (~30 MB RAM)</text>
+
+  <!-- Left tile: tmux -->
+  <rect x="348" y="90" width="196" height="206" rx="10" fill="#0b0f14" stroke="#30363d" stroke-width="1.5"/>
+  <text x="364" y="118" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="16" font-weight="700">tmux</text>
+  <text x="364" y="150" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="15">$ ula-hw-probe</text>
+  <text x="364" y="178" fill="#3fb950" font-family="ui-monospace, monospace" font-size="15">ARCH=x86_64</text>
+  <text x="364" y="206" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="15">$ ula-see</text>
+  <text x="364" y="234" fill="#d29922" font-family="ui-monospace, monospace" font-size="15">[#1 Apply]</text>
+
+  <!-- Right tile: GUI app with curved pointer -->
+  <rect x="556" y="90" width="226" height="206" rx="10" fill="#161b22" stroke="#58a6ff" stroke-width="1.5"/>
+  <text x="669" y="118" text-anchor="middle" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="17" font-weight="700">GUI Control Panel</text>
+  <!-- Masked password field -->
+  <rect x="576" y="138" width="186" height="36" rx="7" fill="#0b0f14" stroke="#d29922" stroke-width="1.5"/>
+  <text x="669" y="162" text-anchor="middle" fill="#d29922" font-family="ui-monospace, monospace" font-size="15">[MASKED_FIELD]</text>
+  <!-- Apply Button #1 -->
+  <rect x="614" y="228" width="136" height="44" rx="9" fill="#0d2b1f" stroke="#3fb950" stroke-width="2"/>
+  <text x="682" y="256" text-anchor="middle" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="18" font-weight="700">#1 Apply</text>
+  <!-- Curved Bézier path to #1 Apply -->
+  <circle cx="578" cy="202" r="5" fill="#58a6ff"/>
+  <path d="M 578 202 C 618 178, 650 200, 672 238" fill="none" stroke="#3fb950" stroke-width="3.5" stroke-dasharray="6 4" marker-end="url(#arr-curve)"/>
+
+  <!-- Bottom HUD bar -->
+  <rect x="348" y="306" width="434" height="30" rx="7" fill="#1f2630"/>
+  <text x="565" y="326" text-anchor="middle" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="15">i3bar HUD | Task | Step | Curved Path</text>
+
+  <!-- Right: On-Demand Stream -->
+  <path d="M 804 190 L 856 190" stroke="#58a6ff" stroke-width="3" marker-end="url(#arr-stream)"/>
+  <rect x="862" y="64" width="232" height="252" rx="14" fill="#161b22" stroke="#58a6ff" stroke-width="2.5"/>
+  <text x="978" y="108" text-anchor="middle" fill="#58a6ff" font-family="system-ui, sans-serif" font-size="22" font-weight="700">Live Peek</text>
+  <text x="978" y="148" text-anchor="middle" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="18">VLC /stream.ts</text>
+  <text x="978" y="180" text-anchor="middle" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="18">Web UI / VNC</text>
+  <rect x="884" y="216" width="188" height="74" rx="10" fill="#0d2b1f"/>
+  <text x="978" y="248" text-anchor="middle" fill="#3fb950" font-family="system-ui, sans-serif" font-size="20" font-weight="700">0% Idle CPU</text>
+  <text x="978" y="274" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="16">FFmpeg on-demand</text>
+</svg>

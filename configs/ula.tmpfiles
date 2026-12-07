@@ -1,0 +1,5 @@
+d /tmp/.X11-unix 1777 root root -
+d /run/ula 0755 ulad ula-net -
+d /run/ula/x11 0755 ula ula -
+d /var/lib/ula-net 0700 ulad ula-net -
+d /var/lib/ula/workspace 0770 ula ula-net -

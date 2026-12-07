@@ -1,0 +1,192 @@
+<mxfile host="app.diagrams.net" modified="2026-11-17T18:52:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="ula-seq-uml" name="UML 2.5 Task Lifecycle Sequence">
+    <mxGraphModel dx="1860" dy="1080" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1860" pageHeight="1080" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="t_seq" value="&lt;b&gt;UserLevelAssistant (ula) — UML 2.5 Task Lifecycle Sequence Diagram&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:11px&quot;&gt;How a task runs end-to-end with zero password leakage, minimal tokens, Tier A-&amp;gt;B-&amp;gt;C least privilege, and reproducible output&lt;/font&gt;" style="text;html=1;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry x="40" y="12" width="940" height="42" as="geometry" />
+        </mxCell>
+
+        <!-- 5 LIFELINE HEADERS (Centers: 160, 490, 820, 1150, 1480) -->
+        <mxCell id="ll_op" value="&lt;b&gt;Human Operator&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;CLI / Web UI / VLC&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="60" y="70" width="200" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="ll_ulad" value="&lt;b&gt;ulad Control Plane&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;UID: ulad | GID: ula-net&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="390" y="70" width="200" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="ll_brain" value="&lt;b&gt;BrainBackend (LLM)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Local, Free, or Sub&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="720" y="70" width="200" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="ll_worker" value="&lt;b&gt;AI Worker (:99)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;ula-worker | UID: ula | Tier A &amp;amp; B&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1050" y="70" width="200" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="ll_tierc" value="&lt;b&gt;Tier C Gate &amp;amp; Vault&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;UID: 0 | secrets.vault&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1380" y="70" width="200" height="55" as="geometry" />
+        </mxCell>
+
+        <!-- DASHED LIFELINE TRACKS -->
+        <mxCell id="track_op" value="" style="endArrow=none;dashed=1;dashPattern=6 6;html=1;strokeColor=#888888;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="160" y="125" as="sourcePoint" />
+            <mxPoint x="160" y="1020" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="track_ulad" value="" style="endArrow=none;dashed=1;dashPattern=6 6;html=1;strokeColor=#6c8ebf;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="490" y="125" as="sourcePoint" />
+            <mxPoint x="490" y="1020" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="track_brain" value="" style="endArrow=none;dashed=1;dashPattern=6 6;html=1;strokeColor=#d6b656;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="820" y="125" as="sourcePoint" />
+            <mxPoint x="820" y="1020" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="track_worker" value="" style="endArrow=none;dashed=1;dashPattern=6 6;html=1;strokeColor=#82b366;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1150" y="125" as="sourcePoint" />
+            <mxPoint x="1150" y="1020" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="track_tierc" value="" style="endArrow=none;dashed=1;dashPattern=6 6;html=1;strokeColor=#b85450;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1480" y="125" as="sourcePoint" />
+            <mxPoint x="1480" y="1020" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- UML 2.5 EXECUTION SPECIFICATION (ACTIVATION) BARS -->
+        <mxCell id="act_ulad" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="483" y="250" width="14" height="725" as="geometry" />
+        </mxCell>
+        <mxCell id="act_brain" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="813" y="425" width="14" height="65" as="geometry" />
+        </mxCell>
+        <mxCell id="act_worker" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="1143" y="550" width="14" height="340" as="geometry" />
+        </mxCell>
+        <mxCell id="act_tierc_vault" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="1473" y="170" width="14" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="act_tierc_exec" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="1473" y="695" width="14" height="130" as="geometry" />
+        </mxCell>
+
+        <!-- SEQUENCE MESSAGES (1..10, HTML <code> instead of raw backticks) -->
+        <!-- Step 1 -->
+        <mxCell id="m1" value="&lt;b&gt;1. &lt;code&gt;sudo ula secret set wifi_psk&lt;/code&gt;&lt;/b&gt; (Stored in 0600 vault; never sent to AI)" style="endArrow=classic;html=1;strokeWidth=1.6;strokeColor=#b85450;fontSize=10;labelBackgroundColor=default;" edge="1" parent="1">
+          <mxGeometry y="14" relative="1" as="geometry">
+            <mxPoint x="160" y="180" as="sourcePoint" />
+            <mxPoint x="1473" y="180" as="targetPoint" />
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 2 -->
+        <mxCell id="m2" value="&lt;b&gt;2. &lt;code&gt;ula ask &quot;Fix Wi-Fi using {{ULA_SECRET:wifi_psk}}&quot;&lt;/code&gt;&lt;/b&gt; (via operator.sock)" style="endArrow=classic;html=1;strokeWidth=1.6;strokeColor=#333333;fontSize=10;labelBackgroundColor=default;" edge="1" parent="1">
+          <mxGeometry y="14" relative="1" as="geometry">
+            <mxPoint x="160" y="255" as="sourcePoint" />
+            <mxPoint x="483" y="255" as="targetPoint" />
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 3 (Self-call routed to x + 85 right of bar with separate left-aligned label) -->
+        <mxCell id="m3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;html=1;strokeWidth=1.5;strokeColor=#6c8ebf;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="497" y="305" as="sourcePoint" />
+            <mxPoint x="497" y="365" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="582" y="305" />
+              <mxPoint x="582" y="365" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m3_lbl" value="&lt;b&gt;3. Assemble 5-Block KV Prompt&lt;/b&gt;&lt;br&gt;&lt;code&gt;hw_static.kv&lt;/code&gt; + &lt;code&gt;os_state.kv&lt;/code&gt;&lt;br&gt;+ &lt;code&gt;fs_map.kv&lt;/code&gt; (0 discovery turns)" style="text;html=1;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="592" y="310" width="215" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- Step 4 -->
+        <mxCell id="m4a" value="&lt;b&gt;4a. Send DLP-scrubbed prompt&lt;/b&gt;" style="endArrow=classic;html=1;strokeWidth=1.6;strokeColor=#d6b656;fontSize=10;labelBackgroundColor=default;" edge="1" parent="1">
+          <mxGeometry y="12" relative="1" as="geometry">
+            <mxPoint x="497" y="430" as="sourcePoint" />
+            <mxPoint x="813" y="430" as="targetPoint" />
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m4b" value="&lt;b&gt;4b. JSON Decision:&lt;/b&gt; &lt;code&gt;{&quot;cmd&quot;:[&quot;ula-dmesg&quot;,&quot;--level=err&quot;]}&lt;/code&gt;" style="endArrow=open;dashed=1;html=1;strokeWidth=1.6;strokeColor=#d6b656;fontSize=10;labelBackgroundColor=default;" edge="1" parent="1">
+          <mxGeometry y="-12" relative="1" as="geometry">
+            <mxPoint x="813" y="485" as="sourcePoint" />
+            <mxPoint x="497" y="485" as="targetPoint" />
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 5 -->
+        <mxCell id="m5" value="&lt;b&gt;5. Run Tier A/B probes on :99&lt;/b&gt; (&lt;code&gt;ula-dmesg&lt;/code&gt;, &lt;code&gt;ula-dmi-acpi&lt;/code&gt;, &lt;code&gt;ula-pci-diag&lt;/code&gt;, &lt;code&gt;ula-see&lt;/code&gt;)" style="endArrow=classic;html=1;strokeWidth=1.6;strokeColor=#2d7600;fontSize=10;labelBackgroundColor=default;" edge="1" parent="1">
+          <mxGeometry y="14" relative="1" as="geometry">
+            <mxPoint x="497" y="555" as="sourcePoint" />
+            <mxPoint x="1143" y="555" as="targetPoint" />
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 6 -->
+        <mxCell id="m6" value="&lt;b&gt;6. Return stdout &amp;rarr; DLP Scrubber &amp;rarr; Slice &lt;code&gt;&amp;lt;= 30 lines&lt;/code&gt; (&lt;code&gt;step-N.log&lt;/code&gt; RO)&lt;/b&gt;" style="endArrow=open;dashed=1;html=1;strokeWidth=1.6;strokeColor=#6c8ebf;fontSize=10;labelBackgroundColor=default;" edge="1" parent="1">
+          <mxGeometry y="-14" relative="1" as="geometry">
+            <mxPoint x="1143" y="625" as="sourcePoint" />
+            <mxPoint x="497" y="625" as="targetPoint" />
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 7 -->
+        <mxCell id="m7" value="&lt;b&gt;7. Invoke Tier C Helpers:&lt;/b&gt; &lt;code&gt;ula-pkg-install&lt;/code&gt; + &lt;code&gt;ula-etc-patch {{ULA_SECRET:wifi_psk}}&lt;/code&gt;" style="endArrow=classic;html=1;strokeWidth=1.6;strokeColor=#b85450;fontSize=10;labelBackgroundColor=default;" edge="1" parent="1">
+          <mxGeometry y="14" relative="1" as="geometry">
+            <mxPoint x="1157" y="700" as="sourcePoint" />
+            <mxPoint x="1473" y="700" as="targetPoint" />
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 8 (Self-call routed to x + 85 right of Tier C bar with separate left-aligned label) -->
+        <mxCell id="m8" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=classic;html=1;strokeWidth=1.5;strokeColor=#b85450;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1487" y="745" as="sourcePoint" />
+            <mxPoint x="1487" y="805" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1572" y="745" />
+              <mxPoint x="1572" y="805" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="m8_lbl" value="&lt;b&gt;8. Dry-run verify + &lt;code&gt;/etc&lt;/code&gt; git snapshot&lt;/b&gt;&lt;br&gt;Inject real PSK in-memory &amp;rarr;&lt;br&gt;write 0600 config" style="text;html=1;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1582" y="750" width="245" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- Step 9 -->
+        <mxCell id="m9" value="&lt;b&gt;9. Live verification on :99&lt;/b&gt; (&lt;code&gt;ula-kmod&lt;/code&gt;, &lt;code&gt;ula-svc&lt;/code&gt;, &lt;code&gt;ula-journal&lt;/code&gt;, &lt;code&gt;ula-net-ctl&lt;/code&gt;, &lt;code&gt;ula-net-diag&lt;/code&gt;) &amp;rarr; OK" style="endArrow=open;dashed=1;html=1;strokeWidth=1.6;strokeColor=#2d7600;fontSize=10;labelBackgroundColor=default;" edge="1" parent="1">
+          <mxGeometry y="-14" relative="1" as="geometry">
+            <mxPoint x="1143" y="885" as="sourcePoint" />
+            <mxPoint x="497" y="885" as="targetPoint" />
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 10 -->
+        <mxCell id="m10" value="&lt;b&gt;10. Task Persisted &amp;amp; Done:&lt;/b&gt; &lt;code&gt;ula logs &amp;lt;id&amp;gt;&lt;/code&gt; / &lt;code&gt;ula rollback&lt;/code&gt; / &lt;code&gt;ula export&lt;/code&gt; &amp;rarr; &lt;code&gt;reproduce.sh&lt;/code&gt;" style="endArrow=open;dashed=1;html=1;strokeWidth=1.8;strokeColor=#333333;fontSize=10;labelBackgroundColor=default;" edge="1" parent="1">
+          <mxGeometry y="-14" relative="1" as="geometry">
+            <mxPoint x="483" y="965" as="sourcePoint" />
+            <mxPoint x="160" y="965" as="targetPoint" />
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

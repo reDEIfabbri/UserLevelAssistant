@@ -1,0 +1,272 @@
+<mxfile host="app.diagrams.net" modified="2026-11-17T18:00:00.000Z" agent="Antigravity" version="24.7.17" type="device">
+  <diagram id="ula-uml-arch" name="UML 2.5 Component &amp; Deployment Architecture">
+    <mxGraphModel dx="2080" dy="1500" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2080" pageHeight="1520" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title Banner -->
+        <mxCell id="title" value="&lt;b&gt;UserLevelAssistant (ula) — UML 2.5 Component &amp; Deployment Architecture&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:11px&quot;&gt;Aligned with uml-diagrams.org UML 2.5 notation: &amp;laquo;device&amp;raquo;, &amp;laquo;executionEnvironment&amp;raquo;, &amp;laquo;component&amp;raquo;, &amp;laquo;artifact&amp;raquo;, provided (o) &amp;amp; required (&amp;laquo;use&amp;raquo;) interfaces&lt;/font&gt;" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry x="40" y="10" width="900" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== NODE 1: OPERATOR WORKSTATION ==================== -->
+        <mxCell id="node_operator" value="&lt;b&gt;&amp;laquo;device&amp;raquo;&lt;/b&gt;&lt;br&gt;&lt;b&gt;Operator Workstation / Local Console&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=14;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="40" y="65" width="600" height="225" as="geometry" />
+        </mxCell>
+        <mxCell id="note_op" value="Human belongs to &lt;b&gt;ula-operator&lt;/b&gt; group (grants 0660 access to /run/ula/operator.sock; UID ula excluded)" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;darkOpacity=0.05;size=14;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="node_operator">
+          <mxGeometry x="20" y="55" width="545" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="comp_cli" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;ula CLI Client&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9.5px&quot;&gt;ask / status / logs / approve / rollback&lt;br&gt;secret / auth / token / export&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11;" vertex="1" parent="node_operator">
+          <mxGeometry x="20" y="115" width="175" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="comp_webui" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Web Browser (Dashboard)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;http://127.0.0.1:8420 + admin token&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11;" vertex="1" parent="node_operator">
+          <mxGeometry x="210" y="115" width="185" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="comp_vlc" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;VLC / VNC Viewer&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;/stream.ts (MPEG-TS) &amp;amp; :5900&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11;" vertex="1" parent="node_operator">
+          <mxGeometry x="410" y="115" width="155" height="72" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== NODE 5: EXTERNAL / LAN INFRASTRUCTURE ==================== -->
+        <mxCell id="node_ext" value="&lt;b&gt;&amp;laquo;device&amp;raquo;&lt;/b&gt;&lt;br&gt;&lt;b&gt;External / LAN Infrastructure&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=14;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1420" y="65" width="620" height="225" as="geometry" />
+        </mxCell>
+        <mxCell id="note_ext" value="When &lt;b&gt;strict_local_llm=true&lt;/b&gt;, BrainBackend locks LLM traffic strictly to 127.0.0.1 / RFC1918 LAN." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;darkOpacity=0.05;size=14;fillColor=#ffffff;strokeColor=#d6b656;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="node_ext">
+          <mxGeometry x="20" y="55" width="565" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="comp_llm" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;LLM Providers / LAN Inference&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;http_api | oauth_device | cli_bridge | Ollama / llama.cpp&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="node_ext">
+          <mxGeometry x="20" y="115" width="285" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="comp_docs" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Whitelisted Docs &amp;amp; Pkg Mirrors&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Arch/Debian/Gentoo Wiki, apt/pacman repos&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="node_ext">
+          <mxGeometry x="320" y="115" width="265" height="72" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== HOST NODE: TARGET OS ==================== -->
+        <mxCell id="node_host" value="&lt;b&gt;&amp;laquo;device&amp;raquo;&lt;/b&gt; &lt;b&gt;Target Host OS (Linux / BSD / macOS / Windows PAL)&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=14;verticalAlign=top;align=left;spacingLeft=14;spacingTop=8;fillColor=#ffffff;strokeColor=#333333;strokeWidth=2;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="40" y="420" width="2000" height="1060" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== NODE 2: CONTROL PLANE (ulad) ==================== -->
+        <mxCell id="node_ulad" value="&lt;b&gt;&amp;laquo;executionEnvironment&amp;raquo;&lt;/b&gt;&lt;br&gt;&lt;b&gt;Control Plane Service (ulad.service | UID: ulad, GID: ula-net)&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=14;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="node_host">
+          <mxGeometry x="30" y="135" width="845" height="535" as="geometry" />
+        </mxCell>
+
+        <mxCell id="comp_orch" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Task Orchestrator, Persistent Store&lt;br&gt;&amp;amp; KV-Cache Prompt Assembler&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;tasks/state.json + O(1) Ledger + JIT Tools&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="node_ulad">
+          <mxGeometry x="45" y="75" width="240" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="comp_dlp" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Pre-Flight DLP Scrubber&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;PEM/JWT/Hash Strip + In-Memory&lt;br&gt;Aho-Corasick Vault Matcher&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="node_ulad">
+          <mxGeometry x="305" y="75" width="240" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="comp_brain" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;BrainBackend Router &amp;amp;&lt;br&gt;Quota Scheduler&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;4 Transports + 5h Cap Sleep/Resume&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="node_ulad">
+          <mxGeometry x="565" y="75" width="245" height="75" as="geometry" />
+        </mxCell>
+
+        <mxCell id="comp_audit" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Audit, Slicer &amp;amp;&lt;br&gt;reproduce.sh Compiler&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Writes logs/diffs exclusively as UID ulad&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="node_ulad">
+          <mxGeometry x="45" y="175" width="240" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="comp_proxy" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Read-Only Documentation Proxy&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;GET/HEAD only via /run/ula/doc-proxy.sock&lt;br&gt;Whitelisted Wiki/Mirror Domains&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="node_ulad">
+          <mxGeometry x="305" y="175" width="240" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="comp_ffmpeg" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;On-Demand Stream Spawner&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;Spawns FFmpeg (:99 -&amp;gt; MPEG-TS) only&lt;br&gt;while VLC/Web UI connected (0% idle CPU)&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="node_ulad">
+          <mxGeometry x="565" y="175" width="245" height="75" as="geometry" />
+        </mxCell>
+
+        <!-- Artifacts inside Node 2 -->
+        <mxCell id="art_ctx" value="&amp;laquo;artifact&amp;raquo;&lt;br&gt;&lt;b&gt;/var/lib/ula/context/*.kv&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;0640 ulad:ula-net | hw_static, os_state, prefs&lt;br&gt;Unwritable &amp;amp; unreadable to UID ula&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#eff5ff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="node_ulad">
+          <mxGeometry x="45" y="280" width="240" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="art_logs" value="&amp;laquo;artifact&amp;raquo;&lt;br&gt;&lt;b&gt;/var/log/ula/tasks/&amp;lt;id&amp;gt;/*&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;0750 ulad:ula | audit.jsonl, reproduce.sh&lt;br&gt;step-N.log (0640 RO for ula-slice)&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#eff5ff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="node_ulad">
+          <mxGeometry x="305" y="280" width="240" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="art_ulanet" value="&amp;laquo;artifact&amp;raquo;&lt;br&gt;&lt;b&gt;/var/lib/ula-net/*&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;0700 ulad:ula-net | Isolated OAuth &amp;amp;&lt;br&gt;CLI Bridge (--tools &quot;&quot;) session home&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#eff5ff;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="node_ulad">
+          <mxGeometry x="565" y="280" width="245" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="note_ulad" value="&lt;b&gt;Control-Plane Isolation:&lt;/b&gt;&lt;br&gt;1. Distinct &lt;b&gt;UID ulad != UID ula&lt;/b&gt; prevents AI workers from using ptrace or /proc/&amp;lt;pid&amp;gt;/mem to extract DLP/OAuth keys.&lt;br&gt;2. &lt;b&gt;systemd LoadCredential=&lt;/b&gt; (or root startup FD) injects Brain creds &amp;amp; Aho-Corasick vault needles into memory at boot.&lt;br&gt;3. Only &lt;b&gt;GID ula-net&lt;/b&gt; is permitted outbound network sockets by nftables/pf." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;darkOpacity=0.05;size=14;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="node_ulad">
+          <mxGeometry x="45" y="375" width="765" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- Provided Interface Ports on Node 2 (placed cleanly in the y=50..135 gap below node_host title) -->
+        <mxCell id="port_op_ipc" value="" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#ffffff;strokeColor=#333333;strokeWidth=2;" vertex="1" parent="node_ulad">
+          <mxGeometry x="210" y="-42" width="16" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lbl_op_ipc" value="&lt;b&gt;IOperatorIPC&lt;/b&gt;&lt;br&gt;/run/ula/operator.sock (0660 ulad:ula-operator)&lt;br&gt;&amp;amp; Web UI :8420 (Bearer/Cookie Token)" style="text;html=1;align=left;verticalAlign=middle;fontSize=10;fillColor=none;strokeColor=none;" vertex="1" parent="node_ulad">
+          <mxGeometry x="234" y="-66" width="250" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="stem_op_ipc" value="" style="endArrow=none;html=1;strokeWidth=2;strokeColor=#333333;exitX=0.26;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="node_ulad" source="node_ulad" target="port_op_ipc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="port_stream" value="" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#ffffff;strokeColor=#333333;strokeWidth=2;" vertex="1" parent="node_ulad">
+          <mxGeometry x="580" y="-42" width="16" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lbl_stream" value="&lt;b&gt;IStreamFeed&lt;/b&gt;&lt;br&gt;HTTP /stream.ts &amp;amp; VNC :5900" style="text;html=1;align=left;verticalAlign=middle;fontSize=10;fillColor=none;strokeColor=none;" vertex="1" parent="node_ulad">
+          <mxGeometry x="604" y="-60" width="175" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="stem_stream" value="" style="endArrow=none;html=1;strokeWidth=2;strokeColor=#333333;exitX=0.7;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="node_ulad" source="node_ulad" target="port_stream">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== NODE 3: AI WORKER SANDBOX ==================== -->
+        <mxCell id="node_worker" value="&lt;b&gt;&amp;laquo;executionEnvironment&amp;raquo;&lt;/b&gt;&lt;br&gt;&lt;b&gt;AI Worker Sandbox (ula-worker.service | ula-worker.slice | UID: ula, GID: ula | Egress-Blocked)&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=14;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" vertex="1" parent="node_host">
+          <mxGeometry x="1175" y="135" width="795" height="535" as="geometry" />
+        </mxCell>
+
+        <mxCell id="comp_display" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;PAL VirtualDisplayBackend (:99)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9.5px&quot;&gt;Linux/BSD: Xvfb :99 + i3wm + dmenu + tmux + x11vnc + HUD&lt;br&gt;macOS: XQuartz :99 + i3wm | Win: Child RDP / CreateDesktopW&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;" vertex="1" parent="node_worker">
+          <mxGeometry x="25" y="75" width="370" height="82" as="geometry" />
+        </mxCell>
+        <mxCell id="comp_tiera" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Tier A Unprivileged Toolbelt (0750 root:ula)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9.5px&quot;&gt;ula-see (--tree/--widgets/--ocr/--som), ula-gui (curved mouse),&lt;br&gt;ula-launch (dmenu), ula-fs (FSMAP), ula-hw-probe, ula-slice, ula-doc&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;" vertex="1" parent="node_worker">
+          <mxGeometry x="415" y="75" width="345" height="82" as="geometry" />
+        </mxCell>
+
+        <mxCell id="comp_tierb" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Tier B: 23 Scoped Helpers Across 6 Domains (Zero UID 0 | PR_SET_NO_NEW_PRIVS + Landlock + seccomp-bpf)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:9.5px&quot;&gt;&lt;b&gt;B1 Kernel/Locks:&lt;/b&gt; ula-dmesg, ula-crash-irq-diag, ula-proc-diag | &lt;b&gt;B2 Svc/Logs:&lt;/b&gt; ula-journal (2750+ACL), ula-svc (Polkit)&lt;br&gt;&lt;b&gt;B3 Board/HW:&lt;/b&gt; ula-pci-diag, ula-dmi-acpi, ula-usb-ctl, ula-power-thermal, ula-gpu-diag, ula-kmod&lt;br&gt;&lt;b&gt;B4 Net/BT:&lt;/b&gt; ula-net-diag, ula-net-ctl, ula-sock-diag, ula-fw-diag (RO), ula-bt-ctl | &lt;b&gt;B5 Disk/FS:&lt;/b&gt; ula-smart-diag, ula-fs-diag, ula-mount-ctl&lt;br&gt;&lt;b&gt;B6 Input/RT/RTC:&lt;/b&gt; ula-uinput (seat-ula), ula-input-diag (no read), ula-rt-test (prio&amp;lt;=80), ula-time-ctl (fwd-only)&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;" vertex="1" parent="node_worker">
+          <mxGeometry x="25" y="175" width="735" height="115" as="geometry" />
+        </mxCell>
+
+        <mxCell id="art_udev" value="&amp;laquo;artifact&amp;raquo;&lt;br&gt;&lt;b&gt;/etc/udev/rules.d/90-ula.rules&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;rfkill 0660 | uinput 0660 ula-uinput&lt;br&gt;ffff:0099 -&amp;gt; ID_SEAT=seat-ula, LIBINPUT_IGNORE=1&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#effaf0;strokeColor=#82b366;fontSize=11;" vertex="1" parent="node_worker">
+          <mxGeometry x="25" y="305" width="360" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="art_fw" value="&amp;laquo;artifact&amp;raquo;&lt;br&gt;&lt;b&gt;Layer 4 Worker Egress Firewall&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;nftables socket cgroupv2 ula-worker.slice &amp;amp; skgid != ula-net&lt;br&gt;Drops outbound TCP/UDP; allows lo TCP sport 5900 VNC reply&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#effaf0;strokeColor=#82b366;fontSize=11;" vertex="1" parent="node_worker">
+          <mxGeometry x="400" y="305" width="360" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="note_worker" value="&lt;b&gt;Worker Containment:&lt;/b&gt;&lt;br&gt;1. Granted Groups: video, render, audio, rfkill. &lt;b&gt;Forbidden&lt;/b&gt;: input, uinput, root, wheel, sudo, adm, systemd-journal, shadow, disk, ula-net.&lt;br&gt;2. Setgid Tier B tools (2750 + ACL u:ula:rx) &amp;amp; doc lookups via &lt;b&gt;AF_UNIX /run/ula/doc-proxy.sock&lt;/b&gt; keep zero group leaks &amp;amp; zero TCP egress." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;darkOpacity=0.05;size=14;fillColor=#ffffff;strokeColor=#82b366;fontSize=9.5;align=left;spacingLeft=8;" vertex="1" parent="node_worker">
+          <mxGeometry x="25" y="395" width="735" height="75" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== NODE 4: ROOT PRIVILEGE BOUNDARY ==================== -->
+        <mxCell id="node_root" value="&lt;b&gt;&amp;laquo;executionEnvironment&amp;raquo;&lt;/b&gt;&lt;br&gt;&lt;b&gt;Root Privilege Boundary (UID: 0 | /etc/sudoers.d/90-ula &amp;amp; Scoped Polkit / ulad-svc RPC)&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.05;darkOpacity2=0.1;size=14;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;" vertex="1" parent="node_host">
+          <mxGeometry x="30" y="765" width="1940" height="260" as="geometry" />
+        </mxCell>
+
+        <mxCell id="comp_tierc" value="&amp;laquo;component&amp;raquo;&lt;br&gt;&lt;b&gt;Tier C Narrow Single-Purpose Root Helpers (0750 root:ula)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;&lt;b&gt;ula-etc-snapshot&lt;/b&gt; (git commit/rollback) | &lt;b&gt;ula-etc-patch&lt;/b&gt; (diff + blind {{ULA_SECRET}} inject) | &lt;b&gt;ula-pkg-install&lt;/b&gt; (dry-run checked)&lt;br&gt;&lt;b&gt;ula-pkg-local&lt;/b&gt; (DKMS/AUR pacman -U / dpkg -i) | &lt;b&gt;ula-fw-install&lt;/b&gt; (SHA256 .ucode/.bin + initramfs) | &lt;b&gt;ula-cert-op&lt;/b&gt; (pubkey/hash only)&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=11;" vertex="1" parent="node_root">
+          <mxGeometry x="25" y="65" width="840" height="82" as="geometry" />
+        </mxCell>
+        <mxCell id="art_vault" value="&amp;laquo;artifact&amp;raquo;&lt;br&gt;&lt;b&gt;/etc/ula/secrets.vault&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;0600 root:root | System secrets +&lt;br&gt;LLM API keys / OAuth tokens&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff5f5;strokeColor=#b85450;fontSize=11;" vertex="1" parent="node_root">
+          <mxGeometry x="890" y="65" width="320" height="82" as="geometry" />
+        </mxCell>
+        <mxCell id="art_git" value="&amp;laquo;artifact&amp;raquo;&lt;br&gt;&lt;b&gt;/var/lib/ula/config-history.git&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;0700 root:root | Pre/post /etc diffs&lt;br&gt;Layer 5 .gitignore blocks *.key/*.psk/shadow&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff5f5;strokeColor=#b85450;fontSize=11;" vertex="1" parent="node_root">
+          <mxGeometry x="1230" y="65" width="335" height="82" as="geometry" />
+        </mxCell>
+        <mxCell id="art_sys" value="&amp;laquo;artifact&amp;raquo;&lt;br&gt;&lt;b&gt;Target System Config &amp;amp; State&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size:10px&quot;&gt;/etc/*, /lib/firmware/*, /boot/grub/*,&lt;br&gt;dpkg / pacman DB, 0600 TLS/WG keys&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff5f5;strokeColor=#b85450;fontSize=11;" vertex="1" parent="node_root">
+          <mxGeometry x="1585" y="65" width="315" height="82" as="geometry" />
+        </mxCell>
+
+        <mxCell id="note_root" value="&lt;b&gt;Root Boundary Guardrails:&lt;/b&gt; Tier C helpers inherit caller &lt;b&gt;ula-worker.slice&lt;/b&gt; cgroupv2 (so even UID 0 package scripts remain Layer 4 egress-blocked). Scoped Polkit denies &lt;b&gt;pkexec&lt;/b&gt;, &lt;b&gt;udisks2 format&lt;/b&gt;, and &lt;b&gt;NM read-secrets&lt;/b&gt;. No raw apt/pacman/dd/mkfs in sudoers." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;darkOpacity=0.05;size=14;fillColor=#ffffff;strokeColor=#b85450;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="node_root">
+          <mxGeometry x="25" y="165" width="1875" height="58" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== CROSS-NODE UML INTERFACES & DEPENDENCIES ==================== -->
+
+        <!-- 1. Operator -> IOperatorIPC (clean orthogonal route in top corridor) -->
+        <mxCell id="edge_cli_op" value="&amp;laquo;use&amp;raquo; IOperatorIPC" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.5;strokeColor=#333333;fontSize=10;labelBackgroundColor=default;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_cli" target="port_op_ipc">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="148" y="385" />
+              <mxPoint x="215" y="385" />
+              <mxPoint x="215" y="521" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_web_op" value="&amp;laquo;use&amp;raquo; HTTP/WS (:8420)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.5;strokeColor=#333333;fontSize=10;labelBackgroundColor=default;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_webui" target="port_op_ipc">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="342" y="330" />
+              <mxPoint x="288" y="330" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- 2. VLC -> IStreamFeed -->
+        <mxCell id="edge_vlc_stream" value="&amp;laquo;use&amp;raquo; IStreamFeed" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.5;strokeColor=#333333;fontSize=10;labelBackgroundColor=default;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_vlc" target="port_stream">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="528" y="355" />
+              <mxPoint x="658" y="355" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- 3. External Infrastructure <-> BrainBackend & Read-Only Proxy (orthogonal through clear corridor) -->
+        <mxCell id="edge_brain_ext" value="&amp;laquo;use&amp;raquo; IBrainTransport (TLS / LAN | GID ula-net)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.8;strokeColor=#b85450;fontSize=10;labelBackgroundColor=default;exitX=0.7;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_brain" target="comp_llm">
+          <mxGeometry x="-0.05" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="807" y="335" />
+              <mxPoint x="1583" y="335" />
+            </Array>
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_proxy_ext" value="&amp;laquo;use&amp;raquo; GET/HEAD Only (GID ula-net)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.6;strokeColor=#d6b656;fontSize=10;labelBackgroundColor=default;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="comp_proxy" target="comp_docs">
+          <mxGeometry x="0.15" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="990" y="768" />
+              <mxPoint x="990" y="375" />
+              <mxPoint x="1873" y="375" />
+            </Array>
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- 4. Control Plane <-> Worker Sandbox (wide 300px corridor: x=875..1175) -->
+        <mxCell id="edge_worker_exec" value="&lt;b&gt;IWorkerExec&lt;/b&gt;&lt;br&gt;/run/ula/worker.sock&lt;br&gt;(0660 ulad:ula)" style="endArrow=open;endFill=0;html=1;strokeWidth=1.8;strokeColor=#2d7600;fontSize=10;labelBackgroundColor=default;exitX=1;exitY=0.26;exitDx=0;exitDy=0;entryX=0;entryY=0.26;entryDx=0;entryDy=0;" edge="1" parent="node_host" source="node_ulad" target="node_worker">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_doc_proxy" value="&lt;b&gt;IDocProxy&lt;/b&gt;&lt;br&gt;AF_UNIX /run/ula/doc-proxy.sock&lt;br&gt;(0660 ulad:ula, zero TCP egress)" style="endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.6;strokeColor=#6c8ebf;fontSize=10;labelBackgroundColor=default;exitX=0;exitY=0.52;exitDx=0;exitDy=0;entryX=1;entryY=0.52;entryDx=0;entryDy=0;" edge="1" parent="node_host" source="node_worker" target="node_ulad">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_disp_percept" value="&lt;b&gt;IDisplayPercept&lt;/b&gt;&lt;br&gt;:99 / i3.sock (FFmpeg capture&lt;br&gt;+ JIT window events)" style="endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.6;strokeColor=#6c8ebf;fontSize=10;labelBackgroundColor=default;exitX=1;exitY=0.78;exitDx=0;exitDy=0;entryX=0;entryY=0.78;entryDx=0;entryDy=0;" edge="1" parent="node_host" source="node_ulad" target="node_worker">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- 5. Worker Sandbox -> Root Boundary (ITierCElevation) -->
+        <mxCell id="edge_tierc_sudo" value="&amp;laquo;use&amp;raquo; &lt;b&gt;ITierCElevation&lt;/b&gt;&lt;br&gt;sudo limited strictly to 6 Tier C binaries (inherits ula-worker.slice)" style="endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.8;strokeColor=#b85450;fontSize=10;labelBackgroundColor=default;exitX=0.45;exitY=1;exitDx=0;exitDy=0;entryX=0.78;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="node_host" source="node_worker" target="node_root">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- 6. Root Boundary -> Control Plane (LoadCredential) -->
+        <mxCell id="edge_loadcred" value="&amp;laquo;manifest / boot FD&amp;raquo; &lt;b&gt;ILoadCredential&lt;/b&gt;&lt;br&gt;systemd LoadCredential= populates in-memory DLP matcher &amp;amp; Brain creds" style="endArrow=open;endFill=0;dashed=1;html=1;strokeWidth=1.8;strokeColor=#b85450;fontSize=10;labelBackgroundColor=default;exitX=0.23;exitY=0;exitDx=0;exitDy=0;entryX=0.52;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="node_host" source="node_root" target="node_ulad">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- 7. Internal control plane wiring (routed around boxes, zero pass-through) -->
+        <mxCell id="edge_int_dlp_orch" value="" style="endArrow=open;endFill=0;dashed=1;html=1;strokeColor=#6c8ebf;" edge="1" parent="node_ulad" source="comp_dlp" target="comp_orch">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_int_orch_brain" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=open;endFill=0;dashed=1;html=1;strokeColor=#6c8ebf;" edge="1" parent="node_ulad" source="comp_orch" target="comp_brain">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="165" y="58" />
+              <mxPoint x="688" y="58" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_int_dlp_audit" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=open;endFill=0;dashed=1;html=1;strokeColor=#6c8ebf;" edge="1" parent="node_ulad" source="comp_dlp" target="comp_audit">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="425" y="162" />
+              <mxPoint x="165" y="162" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_int_audit_logs" value="&amp;laquo;manifest&amp;raquo;" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=open;endFill=0;dashed=1;html=1;strokeColor=#6c8ebf;fontSize=9;labelBackgroundColor=default;" edge="1" parent="node_ulad" source="comp_audit" target="art_logs">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="165" y="264" />
+              <mxPoint x="425" y="264" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_int_orch_ctx" value="RO" style="edgeStyle=orthogonalEdgeStyle;rounded=1;endArrow=open;endFill=0;dashed=1;html=1;strokeColor=#6c8ebf;fontSize=9;labelBackgroundColor=default;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="node_ulad" source="comp_orch" target="art_ctx">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="22" y="113" />
+              <mxPoint x="22" y="316" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

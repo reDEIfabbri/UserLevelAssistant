@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 380" role="img" aria-label="Task Lifecycle, Rollback, and Replay Pipeline">
+  <defs>
+    <marker id="arr-step" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+    </marker>
+    <marker id="arr-back" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f85149"/>
+    </marker>
+  </defs>
+
+  <rect x="4" y="4" width="1112" height="372" rx="18" fill="#0f1621" stroke="#30363d" stroke-width="2"/>
+
+  <!-- Step 1 -->
+  <rect x="24" y="64" width="184" height="170" rx="14" fill="#161b22" stroke="#58a6ff" stroke-width="2.5"/>
+  <text x="116" y="102" text-anchor="middle" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="16" font-weight="700">1. ASK</text>
+  <text x="116" y="142" text-anchor="middle" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="21" font-weight="700">ula ask</text>
+  <text x="116" y="178" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="16">Saved to atomic</text>
+  <text x="116" y="202" text-anchor="middle" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="16">state.json</text>
+
+  <line x1="212" y1="149" x2="238" y2="149" stroke="#58a6ff" stroke-width="3" marker-end="url(#arr-step)"/>
+
+  <!-- Step 2 -->
+  <rect x="244" y="64" width="184" height="170" rx="14" fill="#161b22" stroke="#3fb950" stroke-width="2.5"/>
+  <text x="336" y="102" text-anchor="middle" fill="#3fb950" font-family="ui-monospace, monospace" font-size="16" font-weight="700">2. SNAPSHOT</text>
+  <text x="336" y="142" text-anchor="middle" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="21" font-weight="700">Pre-Task Git</text>
+  <text x="336" y="178" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="16">Sanitized /etc</text>
+  <text x="336" y="202" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="16">(no keys/secrets)</text>
+
+  <line x1="432" y1="149" x2="458" y2="149" stroke="#58a6ff" stroke-width="3" marker-end="url(#arr-step)"/>
+
+  <!-- Step 3 -->
+  <rect x="464" y="64" width="184" height="170" rx="14" fill="#161b22" stroke="#d29922" stroke-width="2.5"/>
+  <text x="556" y="102" text-anchor="middle" fill="#d29922" font-family="ui-monospace, monospace" font-size="16" font-weight="700">3. GATE</text>
+  <text x="556" y="142" text-anchor="middle" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="21" font-weight="700">ula approve</text>
+  <text x="556" y="178" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="16">Human unlocks</text>
+  <text x="556" y="202" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="16">Tier C mutations</text>
+
+  <line x1="652" y1="149" x2="678" y2="149" stroke="#58a6ff" stroke-width="3" marker-end="url(#arr-step)"/>
+
+  <!-- Step 4 -->
+  <rect x="684" y="64" width="184" height="170" rx="14" fill="#161b22" stroke="#bc8cff" stroke-width="2.5"/>
+  <text x="776" y="102" text-anchor="middle" fill="#bc8cff" font-family="ui-monospace, monospace" font-size="16" font-weight="700">4. APPLY</text>
+  <text x="776" y="142" text-anchor="middle" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="21" font-weight="700">Execute + DLP</text>
+  <text x="776" y="178" text-anchor="middle" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="16">audit.jsonl</text>
+  <text x="776" y="202" text-anchor="middle" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="16">terminal.cast</text>
+
+  <line x1="872" y1="149" x2="898" y2="149" stroke="#58a6ff" stroke-width="3" marker-end="url(#arr-step)"/>
+
+  <!-- Step 5 -->
+  <rect x="904" y="64" width="192" height="170" rx="14" fill="#10241a" stroke="#3fb950" stroke-width="2.5"/>
+  <text x="1000" y="102" text-anchor="middle" fill="#3fb950" font-family="ui-monospace, monospace" font-size="16" font-weight="700">5. REPLAY</text>
+  <text x="1000" y="142" text-anchor="middle" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="21" font-weight="700">reproduce.sh</text>
+  <text x="1000" y="178" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="16">Zero-AI cloning</text>
+  <text x="1000" y="202" text-anchor="middle" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="16">+ ula export</text>
+
+  <!-- Rollback Return Arc -->
+  <path d="M 776 240 C 776 322, 336 322, 336 242" fill="none" stroke="#f85149" stroke-width="3.5" stroke-dasharray="8 6" marker-end="url(#arr-back)"/>
+  <rect x="406" y="286" width="308" height="44" rx="10" fill="#231216" stroke="#f85149" stroke-width="2"/>
+  <text x="560" y="314" text-anchor="middle" fill="#f85149" font-family="ui-monospace, monospace" font-size="18" font-weight="700">ula rollback &lt;task-id&gt;</text>
+</svg>

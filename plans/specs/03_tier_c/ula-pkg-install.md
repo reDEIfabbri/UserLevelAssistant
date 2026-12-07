@@ -1,0 +1,59 @@
+# Binary Specification: `ula-pkg-install` (Dry-Run-Checked Non-Interactive Package Installer)
+
+## 1. Binary Metadata
+
+| Attribute | Value |
+| :--- | :--- |
+| **Binary Path** | `/usr/local/libexec/ula/ula-pkg-install` |
+| **Privilege Tier** | **Tier C — Narrow Single-Purpose `UID 0` Helper** |
+| **Owner : Group** | `root:ula` |
+| **Mode & POSIX ACL** | `0700 root:root` *(executed only by `ula-tierc-broker` on behalf of `ulad`; not executable by `UID ula`)* |
+| **Cgroup Slice** | Inherits caller's `ula-worker.slice` |
+| **Network Egress Policy** | Zero direct TCP/UDP egress inside `ula-worker.slice` (package fetches route via `ulad` `GID ula-net` whitelisted mirror proxy; `postinst`/hooks stay egress-blocked) |
+
+## 2. Purpose & Single Responsibility
+
+Performs passwordless, zero-prompt repository package installation and synchronization (`apt-get`, `pacman -S`) strictly after running an automated dry-run dependency solver check, pre/post `/etc` snapshots, and essential-package cascade protection.
+
+## 3. Privilege & Self-Confinement Contract
+
+- **Privilege**: Runs with `euid == 0` via `ula-tierc-broker` (root service that accepts jobs only from `UID ulad`, after `ulad`'s approval gate).
+- **Non-Interactive Environment Enforcement**: Unconditionally sets `DEBIAN_FRONTEND=noninteractive`, `APT_LISTCHANGES_FRONTEND=none`, `NEEDRESTART_MODE=a`, and strips `LD_PRELOAD` / arbitrary `APT_CONFIG`.
+- **Egress Preservation**: Remains attached to `ula-worker.slice` so post-install scripts (`postinst` / `.INSTALL`) cannot open arbitrary internet connections; package fetches route via configured OS mirror rules or `ulad`'s whitelisted mirror proxy.
+
+## 4. CLI Synopsis, Subcommands & Argument Validation
+
+```text
+ula-pkg-install update
+ula-pkg-install install -- <pkg1> [<pkg2> ...]
+ula-pkg-install upgrade-safe [-- <pkg1> ...]
+```
+
+- Package names strictly match `^[a-z0-9][a-z0-9+._-]{0,127}$` (blocks `-o`, `--pre-invoke`, arbitrary `.deb`/`.pkg.tar.zst` paths—local packages must go through `ula-pkg-local`).
+
+## 5. Hardcoded Safety Denylists & Boundaries
+
+- **Mandatory Dry-Run Cascade Guard**: Internally runs `apt-get -s install ...` (Debian/Ubuntu) or `pacman -Sp` + dependency solver check (Arch) before installing, and **aborts (exit `3`)** if the plan proposes removing any essential package (`systemd`, active `linux-image-$(uname -r)` / `linux`, `sudo`, `openssh-server`, `network-manager`, `nftables`, `libc6`/`glibc`).
+- **No Partial Upgrades on Arch**: Blocks `pacman -Sy <pkg>` without full `-Syu` synchronization to prevent shared-library breakage.
+- **Flag Injection Block**: Rejects `-o APT::Update::Pre-Invoke=...`, `--force-*` overrides outside safe `-o Dpkg::Options::=--force-confdef --force-confold`.
+
+## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
+
+- **Output**: `PKG_OK manager=apt installed=[firmware-iwlwifi=20250911-1] removed=[] snapshot=8f3a1c2`
+- **Replay Integration**: Emits non-interactive `DEBIAN_FRONTEND=noninteractive apt-get install -y ...` or `pacman -S --noconfirm --needed ...` into `reproduce.sh`.
+- **Exit Codes**: `0` OK, `1` repo/install failure, `2` invalid package name syntax, `3` dry-run cascade removal or flag injection blocked, `4` supported package manager missing or lock held (`ula-proc-diag`).
+
+## 7. Cross-Platform PAL Mapping
+
+| OS | Equivalent Non-Interactive Package Backend |
+| :--- | :--- |
+| **Linux (Debian/Arch)** | `/usr/local/libexec/ula/ula-pkg-install` wrapping `apt-get` / `pacman` |
+| **FreeBSD / OpenBSD** | Same helper via `doas` wrapping `pkg install -n` dry-run → `pkg install -y` / `pkg_add -I` |
+| **macOS** | `brew install` (unprivileged where supported; `launchd` `pkg-install` verb only for system updates/root formulas) |
+| **Windows** | `ulad-svc` Named Pipe verb `pkg-install` (`winget install --silent --accept-*` / `choco install -y`) |
+
+## 8. Verification & Security Test Cases
+
+1. **Cascade-Removal Guard Test**: Mock/trigger an install request whose dry-run proposes removing `systemd` or the running `linux-image-*`; verify immediate exit `3` with zero packages altered.
+2. **Pre-Invoke Injection Block Test**: Pass `-oAPT::Update::Pre-Invoke::=/bin/sh` as package arg; verify regex validator exits `2`/`3`.
+3. **Zero-Prompt Install Test**: Install a harmless test package (`sl` or `jq`) with modified `/etc` conffiles; confirm zero interactive prompts and valid `reproduce.sh` entry.

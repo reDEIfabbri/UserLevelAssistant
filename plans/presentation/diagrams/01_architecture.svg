@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 380" role="img" aria-label="Multi-UID Architecture">
+  <defs>
+    <marker id="arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3fb950"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d29922"/>
+    </marker>
+  </defs>
+
+  <rect x="4" y="4" width="1112" height="372" rx="18" fill="#0f1621" stroke="#30363d" stroke-width="2"/>
+
+  <!-- Box 1: Human Operator -->
+  <rect x="28" y="64" width="218" height="248" rx="14" fill="#161b22" stroke="#d29922" stroke-width="2.5"/>
+  <rect x="46" y="82" width="182" height="30" rx="8" fill="#2d2310"/>
+  <text x="137" y="103" text-anchor="middle" fill="#d29922" font-family="ui-monospace, monospace" font-size="16" font-weight="700">GID ula-operator</text>
+  <text x="137" y="148" text-anchor="middle" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="22" font-weight="700">Human Operator</text>
+  <text x="137" y="186" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="17">ula CLI &amp; Web UI</text>
+  <text x="137" y="216" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="17">VLC / VNC Viewer</text>
+  <text x="137" y="266" text-anchor="middle" fill="#d29922" font-family="system-ui, sans-serif" font-size="17" font-weight="700">Approves Tier C</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="250" y1="188" x2="312" y2="188" stroke="#d29922" stroke-width="3" marker-end="url(#arr-amber)"/>
+  <text x="281" y="160" text-anchor="middle" fill="#d29922" font-family="ui-monospace, monospace" font-size="16" font-weight="700">SO_PEER</text>
+  <text x="281" y="220" text-anchor="middle" fill="#9fb0c2" font-family="ui-monospace, monospace" font-size="16">operator.sock</text>
+
+  <!-- Box 2: ulad Control Plane -->
+  <rect x="318" y="42" width="256" height="292" rx="14" fill="#161b22" stroke="#58a6ff" stroke-width="2.5"/>
+  <rect x="342" y="60" width="208" height="30" rx="8" fill="#12263f"/>
+  <text x="446" y="81" text-anchor="middle" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="16" font-weight="700">UID ulad • GID ula-net</text>
+  <text x="446" y="128" text-anchor="middle" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="24" font-weight="700">ulad Daemon</text>
+  <text x="446" y="166" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="17">LLM Brain Router</text>
+  <text x="446" y="196" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="17">Aho-Corasick DLP</text>
+  <text x="446" y="226" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="17">Task Store &amp; Replay</text>
+  <text x="446" y="256" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="17">Doc Proxy &amp; Stream</text>
+  <rect x="346" y="280" width="200" height="34" rx="8" fill="#0d2b1f"/>
+  <text x="446" y="303" text-anchor="middle" fill="#3fb950" font-family="system-ui, sans-serif" font-size="16" font-weight="700">Sole Net Egress</text>
+
+  <!-- Isolation Wall between ulad and worker -->
+  <line x1="608" y1="32" x2="608" y2="348" stroke="#f85149" stroke-width="3" stroke-dasharray="9 7"/>
+  <rect x="572" y="14" width="72" height="26" rx="6" fill="#331518" stroke="#f85149" stroke-width="1.5"/>
+  <text x="608" y="32" text-anchor="middle" fill="#f85149" font-family="ui-monospace, monospace" font-size="16" font-weight="700">UID</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="578" y1="188" x2="640" y2="188" stroke="#58a6ff" stroke-width="3" marker-end="url(#arr-cyan)"/>
+  <text x="608" y="232" text-anchor="middle" fill="#58a6ff" font-family="ui-monospace, monospace" font-size="16" font-weight="700">worker.sock</text>
+
+  <!-- Box 3: ula-worker -->
+  <rect x="646" y="64" width="224" height="248" rx="14" fill="#161b22" stroke="#3fb950" stroke-width="2.5"/>
+  <rect x="664" y="82" width="188" height="30" rx="8" fill="#0d2b1f"/>
+  <text x="758" y="103" text-anchor="middle" fill="#3fb950" font-family="ui-monospace, monospace" font-size="16" font-weight="700">UID ula • No Net</text>
+  <text x="758" y="148" text-anchor="middle" fill="#e6edf3" font-family="system-ui, sans-serif" font-size="22" font-weight="700">ula-worker</text>
+  <text x="758" y="186" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="17">Isolated X11 :99</text>
+  <text x="758" y="216" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="17">ula-worker.slice</text>
+  <text x="758" y="266" text-anchor="middle" fill="#f85149" font-family="system-ui, sans-serif" font-size="17" font-weight="700">Zero ptrace / TCP</text>
+
+  <!-- Arrow 3 -> 4 -->
+  <line x1="874" y1="188" x2="914" y2="188" stroke="#3fb950" stroke-width="3" marker-end="url(#arr-emerald)"/>
+
+  <!-- Box 4: Modular Helpers -->
+  <rect x="920" y="52" width="174" height="272" rx="14" fill="#161b22" stroke="#bc8cff" stroke-width="2.5"/>
+  <text x="1007" y="88" text-anchor="middle" fill="#bc8cff" font-family="system-ui, sans-serif" font-size="20" font-weight="700">C11 Helpers</text>
+
+  <rect x="936" y="108" width="142" height="58" rx="10" fill="#0d2b1f" stroke="#3fb950" stroke-width="1.5"/>
+  <text x="1007" y="133" text-anchor="middle" fill="#3fb950" font-family="system-ui, sans-serif" font-size="17" font-weight="700">Tier A</text>
+  <text x="1007" y="156" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="16">Unprivileged</text>
+
+  <rect x="936" y="178" width="142" height="58" rx="10" fill="#12263f" stroke="#58a6ff" stroke-width="1.5"/>
+  <text x="1007" y="203" text-anchor="middle" fill="#58a6ff" font-family="system-ui, sans-serif" font-size="17" font-weight="700">Tier B</text>
+  <text x="1007" y="226" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="16">Landlock+seccomp</text>
+
+  <rect x="936" y="248" width="142" height="58" rx="10" fill="#2d2310" stroke="#d29922" stroke-width="1.5"/>
+  <text x="1007" y="273" text-anchor="middle" fill="#d29922" font-family="system-ui, sans-serif" font-size="17" font-weight="700">Tier C</text>
+  <text x="1007" y="296" text-anchor="middle" fill="#9fb0c2" font-family="system-ui, sans-serif" font-size="16">6 Narrow Root</text>
+</svg>
