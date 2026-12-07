@@ -1,5 +1,11 @@
 # UserLevelAssistant (`ula` / `ulad`)
 
+---
+
+This is a verrrry much personal project of mine, and it is verrrry much ai assisted in it's creation, you might say it is vibe coded. Which I am not particularly proud of, but I still can rest my heart well, since the idea and core concepts are still mine. This project wants to be a solution for ***MY*** problems. I would like it to be adapted for more industrial use cases, but I don't have those problems right now being a mostly unemployed university student for the last couple of years, hence I cannot come up with proper remedies for them. I am open to suggestions none the less!
+
+---
+
 **UserLevelAssistant (ULA)** is a security-hardened, zero-trust autonomous system troubleshooting, configuration, and GUI operations agent for Linux (with cross-platform PAL roadmap for FreeBSD/OpenBSD, macOS, and Windows).
 
 > [!WARNING]
