@@ -69,11 +69,11 @@ PASS=$((PASS + 1))
 assert_exit 3 "ula-launch rejects DISPLAY=:0" env DISPLAY=:0 "$BIN_DIR/ula-launch" --dry-run run xterm
 assert_exit 3 "ula-launch blocks bash" "$BIN_DIR/ula-launch" run bash
 assert_exit 3 "ula-launch blocks sudo" "$BIN_DIR/ula-launch" run sudo
-"$BIN_DIR/ula-launch" list | grep -q "APP_LIST:"
+env DISPLAY=:99 "$BIN_DIR/ula-launch" list | grep -q "APP_LIST:"
 echo "[PASS] ula-launch list enumerates desktop apps"
 PASS=$((PASS + 1))
 if command -v xterm >/dev/null 2>&1; then
-    "$BIN_DIR/ula-launch" --dry-run run /usr/bin/xterm | grep -q "LAUNCH_DRYRUN"
+    env DISPLAY=:99 "$BIN_DIR/ula-launch" --dry-run run /usr/bin/xterm | grep -q "LAUNCH_DRYRUN"
     echo "[PASS] ula-launch --dry-run resolves /usr/bin/xterm"
     PASS=$((PASS + 1))
 fi

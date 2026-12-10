@@ -68,7 +68,7 @@
 - **Talking points:**
   - **Layer 1–2 (Vault + Blind Injection):** You put `wifi_psk` into a root-only vault. The AI only sees `{{ULA_SECRET:wifi_psk}}` and writes a template; `ula-etc-patch` substitutes real bytes strictly in root memory into a `0600` file.
   - **Layer 3 (Pre-Flight DLP):** `ulad` builds an in-memory Aho-Corasick matcher from vaulted values plus PEM/token regexes before prompts, logs, or Web UI.
-  - **Layer 4–5 (Egress + Git):** `nftables` drops worker outbound sockets (docs go via an `AF_UNIX` read-only proxy), and git snapshots ignore keys.
+  - **Layer 4–5 (Egress + Git):** `nftables` drops worker outbound sockets (docs go via an `AF_UNIX` read-only proxy), and git snapshots (root-only) exclude key files.
 - **Point to:** The split path in the diagram: *Label Only* going up vs. *Root RAM* going straight to `wpa_supplicant.conf`.
 - **Transition:** *"Next, let's see how the AI interacts with terminals and GUIs without touching your screen."*
 
@@ -102,7 +102,7 @@
 ### Slide 9 (8:20–9:15) — Verified Today vs. Roadmap
 - **Key message:** The core architecture, security boundaries, and control plane are already working and tested—not just a slide deck.
 - **Talking points:**
-  - **Today:** Phase 1 POC + MVP Milestone 1 complete—3 static Go binaries, 19 Landlock/seccomp C helpers, Web UI token auth, Tier C approval gate, rollback, SIGHUP DLP reload, and Docker `:99` sandbox.
+  - **Today:** Phase 1 POC + MVP Milestone 1 complete—4 static Go binaries, 19 Landlock/seccomp C helpers, Web UI token auth, Tier C approval gate, rollback, SIGHUP DLP reload, and Docker `:99` sandbox.
   - **Next:** Milestones 2–5 add the remaining 17 helpers, FreeBSD/OpenBSD PAL (`doas`/`pf`/Capsicum), `ula doctor`, native Arch/Debian packages, and bootable rescue ISOs, followed by macOS & Windows PALs.
 - **Point to:** Left column (*Built Today*) first, briefly scan Right column (*Next*).
 - **Transition:** *"Let's prove all of this live in five minutes."*

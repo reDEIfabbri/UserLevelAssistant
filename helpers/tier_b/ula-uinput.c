@@ -29,7 +29,9 @@ static void emit_ev(int fd, uint16_t type, uint16_t code, int32_t val) {
     ev.type = type;
     ev.code = code;
     ev.value = val;
-    (void)write(fd, &ev, sizeof(ev));
+    if (write(fd, &ev, sizeof(ev)) != (ssize_t)sizeof(ev)) {
+        perror("ula-uinput: write event");
+    }
 }
 
 static void sleep_ms(int ms) {

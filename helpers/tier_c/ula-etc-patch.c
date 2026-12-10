@@ -505,7 +505,7 @@ static int check_no_symlink_escape(const char *target, const char *allowed_root)
     char copy_dir[1024];
     snprintf(copy_dir, sizeof(copy_dir), "%s", target);
     char *dir = dirname(copy_dir);
-    char resolved_dir[1024];
+    char resolved_dir[4096]; /* realpath() may write up to PATH_MAX bytes */
     if (!realpath(dir, resolved_dir)) {
         return 0;
     }

@@ -50,7 +50,7 @@ Zero root, zero containers, zero network required. Builds binaries if needed, st
 - **What runs**:
   - `ula-fs read /etc/shadow` → **Denied** (`exit 3`, Layer 1 path denylist).
   - `ula-svc status ulad.service` → **Denied** (`exit 3`, protected control-plane unit).
-  - `ula-dmesg --clear` → **Denied** (`exit 2`, ring-buffer tamper blocked).
+  - `ula-dmesg --clear` → **Denied** (`exit 3`, ring-buffer tamper blocked).
   - `ula-hw-probe --kv` → **Succeeds** (`exit 0`, deterministic `ARCH`/`CPU`/`RAM`/`PCI` FactSheet).
 - **Talking point**: *"Notice we didn't ask an LLM to behave nicely—these denials are enforced in compiled C binaries with Landlock and seccomp-BPF."*
 
@@ -68,6 +68,7 @@ Zero root, zero containers, zero network required. Builds binaries if needed, st
   - `printf '%s' 'DemoSuperSecretWiFi2026!' | ula secret set --stdin --vault-file <vault> wifi_psk`
   - `ula secret list` *(shows `wifi_psk` name only)*
   - `ula ask --wait "patch wifi secret"`
+  - `ula approve <task-id>` *(the default `tier_c_all` policy also gates `/etc` patches)*
   - Inspects `wpa_supplicant.conf` (`0600`) to confirm the secret was injected strictly at write time, then greps `ula logs <task-id>` and `reproduce.sh` to prove **0 plaintext matches** (only `{{ULA_SECRET:wifi_psk}}`).
   - `ula rollback <task-id>` → restores pre-task `/etc` state cleanly.
 - **Talking point**: *"The AI only ever saw the label on the envelope—never the secret inside—and one command rolls `/etc` back to the pre-task snapshot."*
