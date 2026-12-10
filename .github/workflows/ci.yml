@@ -24,7 +24,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc libc6-dev make git acl libcap2-bin nftables nodejs curl python3 man-db
+            gcc libc6-dev make git acl libcap2-bin nftables nodejs curl python3 man-db \
+            xvfb i3-wm suckless-tools tmux xterm x11-xserver-utils x11vnc ffmpeg python3-tk
 
       - name: Public path and secret hygiene check
         run: |
