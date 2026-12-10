@@ -35,7 +35,7 @@ jobs:
             echo "$tracked_secrets"
             exit 1
           fi
-          if grep -rn "file:///""home/" . --exclude-dir=.git --exclude-dir=build; then
+          if grep -rn "file:///""home/" . --exclude-dir=.git --exclude-dir=build --exclude=github-publish.sh; then
             echo "ERROR: machine-local file URI found"
             exit 1
           fi

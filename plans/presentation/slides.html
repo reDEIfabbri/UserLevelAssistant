@@ -749,7 +749,7 @@
             </div>
             <div class="card compact accent-emerald">
               <h3>Sanitized Replay</h3>
-              <p class="body-text muted">Placeholders only in git &amp; scripts</p>
+              <p class="body-text muted">Placeholders only in logs &amp; scripts</p>
             </div>
           </div>
         </div>
@@ -762,7 +762,7 @@
           <ul>
             <li><strong>Layer 1–2 (Vault + Blind Injection):</strong> You put <code>wifi_psk</code> into a root-only vault. The AI only sees <code>{{ULA_SECRET:wifi_psk}}</code> and writes a template; <code>ula-etc-patch</code> substitutes the real bytes strictly in root memory into a <code>0600</code> file.</li>
             <li><strong>Layer 3 (Pre-Flight DLP):</strong> <code>ulad</code> builds an in-memory Aho-Corasick matcher from vaulted values plus PEM/token regexes—redacting accidents before prompts, logs, or Web UI.</li>
-            <li><strong>Layer 4–5 (Egress + Git):</strong> <code>nftables</code> blocks worker outbound sockets (docs go via an <code>AF_UNIX</code> read-only proxy), and git snapshots ignore keys.</li>
+            <li><strong>Layer 4–5 (Egress + Git):</strong> <code>nftables</code> blocks worker outbound sockets (docs go via an <code>AF_UNIX</code> read-only proxy), and git snapshots (root-only) exclude key files.</li>
           </ul>
           <div class="note-cue"><strong>Point to:</strong> The split path in the diagram: <em>Label Only</em> going up to AI Brain vs. <em>Root RAM</em> going straight to <code>wpa_supplicant.conf</code>.</div>
           <div class="note-next"><strong>Transition:</strong> "Next, let's see how the AI interacts with terminals and GUIs without touching your screen."</div>
@@ -923,7 +923,7 @@
               <span class="tag tag-emerald">Built Today (POC + MVP M1)</span>
               <h3>Working Linux Stack</h3>
               <ul>
-                <li><strong>3 Go Binaries</strong>: <code>ulad</code>, <code>ula-worker</code>, <code>ula</code></li>
+                <li><strong>4 Go Binaries</strong>: <code>ulad</code>, <code>ula-worker</code>, <code>ula-tierc-broker</code>, <code>ula</code></li>
                 <li><strong>19 C11 Helpers</strong>: Landlock + <code>seccomp-BPF</code></li>
                 <li><strong>MVP M1</strong>: Web auth, approval gate, <code>rollback</code>, <code>SIGHUP</code> DLP, quota sleep</li>
                 <li><strong>Docker <code>:99</code> Sandbox</strong> + automated tests</li>
@@ -948,7 +948,7 @@
         <template class="slide-notes">
           <div class="note-lead">Key message: The core architecture, security boundaries, and control plane are already working and tested—not just a slide deck.</div>
           <ul>
-            <li><strong>Left (Today):</strong> Phase 1 Vertical-Slice POC plus MVP Milestone 1 are complete: 3 static Go binaries, 19 Landlock/seccomp C helpers, Web UI token auth, Tier C approval gate, rollback, SIGHUP DLP reload, and the Docker <code>:99</code> sandbox.</li>
+            <li><strong>Left (Today):</strong> Phase 1 Vertical-Slice POC plus MVP Milestone 1 are complete: 4 static Go binaries, 19 Landlock/seccomp C helpers, Web UI token auth, Tier C approval gate, rollback, SIGHUP DLP reload, and the Docker <code>:99</code> sandbox.</li>
             <li><strong>Right (Next):</strong> Milestones 2–5 add the remaining 17 specialized helpers, FreeBSD/OpenBSD support (<code>doas</code>/<code>pf</code>/Capsicum), <code>ula doctor</code>, native Arch/Debian packages, and bootable rescue ISOs, followed by macOS &amp; Windows PALs.</li>
           </ul>
           <div class="note-cue"><strong>Point to:</strong> Left column (Built Today) first, briefly scan Right column (Next).</div>

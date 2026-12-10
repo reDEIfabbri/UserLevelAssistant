@@ -219,7 +219,8 @@ func (r *Recorder) CompileReproduceScript() (string, error) {
 	b.WriteString("}\n\n")
 
 	for _, e := range entries {
-		if e.Tool == "" || !isReplayableEntry(e) {
+		// Approval and policy events carry the tool name too; only executed steps replay.
+		if e.Event != "tool_exec" || e.Tool == "" || !isReplayableEntry(e) {
 			continue
 		}
 		quoted := make([]string, 0, len(e.Args)+1)

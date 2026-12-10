@@ -106,6 +106,7 @@ run_helper() {
         "${DOCKER_CMD[@]}" exec -e DISPLAY=:99 ula-poc-sandbox "/usr/local/libexec/ula/$name" "$@"
     else
         env DISPLAY=:99 \
+            XAUTHORITY="$RUN_DIR/x11/xauth" \
             ULA_ETC_ROOT="$ETC_ROOT" \
             ULA_TEST_ETC_ROOT="$ETC_ROOT" \
             ULA_MOCK_DRYRUN_OUTPUT="Inst pipewire (1.0.0)" \
@@ -338,6 +339,16 @@ BEAT3_JSON="$(run_ula --json ask --wait "patch wifi secret")"
 BEAT3_ID="$(extract_json_field "$BEAT3_JSON" "id")"
 BEAT3_STATE="$(extract_json_field "$BEAT3_JSON" "state")"
 printf '  TASK_ID=%s  STATE=%s\n' "$BEAT3_ID" "$BEAT3_STATE"
+# The default approval_policy (tier_c_all) also gates ula-etc-patch.
+if [[ "$BEAT3_STATE" == "awaiting_approval" ]]; then
+    step_note "Operator approves the /etc patch: ula approve $BEAT3_ID"
+    run_ula approve "$BEAT3_ID" | sed 's/^/  /'
+    BEAT3_STATE="$(wait_task_terminal "$BEAT3_ID")"
+fi
+if [[ "$BEAT3_STATE" != "done" ]]; then
+    echo "Expected Beat 3 task to complete (done), got '$BEAT3_STATE'" >&2
+    exit 1
+fi
 
 step_note "Verifying target config permissions & in-memory secret substitution:"
 if [[ "$MODE" == "docker" ]]; then

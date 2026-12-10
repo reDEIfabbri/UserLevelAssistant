@@ -94,14 +94,14 @@ Transition: "Even with tight privileges, what stops secrets from leaking into pr
 
 - **Aho-Corasick DLP**: Scrubs prompts, logs & Web UI
 - **`nftables` Drop**: Docs via `AF_UNIX` proxy only
-- **Sanitized Replay**: Placeholders only in git & scripts
+- **Sanitized Replay**: Placeholders only in logs & scripts
 
 <!--
 Speaker Notes (4:05 - 5:15):
 Key message: Give the AI the label on the sealed envelope, never the password inside—even when using a cloud LLM.
 - Layer 1-2: AI sees only `{{ULA_SECRET:wifi_psk}}`; `ula-etc-patch` injects plaintext strictly in root RAM into a `0600` file.
 - Layer 3: `ulad`'s Aho-Corasick DLP matcher + PEM/token regexes scrub accidents before prompts, logs, or Web UI.
-- Layer 4-5: `nftables` drops worker egress (docs via `AF_UNIX` proxy only), and git snapshots ignore keys.
+- Layer 4-5: `nftables` drops worker egress (docs via `AF_UNIX` proxy only), and git snapshots (root-only) exclude key files.
 Point to: Split path (Label Only going up vs. Root RAM going straight to `wpa_supplicant.conf`).
 Transition: "Next, let's see how the AI interacts with terminals and GUIs without touching your screen."
 -->
@@ -183,7 +183,7 @@ Transition: "Here is what is already built and verified today versus what comes 
 # Verified Today vs. Roadmap
 
 ### Built Today (POC + MVP M1)
-- **3 Go Binaries**: `ulad`, `ula-worker`, `ula`
+- **4 Go Binaries**: `ulad`, `ula-worker`, `ula-tierc-broker`, `ula`
 - **19 C11 Helpers**: Landlock + `seccomp-BPF`
 - **MVP M1**: Web auth, approval gate, `rollback`, `SIGHUP` DLP, quota sleep
 - **Docker `:99` Sandbox** + automated tests
@@ -197,7 +197,7 @@ Transition: "Here is what is already built and verified today versus what comes 
 <!--
 Speaker Notes (8:20 - 9:15):
 Key message: The core architecture, security boundaries, and control plane are already working and tested—not just a slide deck.
-- Today: Phase 1 POC + MVP Milestone 1 complete (3 Go binaries, 19 Landlock/seccomp C helpers, Web auth, approval gate, rollback, SIGHUP DLP, Docker `:99`).
+- Today: Phase 1 POC + MVP Milestone 1 complete (4 Go binaries, 19 Landlock/seccomp C helpers, Web auth, approval gate, rollback, SIGHUP DLP, Docker `:99`).
 - Next: M2-M5 add remaining 17 helpers, FreeBSD/OpenBSD PAL, `ula doctor`, native packages, and rescue ISOs; Phase 3 adds macOS & Windows PALs.
 Point to: Left column first, briefly scan Right column.
 Transition: "Let's prove all of this live in five minutes."

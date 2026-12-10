@@ -159,3 +159,28 @@ func TestRecorderWritesScrubbedArtifactsAndReproduce(t *testing.T) {
 		t.Fatalf("expected >=5 files in support bundle, got %d", count)
 	}
 }
+
+// Approval events name the pending tool, but only executed steps may be replayed.
+func TestReproduceScriptSkipsApprovalEvents(t *testing.T) {
+	rec, err := NewRecorder(t.TempDir(), "task-002", "patch wifi", dlp.NewScrubber())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rec.Close()
+	for _, ev := range []string{"approval_requested", "approval_granted", "tool_exec"} {
+		if err := rec.RecordStep(AuditEntry{Step: 1, Event: ev, Tool: "ula-etc-patch", Args: []string{"--target", "/etc/wpa_supplicant.conf"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path, err := rec.CompileReproduceScript()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "run_step \""); n != 1 {
+		t.Fatalf("expected exactly 1 replayed step, got %d:\n%s", n, data)
+	}
+}
