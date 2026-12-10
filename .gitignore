@@ -34,3 +34,4 @@ __pycache__/
 *~
 .idea/
 .vscode/
+internal/stream/UserLevelAssistant.code-workspace
