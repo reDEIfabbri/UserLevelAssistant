@@ -716,7 +716,7 @@
         <template class="slide-notes">
           <div class="note-lead">Key message: Classic UNIX modularity—instead of one big root wrapper, every action takes the lowest privilege tier possible.</div>
           <ul>
-            <li><strong>Tier A (Default, Unprivileged):</strong> Uses safe groups (<code>video</code>, <code>audio</code>, <code>rfkill</code>) and probes like <code>ula-hw-probe</code>. High-risk groups like <code>input</code>, <code>disk</code>, and <code>systemd-journal</code> are explicitly banned.</li>
+            <li><strong>Tier A (Default, Unprivileged):</strong> Uses the safe group <code>rfkill</code> only (no camera, framebuffer or microphone groups) and probes like <code>ula-hw-probe</code>. High-risk groups like <code>input</code>, <code>disk</code>, and <code>systemd-journal</code> are explicitly banned.</li>
             <li><strong>Tier B (Zero <code>UID 0</code>):</strong> Tiny single-purpose C11 binaries with one <code>setcap</code> or <code>setgid</code>—and before parsing flags, each helper locks itself down with <strong>Landlock</strong> and <strong>seccomp-BPF</strong>.</li>
             <li><strong>Tier C (Narrow Root):</strong> Only 6 discrete root helpers exist, run by a root broker that takes jobs from <code>ulad</code> alone; the AI user has no <code>sudo</code>. Raw <code>apt</code>, <code>pacman</code>, or <code>dd</code> are never allowed.</li>
           </ul>
@@ -933,7 +933,7 @@
               <span class="tag tag-cyan">Next (MVP M2–M5 &amp; Phase 3)</span>
               <h3>Full Toolbelt &amp; Cross-OS PAL</h3>
               <ul>
-                <li><strong>M2–M3</strong>: +3 Tier C &amp; +14 Tier B helpers</li>
+                <li><strong>M2–M3</strong>: +5 Tier C &amp; +13 Tier B helpers</li>
                 <li><strong>M4</strong>: FreeBSD / OpenBSD (<code>doas</code>, <code>pf</code>, Capsicum)</li>
                 <li><strong>M5</strong>: <code>ula doctor</code>, <code>.pkg.tar.zst</code>/<code>.deb</code>, live ISOs</li>
                 <li><strong>Phase 3</strong>: macOS &amp; Windows PAL backends</li>
@@ -949,7 +949,7 @@
           <div class="note-lead">Key message: The core architecture, security boundaries, and control plane are already working and tested—not just a slide deck.</div>
           <ul>
             <li><strong>Left (Today):</strong> Phase 1 Vertical-Slice POC plus MVP Milestone 1 are complete: 4 static Go binaries, 19 Landlock/seccomp C helpers, Web UI token auth, Tier C approval gate, rollback, SIGHUP DLP reload, and the Docker <code>:99</code> sandbox.</li>
-            <li><strong>Right (Next):</strong> Milestones 2–5 add the remaining 17 specialized helpers, FreeBSD/OpenBSD support (<code>doas</code>/<code>pf</code>/Capsicum), <code>ula doctor</code>, native Arch/Debian packages, and bootable rescue ISOs, followed by macOS &amp; Windows PALs.</li>
+            <li><strong>Right (Next):</strong> Milestones 2–5 add the remaining 18 specialized helpers, FreeBSD/OpenBSD support (<code>doas</code>/<code>pf</code>/Capsicum), <code>ula doctor</code>, native Arch/Debian packages, and bootable rescue ISOs, followed by macOS &amp; Windows PALs.</li>
           </ul>
           <div class="note-cue"><strong>Point to:</strong> Left column (Built Today) first, briefly scan Right column (Next).</div>
           <div class="note-next"><strong>Transition:</strong> "Let's prove all of this live in five minutes."</div>

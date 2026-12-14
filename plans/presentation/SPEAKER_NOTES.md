@@ -57,7 +57,7 @@
 ### Slide 4 (2:50–4:05) — Zero-Root-First: 3-Tier Modular Helper Ladder
 - **Key message:** Classic UNIX modularity—instead of one big root wrapper, every action takes the lowest privilege tier possible.
 - **Talking points:**
-  - **Tier A (Default, Unprivileged):** Uses safe groups (`video`, `audio`, `rfkill`) and probes like `ula-hw-probe`. High-risk groups (`input`, `disk`, `systemd-journal`) are banned.
+  - **Tier A (Default, Unprivileged):** Uses the safe group `rfkill` only (no camera, framebuffer or microphone groups) and probes like `ula-hw-probe`. High-risk groups (`input`, `disk`, `systemd-journal`) are banned.
   - **Tier B (Zero `UID 0`):** Tiny single-purpose C11 binaries with one `setcap` or `setgid`—self-confined at startup with **Landlock** and **seccomp-BPF**.
   - **Tier C (Narrow Root):** Only 6 discrete root helpers exist, run by a root broker that takes jobs from `ulad` alone; the AI user has no `sudo`, and raw `apt`, `pacman`, or `dd` are never allowed.
 - **Point to:** The red `No raw apt / pacman / dd` box and the Landlock+seccomp banner at the bottom.
@@ -103,7 +103,7 @@
 - **Key message:** The core architecture, security boundaries, and control plane are already working and tested—not just a slide deck.
 - **Talking points:**
   - **Today:** Phase 1 POC + MVP Milestone 1 complete—4 static Go binaries, 19 Landlock/seccomp C helpers, Web UI token auth, Tier C approval gate, rollback, SIGHUP DLP reload, and Docker `:99` sandbox.
-  - **Next:** Milestones 2–5 add the remaining 17 helpers, FreeBSD/OpenBSD PAL (`doas`/`pf`/Capsicum), `ula doctor`, native Arch/Debian packages, and bootable rescue ISOs, followed by macOS & Windows PALs.
+  - **Next:** Milestones 2–5 add the remaining 18 helpers, FreeBSD/OpenBSD PAL (`doas`/`pf`/Capsicum), `ula doctor`, native Arch/Debian packages, and bootable rescue ISOs, followed by macOS & Windows PALs.
 - **Point to:** Left column (*Built Today*) first, briefly scan Right column (*Next*).
 - **Transition:** *"Let's prove all of this live in five minutes."*
 

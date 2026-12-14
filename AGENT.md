@@ -15,7 +15,7 @@
   - **MVP Milestone 1 features**: crash-safe atomic task store ([`internal/store`](internal/store/store.go)), Bearer/cookie Web UI operator auth & RFC 8628 device-code OAuth ([`internal/auth`](internal/auth/token.go)), Web UI API + embedded operator dashboard ([`internal/webui`](internal/webui/webui.go); the UI is [ula-dashboard](https://github.com/reDEIfabbri/ula-dashboard) vendored into `internal/webui/dist/` by `make dashboard`), on-demand FFmpeg streamer ([`internal/stream`](internal/stream/streamer.go)), Tier C approval gate & `ula rollback`, `ula secret` + `SIGHUP` DLP reload, rolling-window `429` quota sleep/resume, Docker `:99` sandbox ([`deploy/docker/`](deploy/docker)), and presentation/demo kit ([`plans/presentation/`](plans/presentation/README.md)).
 - **Next (Phase 2 MVP Milestones 2–5 in [`plans/MVP_PLAN.md`](plans/MVP_PLAN.md))**:
   - **M2**: Remaining 3 Tier C helpers (`ula-pkg-local` + `ula-pkg-local-shim`, `ula-fw-install`, `ula-cert-op`) plus smarter `ula-doc` / `DocProxy` stanza indexer & `[ACTION_LEDGER]` context-retention pipeline (`internal/docindex`, `internal/context`).
-  - **M3**: Remaining 14 Tier B helpers across hardware, storage, Bluetooth, input, and RT/RTC domains.
+  - **M3**: Remaining 15 domain helpers across hardware, storage, Bluetooth, input, sound/camera, and RT/RTC domains (13 Tier B, plus `ula-kmod` and `ula-mount-ctl`, which are Tier C via the broker).
   - **M4**: FreeBSD / OpenBSD PAL (`internal/pal/`, `doas`, `pf`, `rc.d`, Capsicum / `pledge`+`unveil`).
   - **M5**: `ula doctor`, hardened `install.sh`, Arch/Debian packages, and bootable rescue ISOs.
 
@@ -29,7 +29,7 @@
 | [`PRIVILEGE_TIERS.md`](PRIVILEGE_TIERS.md) | Tier A / B / C rules, forbidden groups, Landlock/`seccomp-bpf` confinement, Tier C root broker, `polkit`, `udev`, and 5-layer DLP |
 | [`PROMPT_AND_CONTEXT.md`](PROMPT_AND_CONTEXT.md) | 5-block KV-cache-aligned prompt engine, `/var/lib/ula/context/*.kv`, JIT tool loading, and `>30`-line output slicing |
 | [`plans/MVP_PLAN.md`](plans/MVP_PLAN.md) | Active Phase 2 Linux + BSD roadmap (Milestones 1–5) and verification gates |
-| [`plans/specs/README.md`](plans/specs/README.md) | Universal helper binary contract (`0..4` exit codes, Landlock/`seccomp`, DLP) and index of all 40 executable specs |
+| [`plans/specs/README.md`](plans/specs/README.md) | Universal helper binary contract (`0..4` exit codes, Landlock/`seccomp`, DLP) and index of all 41 executable specs |
 | [`plans/README.md`](plans/README.md) | Hub linking UML diagrams (`plans/UML/`), user stories (`plans/user_stories/`), specs, POC/MVP plans, and presentation |
 | [`plans/presentation/README.md`](plans/presentation/README.md) | 10-minute offline HTML5/Markdown slides + 5-minute interactive demo (`run-demo.sh`) |
 | [`docs/`](docs/) | **User** documentation (MkDocs site + man page sources in `docs/man/`). Update it with every user-visible change; regenerate `man/` with `make man` and check with `make man-check docs`. Keep design notes in `plans/`, not here. |

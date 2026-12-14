@@ -84,6 +84,16 @@ else
     fail "shell syntax" "sh -n failed on scripts/"
 fi
 
+# UID ula gets no capture-capable device groups (camera, framebuffer, microphone).
+INSTALL_DRY="$(sh "$ROOT_DIR/scripts/install.sh" --dry-run 2>&1 || true)"
+if printf '%s\n' "$INSTALL_DRY" | grep -q 'usermod -aG rfkill ula$' && \
+   ! printf '%s\n' "$INSTALL_DRY" | grep -qE 'usermod .*-aG .*(video|audio|render)' && \
+   grep -q 'gpasswd -d ula "$sgrp"' "$ROOT_DIR/scripts/install.sh"; then
+    pass "install.sh grants ula only rfkill and drops video/audio/render on upgrade"
+else
+    fail "ula device groups" "install.sh still grants video/audio/render or lacks upgrade removal"
+fi
+
 if ! grep -q 'LoadCredential=ula_vault' "$ROOT_DIR/configs/ulad.service" && \
    ! grep -rq '"/etc/ula/secrets.vault"' "$ROOT_DIR/cmd" "$ROOT_DIR/helpers/tier_c" && \
    grep -q 'NoNewPrivileges=yes' "$ROOT_DIR/configs/ulad.service" && \

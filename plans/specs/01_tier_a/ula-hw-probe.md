@@ -17,7 +17,7 @@ Aggregates unprivileged hardware, bus, ISA, and kernel build configuration facts
 
 ## 3. Privilege & Kernel Self-Confinement Contract
 
-- **Execution Identity**: Runs as unprivileged `UID ula`, `GID ula` (leveraging Tier A memberships in `video`, `render`, `audio`, `rfkill`).
+- **Execution Identity**: Runs as unprivileged `UID ula`, `GID ula` (Tier A membership in `rfkill` only; everything it reads under `/sys` and `/proc` is world-readable).
 - **Startup Hardening**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
 - **Landlock LSM**: Permits read-only access strictly to `/proc`, `/sys`, `/boot`, `/lib/modules`, `/etc/os-release`, and `/dev/rfkill`; blocks `/home/*`, `/etc/ula/*`, `/etc/shadow*`.
 - **`seccomp-bpf` Policy**: Blocks all network socket creation (`AF_INET`/`AF_INET6`) and blocks write syscalls (`openat` write flags).

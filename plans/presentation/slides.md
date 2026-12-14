@@ -78,7 +78,7 @@ Transition: "Now, how does that isolated worker inspect hardware or fix packages
 <!--
 Speaker Notes (2:50 - 4:05):
 Key message: Classic UNIX modularity—instead of one big root wrapper, every action takes the lowest privilege tier possible.
-- Tier A (Default): Safe groups (`video`, `audio`, `rfkill`) + `ula-hw-probe`; explicitly bans `input`, `disk`, `systemd-journal`.
+- Tier A (Default): Safe group `rfkill` only + `ula-hw-probe`; explicitly bans `input`, `disk`, `systemd-journal`.
 - Tier B (Zero UID 0): Single-purpose C11 binaries with one `setcap` or `setgid`, self-confined at startup via Landlock + seccomp-BPF.
 - Tier C (Narrow Root): Only 6 discrete helpers, run by a `ulad`-only root broker; no `sudo` for the AI, zero raw `apt`, `pacman`, or `dd`.
 Point to: `No raw apt / pacman / dd` and the Landlock+seccomp banner.
@@ -189,7 +189,7 @@ Transition: "Here is what is already built and verified today versus what comes 
 - **Docker `:99` Sandbox** + automated tests
 
 ### Next (MVP M2–M5 & Phase 3)
-- **M2–M3**: +3 Tier C & +14 Tier B helpers
+- **M2–M3**: +5 Tier C & +13 Tier B helpers
 - **M4**: FreeBSD / OpenBSD (`doas`, `pf`, Capsicum)
 - **M5**: `ula doctor`, `.pkg.tar.zst`/`.deb`, live ISOs
 - **Phase 3**: macOS & Windows PAL backends
@@ -198,7 +198,7 @@ Transition: "Here is what is already built and verified today versus what comes 
 Speaker Notes (8:20 - 9:15):
 Key message: The core architecture, security boundaries, and control plane are already working and tested—not just a slide deck.
 - Today: Phase 1 POC + MVP Milestone 1 complete (4 Go binaries, 19 Landlock/seccomp C helpers, Web auth, approval gate, rollback, SIGHUP DLP, Docker `:99`).
-- Next: M2-M5 add remaining 17 helpers, FreeBSD/OpenBSD PAL, `ula doctor`, native packages, and rescue ISOs; Phase 3 adds macOS & Windows PALs.
+- Next: M2-M5 add remaining 18 helpers, FreeBSD/OpenBSD PAL, `ula doctor`, native packages, and rescue ISOs; Phase 3 adds macOS & Windows PALs.
 Point to: Left column first, briefly scan Right column.
 Transition: "Let's prove all of this live in five minutes."
 -->

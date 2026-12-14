@@ -17,7 +17,7 @@
 ## Known Open Limitations (Tracked for Phase 2 MVP)
 
 - **Offline / Proxy Package Downloads**: Under strict worker egress drop, package-manager fetchers (`apt-get` / `pacman` / `makepkg`) still need a `ulad`-side mirror/cache fetch design before end-to-end online installs work with the firewall active.
-- **Physical Workstation Device Groups**: Tier A membership in `video`/`audio` grants broad device-node access on physical hardware; narrowing these via scoped `udev` ACLs is tracked for Phase 2.
+- **Physical Workstation Device Groups**: `UID ula` is no longer in `video`, `audio` or `render` (camera, console framebuffer and microphone nodes); `scripts/install.sh` removes these memberships on upgrade. Sound and camera metadata will come from the metadata-only `ula-av-diag` helper (specified, not built yet).
 - **Per-Secret Target Binding & Snapshot Rotation**: Binding each vault secret to specific target globs and excluding secret-bearing targets from `config-history.git` are planned refinements.
 - **Unimplemented Milestone 2/3 Helpers**: Several Tier B/C specs under `plans/specs/` are design specifications not yet implemented in C.
 

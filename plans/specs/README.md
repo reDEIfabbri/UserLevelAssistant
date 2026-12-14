@@ -3,13 +3,13 @@
 > **Related Documents**
 > - **Master Architecture**: [ARCHITECTURE.md](../../ARCHITECTURE.md) | [PRIVILEGE_TIERS.md](../../PRIVILEGE_TIERS.md) | [PROMPT_AND_CONTEXT.md](../../PROMPT_AND_CONTEXT.md)
 > - **Dual-Audience Overview**: [plans/README.md](../README.md)
-> - **Last Updated**: `2026-11-23`
+> - **Last Updated**: `2026-12-14`
 
 ---
 
 ## 1. Purpose of This Specification Suite
 
-This directory provides **implementation-ready engineering specifications** for every executable binary, OS policy file, and deployment target in **UserLevelAssistant (`ula`)**—43 files total (1 master index, 40 binary specifications across Core/Tier A/Tier B/Tier C, and 2 OS configuration & deployment specifications).
+This directory provides **implementation-ready engineering specifications** for every executable binary, OS policy file, and deployment target in **UserLevelAssistant (`ula`)**—44 files total (1 master index, 41 binary specifications across Core/Tier A/Tier B/Tier C, and 2 OS configuration & deployment specifications).
 
 ---
 
@@ -62,14 +62,16 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ula-hw-probe` | Hardware / Kernel | Unprivileged PCI/USB/ISA/kernel config aggregator & Kernel Version Advisor | [ula-hw-probe.md](01_tier_a/ula-hw-probe.md) |
 | `ula-fs` | Filesystem / Workspace | Safe directory listing, bounded file reads & Layer 1/workspace-confined copies, dirs, symlinks & hardlinks | [ula-fs.md](01_tier_a/ula-fs.md) |
 
-### C. Tier B Zero-Root Scoped Helpers (`02_tier_b/`) — 23 Binaries Across 6 Domains
+### C. Tier B Zero-Root Scoped Helpers (`02_tier_b/`) — 22 Tier B Binaries Across 6 Domains (+ 2 Tier C)
 *(Installed in `/usr/local/libexec/ula/`, zero `UID 0`, `PR_SET_NO_NEW_PRIVS` + Landlock LSM + `seccomp-bpf`)*
+
+`ula-kmod` (B3) and `ula-mount-ctl` (B5) keep their specs in `02_tier_b/` so each domain is complete, but both are Tier C helpers run by `ula-tierc-broker` and count toward section D (7 A + 22 B + 8 C = 37).
 
 | Domain | Binary | Owner & Mode | Capability / Mechanism | Spec |
 | :--- | :--- | :--- | :--- | :--- |
 | **B1: Kernel, Crash & Locks** | `ula-dmesg` | `root:ula` `0750` | `cap_syslog=ep` | [ula-dmesg.md](02_tier_b/ula-dmesg.md) |
 | **B1: Kernel, Crash & Locks** | `ula-crash-irq-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` | [ula-crash-irq-diag.md](02_tier_b/ula-crash-irq-diag.md) |
-| **B1: Kernel, Crash & Locks** | `ula-proc-diag` | `root:ula` `0750` | `cap_dac_read_search=ep,cap_sys_ptrace=ep` (no `SYS_ptrace`) | [ula-proc-diag.md](02_tier_b/ula-proc-diag.md) |
+| **B1: Kernel, Crash & Locks** | `ula-proc-diag` | `root:ula` `0750` | `cap_sys_ptrace,cap_dac_read_search=p`, effective only in a directory-only scanner child | [ula-proc-diag.md](02_tier_b/ula-proc-diag.md) |
 | **B2: Services & Journal** | `ula-journal` | `root:systemd-journal` `2750` + ACL `u:ula:rx` | `setgid systemd-journal` (filtered) | [ula-journal.md](02_tier_b/ula-journal.md) |
 | **B2: Services & Journal** | `ula-svc` | `root:ula` `0750` | System D-Bus + Polkit denylist | [ula-svc.md](02_tier_b/ula-svc.md) |
 | **B3: Board, ACPI, USB & Power** | `ula-pci-diag` | `root:ula` `0750` | `cap_sys_rawio=ep` (RO config space) | [ula-pci-diag.md](02_tier_b/ula-pci-diag.md) |
@@ -77,21 +79,22 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `root:ula` `0750` | `cap_dac_override=ep` (USB reset/rebind) | [ula-usb-ctl.md](02_tier_b/ula-usb-ctl.md) |
 | **B3: Board, ACPI, USB & Power** | `ula-power-thermal` | `root:ula` `0750` | `cap_dac_override=ep,cap_sys_rawio=ep` | [ula-power-thermal.md](02_tier_b/ula-power-thermal.md) |
 | **B3: Board, ACPI, USB & Power** | `ula-gpu-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` (DRM debugfs RO) | [ula-gpu-diag.md](02_tier_b/ula-gpu-diag.md) |
-| **B3: Board, ACPI, USB & Power** | `ula-kmod` | `root:ula` `0750` | `cap_sys_module=ep` (`/lib/modules` only) | [ula-kmod.md](02_tier_b/ula-kmod.md) |
+| **B3: Board, ACPI, USB & Power** | `ula-kmod` | `root:root` `0700` | *(not implemented)* Tier C via `ula-tierc-broker`, always asks; keeps only `CAP_SYS_MODULE` (`/lib/modules` only) | [ula-kmod.md](02_tier_b/ula-kmod.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-net-diag` | `root:ula` `0750` | `cap_net_raw=ep,cap_net_bind_service=ep` | [ula-net-diag.md](02_tier_b/ula-net-diag.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-net-ctl` | `root:ula` `0750` | `cap_net_admin=ep` (netfilter blocked) | [ula-net-ctl.md](02_tier_b/ula-net-ctl.md) |
-| **B4: Net, Sockets, FW & BT** | `ula-sock-diag` | `root:ula` `0750` | `cap_sys_ptrace=ep,cap_dac_read_search=ep` | [ula-sock-diag.md](02_tier_b/ula-sock-diag.md) |
+| **B4: Net, Sockets, FW & BT** | `ula-sock-diag` | `root:ula` `0750` | `cap_sys_ptrace,cap_dac_read_search=ep`, effective only in a directory-only scanner child | [ula-sock-diag.md](02_tier_b/ula-sock-diag.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-fw-diag` | `root:ula` `0750` | `cap_net_admin=ep` (RO netlink filter) | [ula-fw-diag.md](02_tier_b/ula-fw-diag.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-bt-ctl` | `root:ula` `0750` | `cap_net_admin=ep,cap_net_raw=ep` (`AF_BLUETOOTH`) | [ula-bt-ctl.md](02_tier_b/ula-bt-ctl.md) |
 | **B5: Storage, FS & Mounts** | `ula-smart-diag` | `root:ula` `0750` | `cap_sys_rawio=ep` (SMART RO) | [ula-smart-diag.md](02_tier_b/ula-smart-diag.md) |
 | **B5: Storage, FS & Mounts** | `ula-fs-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` (superblock/UUID RO) | [ula-fs-diag.md](02_tier_b/ula-fs-diag.md) |
 | **B5: Storage, FS & Mounts** | `ula-mount-ctl` | `root:root` `0700` | *(not implemented)* Tier C via `ula-tierc-broker`; RO loop/removable mounts (no udisks polkit grant) | [ula-mount-ctl.md](02_tier_b/ula-mount-ctl.md) |
 | **B6: Input, RT & RTC Clock** | `ula-uinput` | `root:ula-uinput` `2750` + ACL `u:ula:rx` | `setgid ula-uinput` (`ID_SEAT=seat-ula`) | [ula-uinput.md](02_tier_b/ula-uinput.md) |
-| **B6: Input, RT & RTC Clock** | `ula-input-diag` | `root:input` `2750` + ACL `u:ula:rx` | `setgid input` (no `read` on char major 13) | [ula-input-diag.md](02_tier_b/ula-input-diag.md) |
+| **B6: Input, RT & RTC Clock** | `ula-input-diag` | `root:input` `2750` + ACL `u:ula:rx` | `setgid input`; one open, then ioctl-only (no read-type syscalls) | [ula-input-diag.md](02_tier_b/ula-input-diag.md) |
 | **B6: Input, RT & RTC Clock** | `ula-rt-test` | `root:ula` `0750` | `cap_sys_nice=ep` (`rtprio <= 80`) | [ula-rt-test.md](02_tier_b/ula-rt-test.md) |
+| **B6: Input, RT & RTC Clock** | `ula-av-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep`; control/camera nodes only, phase-2 ioctl-only (no capture) | [ula-av-diag.md](02_tier_b/ula-av-diag.md) |
 | **B6: Input, RT & RTC Clock** | `ula-time-ctl` | `root:ula` `0750` | `cap_sys_time=ep` (forward-only step) | [ula-time-ctl.md](02_tier_b/ula-time-ctl.md) |
 
-### D. Tier C Narrow Single-Purpose `UID 0` Binaries (`03_tier_c/`) — 6 Binaries
+### D. Tier C Narrow Single-Purpose `UID 0` Binaries (`03_tier_c/`) — 8 Binaries
 *(Installed in `/usr/local/libexec/ula/`, `root:root` `0700`, run only by `ula-tierc-broker` for `UID ulad`, confined to `ula-worker.slice`)*
 
 | Binary | Single Purpose | Spec |
@@ -102,6 +105,8 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ula-pkg-local` | Local DKMS/AUR (`dpkg -i`/`pacman -U`) installer + `ula-pkg-local-shim` for `makepkg` | [ula-pkg-local.md](03_tier_c/ula-pkg-local.md) |
 | `ula-fw-install` | SHA-256 verified firmware blob installer into `/lib/firmware/` + initramfs rebuild | [ula-fw-install.md](03_tier_c/ula-fw-install.md) |
 | `ula-cert-op` | Root-side TLS/SSH/WireGuard keypair generator returning public key / fingerprint only | [ula-cert-op.md](03_tier_c/ula-cert-op.md) |
+| `ula-kmod` | Load/reload installed kernel modules with parameters (always asks the operator) | [ula-kmod.md](02_tier_b/ula-kmod.md) |
+| `ula-mount-ctl` | Read-only `.iso`/image/USB mounts under `/run/ula/mounts/<name>` | [ula-mount-ctl.md](02_tier_b/ula-mount-ctl.md) |
 
 ### E. System Configurations & Deployment Targets (`04_system_and_deploy/`) — 2 Specs
 | Subsystem | Coverage | Spec |

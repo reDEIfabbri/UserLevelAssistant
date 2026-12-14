@@ -4,7 +4,7 @@
 > - **Architecture & Privilege Specs**: [ARCHITECTURE.md](../ARCHITECTURE.md) | [PRIVILEGE_TIERS.md](../PRIVILEGE_TIERS.md) | [PROMPT_AND_CONTEXT.md](../PROMPT_AND_CONTEXT.md)
 > - **Phase 1 POC Plan**: [plans/POC_PLAN.md](POC_PLAN.md)
 > - **Per-Binary Spec Suite**: [plans/specs/README.md](specs/README.md)
-> - **Last Updated**: `2026-12-06`
+> - **Last Updated**: `2026-12-14`
 
 ---
 
@@ -23,9 +23,9 @@
    - **Vault (`ula secret set/list/rm`) & `SIGHUP` DLP Reload**: Interactive / stdin secret ingestion through `ulad` into the single `0600 ulad` `/var/lib/ula/secrets.vault` (never echoing values) and triggering `SIGHUP` to rebuild `ulad`'s in-memory Aho-Corasick DLP automaton.
    - **RFC 8628 OAuth Device-Code Flow (`internal/auth`, `ula auth login`)**: Headless device-code login storing refresh/access tokens exclusively inside `/var/lib/ula/secrets.vault` (written by `ulad`), refreshed inside `ulad` (`GID ula-net`) only.
    - **Smarter `ula-doc` & `DocProxy` Context-Retention Pipeline (`internal/docindex`, `internal/ipc`, `internal/context`, `helpers/tier_a/ula-doc.c`)**: Zero-dependency Go `compress/gzip` + `man(7)`/`mdoc(7)`/`info`/`/usr/share/doc`/whitelisted-wiki indexer behind `/run/ula/doc-proxy.sock` (dual JSON-line + legacy `WIKI` framing, `<= 8`-doc / `<512 KiB` lazy LRU, `strict_local_llm` zero-WAN air-gap & pre-flight DLP slug guard, `0750/0640 ulad:ula` `/var/cache/ula/docs-offline`), paired with single-turn `--match <pat>` / `--lines <A:B>` stanzas (`<= 28` lines), `SliceToolOutput` doc-safe fallback, and `SummarizeToolTurn` Line-1 synopsis retention in `[ACTION_LEDGER]`.
-2. **Full Linux + BSD Toolbelt (4 Go Core + 36 C Helpers = 40 UNIX Binaries)**:
+2. **Full Linux + BSD Toolbelt (4 Go Core + 37 C Helpers = 41 UNIX Binaries)**:
    - **Remaining 3 Tier C Helpers**: `ula-pkg-local` + `ula-pkg-local-shim` (AUR `makepkg` / `pacman -U` / `dpkg -i` verification), `ula-fw-install` (SHA-256 verified `/lib/firmware/` + initramfs rebuild), and `ula-cert-op` (TLS/SSH/WireGuard keygen returning public key / fingerprint only).
-   - **Remaining 14 Tier B Helpers Across Domains B1/B3/B4/B5/B6**: `ula-crash-irq-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-usb-ctl`, `ula-power-thermal`, `ula-gpu-diag`, `ula-kmod`, `ula-bt-ctl`, `ula-smart-diag`, `ula-fs-diag`, `ula-mount-ctl`, `ula-input-diag`, `ula-rt-test`, and `ula-time-ctl`.
+   - **Remaining 15 Domain Helpers Across B1/B3/B4/B5/B6 (13 Tier B + Tier C `ula-kmod` and `ula-mount-ctl`)**: `ula-crash-irq-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-usb-ctl`, `ula-power-thermal`, `ula-gpu-diag`, `ula-kmod`, `ula-bt-ctl`, `ula-smart-diag`, `ula-fs-diag`, `ula-mount-ctl`, `ula-input-diag`, `ula-rt-test`, `ula-time-ctl`, and `ula-av-diag` (sound/camera metadata, replacing the `video`/`audio`/`render` groups).
    - **Go PAL Abstraction (`internal/pal/`) & BSD Configs**: Clean `PrivilegeBackend`, `VirtualDisplayBackend`, and `SystemPackageBackend` interfaces covering Linux and FreeBSD/OpenBSD (`90-ula.doas`, `90-ula-egress.pf`, `rc.d` units, and BSD `ula_sandbox` compilation paths).
 3. **Packaging, Self-Diagnostics & Bootable ISOs**:
    - **`ula doctor`**: Pre-flight health & security check validating `systemd`/`rc.d` units, `SO_PEERCRED` sockets, `:99` Xvfb + `x11vnc`, absence of any `UID ula` `sudoers`/`doas` entry, `ula-tierc-broker` health, Polkit, `udev`, `nftables`/`pf`, and `setcap`/ACL bits on `/usr/local/libexec/ula/*`.
@@ -46,7 +46,7 @@ UserLevelAssistant/
 ├── cmd/
 │   ├── ula/                            # + secret set/rm, auth login, rollback, doctor
 │   ├── ula-tierc-broker/               # root Tier C broker in ula-worker.slice (ulad-only SO_PEERCRED)
-│   ├── ula-worker/                     # + full 36-helper allowlist, PAL dispatch
+│   ├── ula-worker/                     # + full 37-helper allowlist, PAL dispatch
 │   └── ulad/                           # + store recovery, quota sleep, SIGHUP DLP, Web UI auth
 ├── internal/
 │   ├── auth/                           # RFC 8628 OAuth device-code flow & token vault refresh
@@ -61,7 +61,7 @@ UserLevelAssistant/
 │   │   ├── ula_sandbox.h               # + Landlock/seccomp Linux + Capsicum / pledge+unveil BSD
 │   │   └── ula_sandbox.c
 │   ├── tier_a/                         # + ula-doc.c upgrade (--match/--lines, single-inode Landlock, AF_UNIX seccomp)
-│   ├── tier_b/                         # + 14 remaining Tier B helpers (23 total Tier B binaries)
+│   ├── tier_b/                         # + 15 remaining domain helpers (22 Tier B in total; ula-kmod and ula-mount-ctl are Tier C)
 │   └── tier_c/                         # + ula-pkg-local (+ shim), ula-fw-install, ula-cert-op (6 total)
 ├── configs/
 │   ├── 90-ula.doas                     # FreeBSD/OpenBSD discrete Tier C doas policy
@@ -90,26 +90,33 @@ UserLevelAssistant/
   - `internal/store`: Atomic persistent task state + checkpoint store (`/var/lib/ula/tasks/state.json`) with DLP scrubbing on disk, crash recovery (`interrupted` / `paused_quota`) on `ulad` startup, and `ula rollback <task-id>` orchestration via pre/post `ula-etc-snapshot` commits.
   - `internal/auth` & `cmd/ula`: Root/operator `ula secret set/list/rm` (`--stdin`, `--vault-file`, `--pid`, zero echoing), `SIGHUP` live reload of `ulad`'s DLP Aho-Corasick automaton, Web UI operator token generation (`ula token`), and RFC 8628 `oauth_device` (`ula auth login <provider>`).
   - `cmd/ulad` & `internal/webui`: Operator Bearer/cookie token auth on mutating & export HTTP routes (`/api/auth/status|login|logout`), configurable Tier C approval gate (`tier_c_all` default, `tier_c_pkg`, `auto`), rolling-window quota sleep (`paused_quota`, `PAUSED — Quota reset at ...`) with auto-resume and `:99` `hud-status.txt` updates, plus `Streamer` first-frame `HTTP 503` readiness check (`internal/stream`) (the dashboard shows "no signal" on `503`). The Web UI itself is the separate ula-dashboard app (vendored into `internal/webui/dist/`).
-- **Verified**: `CGO_ENABLED=0 go test ./internal/... ./cmd/...`, `go vet ./...`, and `tests/mvp_milestone1_controlplane_test.sh` (**9/9**) pass alongside all Phase 1 POC suites (`milestone1_helpers_test.sh` **90/90**, `milestone2_daemon_test.sh` **13/13**, `security_boundary_test.sh` **39/39**).
+  - **Added after the first Milestone 1 sign-off (through 2026-12-14)**:
+    - *Web UI*: the legacy embedded UI was removed; `ulad` serves the separate ula-dashboard app (vendored into `internal/webui/dist/`, pinned commit checked in CI) and gives it `/api/capabilities` and `/api/events`.
+    - *Fetch path for the network-blocked worker*: operator-configured package proxy (`ula-tierc-broker --fetch-proxy`, `127.0.0.1:3142`) and the curated doc proxy (`doc-proxy.sock`); `ula-doc` answers only from the curated pages.
+    - *`ula` CLI*: flags accepted anywhere, `ula status <id>`, `ula logs -f`, documented exit codes, client-side `ula export` (`0600`, no overwrite, `--out -`); `ula-worker(8)` and `ula-tierc-broker(8)` man pages; `config.toml` read by section with warnings for unused keys.
+    - *Egress*: the worker's ICMP and raw-IP side channel is closed (TTL-1 ICMP echo only, for `ula-net-diag ping`).
+    - *Helper honesty*: helpers never report results or success they did not produce (`UNAVAILABLE`, exit `4`, `*_DRYRUN` labels); the core prompt advertises only working helper commands (`internal/context/prompt_tools_test.go`).
+    - *Portability*: Unix-socket peer credentials split per OS (`internal/ipc/peercred_*.go`; `golang.org/x/sys` for FreeBSD/OpenBSD/macOS); CI cross-compiles FreeBSD, OpenBSD and macOS.
+- **Verified**: `CGO_ENABLED=0 go test ./internal/... ./cmd/...`, `go vet ./...`, and `tests/mvp_milestone1_controlplane_test.sh` (**11/11**) pass alongside all Phase 1 POC suites (`milestone1_helpers_test.sh` **123/123** locally, `milestone2_daemon_test.sh` **17/17**, `security_boundary_test.sh` **60/60** locally; CI skips a few host-dependent checks and adds the `:99` end-to-end `poc_e2e_test.sh`). Since 2026-12-14 every inline check in `milestone1_helpers_test.sh` counts a failure as `FAIL`; before that, some `a && b` checks could print `PASS` after failing.
 - **Docs**: Updated `ARCHITECTURE.md`, `README.md`, `AGENT.md`, `plans/MVP_PLAN.md`, `plans/specs/00_core/ulad.md`, and `plans/specs/00_core/ula.md`.
 
 ### Milestone 2 — Remaining 3 Tier C Helpers, Smarter `ula-doc` Context Pipeline & Full Replay Integration
 - **Scope**:
   - Implement [`ula-pkg-local.c`](specs/03_tier_c/ula-pkg-local.md) + `ula-pkg-local-shim` (for unprivileged `makepkg -si --noconfirm` / `dpkg -i`), [`ula-fw-install.c`](specs/03_tier_c/ula-fw-install.md) (SHA-256 verification + `/lib/firmware/` staging + `mkinitcpio`/`update-initramfs`), and [`ula-cert-op.c`](specs/03_tier_c/ula-cert-op.md) (TLS/SSH/WireGuard keypair gen returning only pubkey/fingerprint).
-  - Wire all 6 Tier C helpers into `internal/tierc` (broker allowlist), `cmd/ulad`, `cmd/ula-worker`, `scripts/install.sh`, and `internal/replay/replay.go` (`reproduce.sh` emission).
+  - Wire the 6 package/config/firmware/key Tier C helpers into `internal/tierc` (broker allowlist), `cmd/ulad`, `cmd/ula-worker`, `scripts/install.sh`, and `internal/replay/replay.go` (`reproduce.sh` emission).
   - Implement `internal/docindex` (`compress/gzip`, `man(7)`/`mdoc(7)`/`info`/`/usr/share/doc`/whitelisted-wiki parser, bounded `<= 8`-doc / `<512 KiB` lazy LRU), dual JSON-line + legacy `WIKI` framing in `internal/ipc/ipc.go`, `strict_local_llm` / `offline_only` zero-WAN air-gap & pre-flight DLP slug checks, `/var/cache/ula/docs-offline` (`0750/0640 ulad:ula`) provisioning (`configs/ulad.service`, `configs/ula.tmpfiles`, `scripts/install.sh`, `deploy/docker/Dockerfile`), `helpers/tier_a/ula-doc.c` (`doc`, `--match`, `--lines`, `<= 28`-line cap, single-inode Landlock, `AF_UNIX`-only `seccomp`), and `SummarizeToolTurn` / `SliceToolOutput` in `internal/context/prompt.go` + `cmd/ulad/main.go`.
 - **Verification**:
   - Clean `-Wall -Wextra -Werror` compilation, `CGO_ENABLED=0 go test ./internal/docindex/... ./internal/ipc/... ./internal/context/...`, and `tests/mvp_milestone2_tierc_test.sh` (staged root/mock tests confirming SHA-256 firmware rejection on mismatch, `ula-cert-op` never printing private key bytes, `makepkg` shim cascade checks, `reproduce.sh` emission, `ula-doc` regex `--match` & `<= 28`-line cap on `man(7)`/`mdoc(7)`, `strict_local_llm` zero-WAN air-gap, DLP slug rejection, single-inode Landlock + `AF_UNIX`-only `seccomp`, and `[ACTION_LEDGER]` Line-1 synopsis survival).
 - **Docs**: Update `PRIVILEGE_TIERS.md`, `internal/context/prompt.go`, `PROMPT_AND_CONTEXT.md`, `plans/specs/03_tier_c/*`, `plans/specs/01_tier_a/ula-doc.md`, `plans/specs/00_core/ulad.md`, and `plans/specs/04_system_and_deploy/os_configs_and_policies.md`.
 
-### Milestone 3 — Remaining 14 Tier B Helpers (Kernel, Hardware, Storage, BT, Input, RT)
+### Milestone 3 — Remaining 15 Domain Helpers: 13 Tier B + 2 Tier C (Kernel, Hardware, Storage, BT, Input, RT)
 - **Scope**:
-  - **Batch 3A (Kernel, Board & BT — 8 helpers)**: `ula-crash-irq-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-usb-ctl`, `ula-power-thermal`, `ula-gpu-diag`, `ula-kmod`, `ula-bt-ctl`.
-  - **Batch 3B (Storage, Mount, Input & Clock — 6 helpers)**: `ula-smart-diag`, `ula-fs-diag`, `ula-mount-ctl`, `ula-input-diag`, `ula-rt-test`, `ula-time-ctl`.
+  - **Batch 3A (Kernel, Board & BT — 8 helpers)**: `ula-crash-irq-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-usb-ctl`, `ula-power-thermal`, `ula-gpu-diag`, `ula-kmod` (Tier C, broker allowlist + `alwaysApprove`), `ula-bt-ctl`.
+  - **Batch 3B (Storage, Mount, Input, Sound/Camera & Clock — 7 helpers)**: `ula-smart-diag`, `ula-fs-diag`, `ula-mount-ctl` (Tier C, broker allowlist), `ula-input-diag`, `ula-rt-test`, `ula-time-ctl`, `ula-av-diag`.
   - Wire Landlock + `seccomp-bpf` confinement, `setcap`/`setgid` + ACL rules in `scripts/install.sh`, `cmd/ulad` + `cmd/ula-worker` allowlists, and `internal/context/prompt.go` tool schemas.
 - **Verification**:
-  - All 36 UNIX C helpers compile cleanly with `-Wall -Wextra -Werror`.
-  - `tests/mvp_milestone3_tierb_test.sh` + expanded `tests/security_boundary_test.sh` validating every helper's negative security gates (no `SYS_ptrace`, no `read` on char major 13 in `ula-input-diag`, no HID/mounted-disk reset in `ula-usb-ctl`, no backward step in `ula-time-ctl`, `ro,nosuid,nodev,noexec` in `ula-mount-ctl`).
+  - All 37 UNIX C helpers compile cleanly with `-Wall -Wextra -Werror`.
+  - `tests/mvp_milestone3_tierb_test.sh` + expanded `tests/security_boundary_test.sh` validating every helper's negative security gates (no regular-file opens while `CAP_SYS_PTRACE` is effective in `ula-proc-diag`/`ula-sock-diag`, no read-type syscall and no `EVIOCGKEY`/`EVIOCGSW` in `ula-input-diag`, no PCM/camera capture in `ula-av-diag`, no HID/mounted-disk reset in `ula-usb-ctl`, no backward step in `ula-time-ctl`, `ro,nosuid,nodev,noexec` in `ula-mount-ctl`).
 - **Docs**: Update `ARCHITECTURE.md`, `PRIVILEGE_TIERS.md`, `PROMPT_AND_CONTEXT.md`, and `plans/specs/02_tier_b/*`.
 
 ### Milestone 4 — FreeBSD & OpenBSD PAL (`doas`, `pf`, `rc.d`, Capsicum/`pledge`+`unveil`)
@@ -134,5 +141,5 @@ UserLevelAssistant/
 ## 4. MVP Quality Gates & Definition of Done
 
 1. **Zero Regressions Across Phase 1 + Phase 2**: `CGO_ENABLED=0 go test ./internal/... ./cmd/...`, `CGO_ENABLED=0 go vet ./...`, `milestone1_helpers_test.sh`, `milestone2_daemon_test.sh`, `security_boundary_test.sh`, and all 5 `mvp_milestone*_test.sh` suites pass with `FAIL=0`.
-2. **Cross-OS Compilation**: `GOOS=linux`, `GOOS=freebsd`, and `GOOS=openbsd` (`CGO_ENABLED=0`) build cleanly for `ulad`, `ula-worker`, `ula-tierc-broker`, and `ula`, and all 36 C helpers build cleanly with `-Wall -Wextra -Werror`.
+2. **Cross-OS Compilation**: `GOOS=linux`, `GOOS=freebsd`, and `GOOS=openbsd` (`CGO_ENABLED=0`) build cleanly for `ulad`, `ula-worker`, `ula-tierc-broker`, and `ula`, and all 37 C helpers build cleanly with `-Wall -Wextra -Werror`.
 3. **Documentation Lockstep**: Every implemented binary, config, CLI subcommand, and architectural guarantee stays synchronized across `ARCHITECTURE.md`, `PRIVILEGE_TIERS.md`, `PROMPT_AND_CONTEXT.md`, and `plans/specs/*`.

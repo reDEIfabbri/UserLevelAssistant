@@ -11,7 +11,7 @@
 | **Binary Path** | `/usr/local/sbin/ula-worker` |
 | **Package / Tier** | Core Control Plane (`00_core/`, static `Go` binary, `CGO_ENABLED=0`) |
 | **Owner & Mode** | `root:root` `0755` |
-| **Runtime Identity** | `UID ula`, `GID ula` (Supplementary: `video`, `render`, `audio`, `rfkill` — zero `ula-net`, zero `ula-operator`) |
+| **Runtime Identity** | `UID ula`, `GID ula` (Supplementary: `rfkill` only — zero `video`/`audio`/`render`, zero `ula-net`, zero `ula-operator`) |
 | **Cgroup Slice** | `ula.slice/ula-worker.slice` (`ula-worker.service`; systemd treats `-` as slice hierarchy) |
 | **Network Egress Policy** | Zero worker-initiated IPv4/IPv6 egress of any protocol (`90-ula-egress.nft` permits loopback `sport 5900` VNC replies, loopback X11 `:6099`, on-link TTL-1 ICMP and `AF_UNIX` IPC sockets only) |
 

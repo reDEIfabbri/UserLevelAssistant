@@ -3,7 +3,7 @@
 > **Related Documents**
 > - **Architecture & Context Specs**: [ARCHITECTURE.md](ARCHITECTURE.md) | [PROMPT_AND_CONTEXT.md](PROMPT_AND_CONTEXT.md)
 > - **UML Architecture Diagram**: [architecture_uml.drawio](uml/architecture_uml.drawio)
-> - **Last Updated**: `2026-11-23`
+> - **Last Updated**: `2026-12-14`
 
 ---
 
@@ -14,7 +14,7 @@
 Instead of relying on a single monolithic root wrapper (`ula-root-exec`), every action requested by an AI worker is classified and routed along a strict escalation ladder—never requesting higher privilege when a lower tier can fulfill the task:
 
 1. **Tier A — Unprivileged UNIX Groups, File ACLs & `udev` Rules (Zero `UID 0`, Zero `setcap`)**: Default path for hardware probing, device diagnostics, virtual display observation (`ula-see`), documentation/log slicing (`ula-doc`, `ula-slice`), and unblocking radios.
-2. **Tier B — 23 Single-Purpose `setcap` / `setgid` / D-Bus Helpers Across 6 Domains (Zero `UID 0` Elevation)**: Tiny compiled helpers carrying **one** narrow Linux capability (`capabilities(7)`), a scoped `setgid` device/log group (`ula-uinput`, `systemd-journal`, `input`), or a scoped System D-Bus / Polkit client—covering kernel/crash/process diagnostics, filtered journal & service lifecycle, motherboard/ACPI/PCIe/USB/GPU/thermal hardware tooling, networking/socket/firewall/Bluetooth diagnostics, storage/superblock/safe read-only mounts, and input/real-time/RTC utilities—without ever becoming `root`.
+2. **Tier B — 22 Single-Purpose `setcap` / `setgid` / D-Bus Helpers Across 6 Domains (Zero `UID 0` Elevation)**: Tiny compiled helpers carrying **one** narrow Linux capability (`capabilities(7)`), a scoped `setgid` device/log group (`ula-uinput`, `systemd-journal`, `input`), or a scoped System D-Bus / Polkit client—covering kernel/crash/process diagnostics, filtered journal & service lifecycle, motherboard/ACPI/PCIe/USB/GPU/thermal hardware tooling, networking/socket/firewall/Bluetooth diagnostics, storage/superblock/safe read-only mounts, and input/real-time/RTC utilities—without ever becoming `root`.
 3. **Tier C — Narrow Single-Purpose `UID 0` Helpers (Only Where `euid == 0` Is Mandatory)**: Small, discrete helpers, run only by the `ula-tierc-broker` root service on behalf of `ulad`, strictly limited to operations where the Linux kernel or package database mandates `UID 0` (package database locks, `/lib/firmware` writes, `/etc` snapshots/patches, and root-only key operations).
 
 ### Universal Invariants for Tier B & Tier C Tools
@@ -37,18 +37,17 @@ Instead of relying on a single monolithic root wrapper (`ula-root-exec`), every 
 
 | Group | Target Device / Resource | Purpose |
 | :--- | :--- | :--- |
-| `video`, `render` | `/dev/dri/card*`, `/dev/dri/renderD*` | GPU/DRI node access for display, driver, and acceleration diagnostics |
-| `audio` | `/dev/snd/*` | ALSA / PipeWire / PulseAudio hardware inspection |
 | `rfkill` | `/dev/rfkill` | Read and toggle Wi-Fi / Bluetooth soft-block states without root |
 | `dialout` / `uucp` *(optional)* | `/dev/ttyUSB*`, `/dev/ttyACM*` | Hardware serial console and microcontroller diagnostics when enabled |
 
-*(Note: `input`, raw `uinput`, `systemd-journal`, `adm`, and `disk` are intentionally **not** granted to `UID ula`. Safely scoped access to those domains is mediated exclusively by the Landlock/`seccomp-bpf`-confined Tier B helpers in Section 3.)*
+*(Note: `video`, `audio`, `render`, `input`, raw `uinput`, `systemd-journal`, `adm`, and `disk` are intentionally **not** granted to `UID ula`. Safely scoped access to those domains is mediated exclusively by the Landlock/`seccomp-bpf`-confined Tier B helpers in Section 3.)*
 
 ### 2.2 Explicitly Forbidden Groups
 `ula` must **never** be added to any broad-privilege or secret-bearing group:
 - `root`, `wheel`, `sudo` — Unrestricted administrative escalation
 - `adm`, `systemd-journal` — Unfiltered read access to `/var/log/auth.log` and other users' system/session logs *(mediated instead by filtered Tier B `ula-journal`)*
 - `shadow` — Read access to `/etc/shadow`
+- `video`, `audio`, `render` — On most distributions these open camera nodes (`/dev/video*`), the physical console framebuffer (`/dev/fb*`) and microphone capture nodes (`/dev/snd/pcmC*D*c`), so `UID ula` could record the operator's room, voice or screen; `render` adds GPU driver attack surface for no diagnostic gain *(mediated instead by metadata-only `ula-av-diag` and `ula-gpu-diag`; `scripts/install.sh` removes these memberships on upgrade)*
 - `input`, `uinput` — Direct membership in `input` would allow `UID ula` to read `/dev/input/event*` and keylog a human operator typing passwords on a physical keyboard, while raw `/dev/uinput` access without seat tagging attaches virtual keyboards to `seat0` *(mediated instead by `seccomp`-filtered `ula-input-diag` and seat-isolated `ula-uinput`)*
 - `disk`, `kmem` — Raw block-device or kernel memory read/write access *(mediated instead by read-only metadata helpers `ula-smart-diag` and `ula-fs-diag`)*
 - `docker`, `lxd` — Trivial host root escape via privileged containers
@@ -128,17 +127,19 @@ These commands run natively without `sudo` or capabilities:
 
 ---
 
-## 3. Tier B — 23 Single-Purpose `setcap` / `setgid` / D-Bus Helpers (Zero `UID 0` Elevation)
+## 3. Tier B — 22 Single-Purpose `setcap` / `setgid` / D-Bus Helpers (Zero `UID 0` Elevation)
 
 **Privilege Level**: Unprivileged `UID ula` (`euid != 0`), granted one narrow Linux capability (`capabilities(7)`), a POSIX-ACL-scoped `setgid` device/journal group, or a Polkit-scoped D-Bus client per binary in `/usr/local/libexec/ula/`, and hardened at startup with `PR_SET_NO_NEW_PRIVS` + `Landlock LSM` + `seccomp-bpf`.
 
-### 3.1 Tier B Capability Matrix (6 Domains, 23 Helpers)
+### 3.1 Tier B Capability Matrix (6 Domains, 22 Tier B Helpers + 2 Tier C)
+
+**Counting note**: the domain tables below also list `ula-kmod` (B3) and `ula-mount-ctl` (B5) so each domain is complete, but both are **Tier C** helpers (`0700 root:root`, run only by `ula-tierc-broker`): loading kernel code and mounting need root, and a file capability or polkit grant would let `UID ula` bypass `ulad`'s approval gate. The toolbelt is 7 Tier A + 22 Tier B + 8 Tier C = 37 helpers.
 
 | Domain | Binary | Path | Owner & Mode | Mechanism & Kernel Confinement | Single Purpose |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **B1: Kernel, Crash & Locks** | `ula-dmesg` | `/usr/local/libexec/ula/ula-dmesg` | `root:ula` `0750` | `cap_syslog=ep` + `seccomp-bpf` | Read kernel hardware ring buffer |
 | **B1: Kernel, Crash & Locks** | `ula-crash-irq-diag` | `/usr/local/libexec/ula/ula-crash-irq-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock RO (`pstore`, `edac`, `irq`) + `seccomp-bpf` | Read pstore panics, ECC DIMM errors, per-CPU IRQs |
-| **B1: Kernel, Crash & Locks** | `ula-proc-diag` | `/usr/local/libexec/ula/ula-proc-diag` | `root:ula` `0750` | `cap_dac_read_search=ep,cap_sys_ptrace=ep` + `seccomp-bpf` (no `SYS_ptrace`) + Landlock | Open file lock holders (`dpkg`/`pacman`/dev), `D`-state stack, PSI |
+| **B1: Kernel, Crash & Locks** | `ula-proc-diag` | `/usr/local/libexec/ula/ula-proc-diag` | `root:ula` `0750` | *(not implemented)* `cap_sys_ptrace,cap_dac_read_search=p`, effective only in a directory-only scanner child (`--holders`); other modes capability-free | Open file lock holders (`dpkg`/`pacman`/dev), `D`-state stack, PSI |
 | **B2: Services & Journal** | `ula-journal` | `/usr/local/libexec/ula/ula-journal` | `root:systemd-journal` `2750` + ACL `u:ula:rx` | `setgid systemd-journal` + Landlock RO (`/var/log/journal`, `/run/log/journal`) | Filtered `--unit`/`--kernel`/`--boot` journal reader (blocks auth/human logs) |
 | **B2: Services & Journal** | `ula-svc` | `/usr/local/libexec/ula/ula-svc` | `root:ula` `0750` | System D-Bus `org.freedesktop.systemd1` + deny-by-default Polkit rule | Service lifecycle (`status`/`start`/`stop`/`restart`/`reload`) on polkit-allowlisted units only |
 | **B3: Board, ACPI, USB & Power** | `ula-pci-diag` | `/usr/local/libexec/ula/ula-pci-diag` | `root:ula` `0750` | `cap_sys_rawio=ep` *(or RO `cap_sys_admin=ep`)* + Landlock RO (`/sys/bus/pci/devices`) | Read PCIe extended 4096B config space (ASPM/AER/BARs) |
@@ -146,18 +147,19 @@ These commands run natively without `sudo` or capabilities:
 | **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `/usr/local/libexec/ula/ula-usb-ctl` | `root:ula` `0750` | `cap_dac_override=ep` + Landlock (`/dev/bus/usb`, `/sys/bus/usb`) | Reset USB devices, toggle autosuspend, unbind/bind drivers |
 | **B3: Board, ACPI, USB & Power** | `ula-power-thermal` | `/usr/local/libexec/ula/ula-power-thermal` | `root:ula` `0750` | `cap_dac_override=ep,cap_sys_rawio=ep` + Landlock (`/sys/devices/system/cpu`, `pcie_aspm`, RO `msr`) | Read thermal/PROCHOT/RAPL MSRs; tune runtime governor/ASPM |
 | **B3: Board, ACPI, USB & Power** | `ula-gpu-diag` | `/usr/local/libexec/ula/ula-gpu-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock RO (`/sys/kernel/debug/dri`, `/sys/class/drm`) | Inspect GPU ring hangs, KMS clocks, debugfs & EDID state |
-| **B3: Board, ACPI, USB & Power** | `ula-kmod` | `/usr/local/libexec/ula/ula-kmod` | `root:ula` `0750` | `cap_sys_module=ep` + Landlock RO (`/lib/modules`) | Load/reload installed `root:root` kernel modules with params |
+| **B3: Board, ACPI, USB & Power** | `ula-kmod` | `/usr/local/libexec/ula/ula-kmod` | `root:root` `0700` | *(not implemented)* **Tier C** via `ula-tierc-broker`, always asks the operator; keeps only `CAP_SYS_MODULE` + Landlock RO (`/lib/modules`) | Load/reload installed `root:root` kernel modules with params |
 | **B4: Net, Sockets, FW & BT** | `ula-net-diag` | `/usr/local/libexec/ula/ula-net-diag` | `root:ula` `0750` | `cap_net_raw=ep,cap_net_bind_service=ep` | ICMP echo, ARP, Path-MTU blackhole probe, DHCP dry-run, LLDP/CDP |
 | **B4: Net, Sockets, FW & BT** | `ula-net-ctl` | `/usr/local/libexec/ula/ula-net-ctl` | `root:ula` `0750` | `cap_net_admin=ep` + Landlock (`/proc/sys/net/{ipv4,core}`) | Link up/down, Wi-Fi scan, ethtool, whitelisted net sysctl tests |
-| **B4: Net, Sockets, FW & BT** | `ula-sock-diag` | `/usr/local/libexec/ula/ula-sock-diag` | `root:ula` `0750` | `cap_sys_ptrace=ep,cap_dac_read_search=ep` + `seccomp-bpf` (no `SYS_ptrace`) + Landlock | Map listening/active sockets to owning PID/unit (`NETLINK_SOCK_DIAG`) |
+| **B4: Net, Sockets, FW & BT** | `ula-sock-diag` | `/usr/local/libexec/ula/ula-sock-diag` | `root:ula` `0750` | `cap_sys_ptrace,cap_dac_read_search=ep`, effective only in a directory-only scanner child; parent capability-free + Landlock | Map listening/active sockets to owning PID/unit (`NETLINK_SOCK_DIAG`) |
 | **B4: Net, Sockets, FW & BT** | `ula-fw-diag` | `/usr/local/libexec/ula/ula-fw-diag` | `root:ula` `0750` | `cap_net_admin=ep` + `seccomp-bpf` RO netlink filter | Read-only `nftables`/`iptables`/conntrack ruleset & counter dump |
 | **B4: Net, Sockets, FW & BT** | `ula-bt-ctl` | `/usr/local/libexec/ula/ula-bt-ctl` | `root:ula` `0750` | `cap_net_admin=ep,cap_net_raw=ep` + `seccomp-bpf` (`AF_BLUETOOTH` only) | Reset `hci0`, query HCI firmware, run BLE/BR-EDR scan |
 | **B5: Storage, FS & Mounts** | `ula-smart-diag` | `/usr/local/libexec/ula/ula-smart-diag` | `root:ula` `0750` | `cap_sys_rawio=ep` + `seccomp-bpf` | Read-only SATA/NVMe/SAS SMART health, temps & error logs |
 | **B5: Storage, FS & Mounts** | `ula-fs-diag` | `/usr/local/libexec/ula/ula-fs-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock/ioctl header filter | Read unmounted UUIDs (`blkid`), superblocks, MD-RAID & LVM headers |
 | **B5: Storage, FS & Mounts** | `ula-mount-ctl` | `/usr/local/libexec/ula/ula-mount-ctl` | `root:root` `0700` | *(not implemented)* Tier C via `ula-tierc-broker`; RO loop/removable mounts (no udisks polkit grant) | Mount `.iso`/images/USB strictly under `/run/ula/mounts/<name>` (`ro,nosuid,nodev,noexec`) |
 | **B6: Input, RT & RTC Clock** | `ula-uinput` | `/usr/local/libexec/ula/ula-uinput` | `root:ula-uinput` `2750` + ACL `u:ula:rx` | `setgid ula-uinput` + Landlock (`/dev/uinput`) | Seat-isolated virtual **pointer** on `seat-ula` (`ffff:0099`; no keyboard) |
-| **B6: Input, RT & RTC Clock** | `ula-input-diag` | `/usr/local/libexec/ula/ula-input-diag` | `root:input` `2750` + ACL `u:ula:rx` | `setgid input` + `seccomp-bpf` (blocks `read`/`pread64`/`readv` on char major 13) | Physical input capability/quirk `ioctl` inspection (zero keylogging) |
+| **B6: Input, RT & RTC Clock** | `ula-input-diag` | `/usr/local/libexec/ula/ula-input-diag` | `root:input` `2750` + ACL `u:ula:rx` | *(not implemented)* `setgid input`; one open, drop `egid`, then ioctl-only `seccomp-bpf` (no read-type syscalls, no `EVIOCGKEY`/`EVIOCGSW`) | Physical input capability/quirk `ioctl` inspection (zero keylogging) |
 | **B6: Input, RT & RTC Clock** | `ula-rt-test` | `/usr/local/libexec/ula/ula-rt-test` | `root:ula` `0750` | `cap_sys_nice=ep` + `seccomp-bpf` | Real-time `SCHED_FIFO`/`SCHED_RR` audio latency test & `UID ula` nice |
+| **B6: Input, RT & RTC Clock** | `ula-av-diag` | `/usr/local/libexec/ula/ula-av-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep` + Landlock per-file (`/dev/snd/controlC*`, `/dev/video*`; never PCM/framebuffer) + phase-2 ioctl-only `seccomp-bpf` | Sound card, mixer, jack and camera metadata; cannot capture audio or images |
 | **B6: Input, RT & RTC Clock** | `ula-time-ctl` | `/usr/local/libexec/ula/ula-time-ctl` | `root:ula` `0750` | `cap_sys_time=ep` + Landlock (`/dev/rtc0`) | Read `/dev/rtc0`, trigger NTP sync, forward-only clock step |
 
 ---
@@ -254,7 +256,7 @@ These commands run natively without `sudo` or capabilities:
   - Strictly `O_RDONLY`; blocks debugfs fault-injection or GPU reset triggers (`i915_wedged`, etc.) and never reads other users' compositor buffers.
 
 ##### 11. `/usr/local/libexec/ula/ula-kmod`
-- **Capability & Confinement**: `cap_sys_module=ep` + Landlock RO (`/lib/modules`, `/usr/lib/modules`, `/proc/modules`) + `seccomp-bpf`.
+- **Mechanism & Confinement**: *(Not implemented yet.)* A **Tier C** helper (`0700 root:root`) run only by `ula-tierc-broker` on behalf of `ulad`, and one of the helpers `ulad` always holds for the operator (`alwaysApprove`, under every `approval_policy`, including `auto`). A `cap_sys_module` file capability is not used: `UID ula` could run it from its `:99` shell and load modules without any approval. At start the helper drops every capability except `CAP_SYS_MODULE`, then applies Landlock RO (`/lib/modules`, `/usr/lib/modules`, `/proc/modules`) + `seccomp-bpf`.
 - **Purpose**: Loads or reloads existing, already-installed kernel modules via `finit_module(2)` / `delete_module(2)` with explicit module parameters (e.g., testing `options iwlwifi power_save=0`).
 - **Allowed Arguments**: `load <module-name> [param=val ...]`, `unload <module-name>`, `reload <module-name> [param=val ...]`.
 - **Hardcoded Restrictions & What It Cannot Do**:
@@ -364,6 +366,13 @@ These commands run natively without `sudo` or capabilities:
   - Forward steps are bounded: only to within ±300 s of the `ulad`-written `/run/ula/time-hint` (this boot), or, without a hint, only up to the known-good floor (compile time / `systemd-timesyncd` clock file). It cannot jump to an arbitrary future date, which would be irreversible.
   - Strictly **refuses backward time jumps** (`target_epoch <= current_epoch` is rejected) so `ula` can never roll back the system clock to bypass expired TLS/GPG certificates or forge audit timestamps.
 
+##### 24. `/usr/local/libexec/ula/ula-av-diag`
+- **Capability & Confinement**: *(Not implemented yet.)* `cap_dac_read_search=ep` + Landlock with one rule per device file (`/dev/snd/controlC<N>`, `/dev/video<N>`) and RO `/proc/asound`, `/sys/class/sound`, `/sys/class/video4linux`. Before opening any device it stacks a second `seccomp-bpf` filter: no `read`/`readv`/`pread*`/`mmap`, `write` only to fd 1/2, `openat` only `O_RDONLY`, and an `ioctl` request-number allowlist (ALSA control `CARD_INFO`/`ELEM_LIST`/`ELEM_INFO`/`ELEM_READ`/`TLV_READ`, V4L2 `QUERYCAP`/`ENUM_FMT`/`ENUM_FRAMESIZES`/`ENUMINPUT`/`G_FMT`).
+- **Purpose**: Replaces `UID ula`'s former `video`/`audio`/`render` memberships for "no sound" and "camera not found" diagnosis: card/codec identity, PCM list, mixer switch/volume state, jack detection, camera capabilities and formats.
+- **Allowed Arguments**: `snd [--card <N>]`, `mixer --card <N>`, `cam [--dev <N>]`.
+- **Hardcoded Restrictions & What It Cannot Do**:
+  - Cannot open PCM, framebuffer, DRM or HID nodes (no Landlock rule), cannot read device data or start a camera stream (phase-2 filter), and changes no mixer value. See [ula-av-diag.md](plans/specs/02_tier_b/ula-av-diag.md).
+
 ---
 
 ## 4. Tier C — Narrow Single-Purpose `UID 0` Helpers
@@ -371,7 +380,7 @@ These commands run natively without `sudo` or capabilities:
 **Privilege Level**: `euid == 0` via `ula-tierc-broker` (jobs only from `UID ulad`), restricted solely to operations where the Linux kernel or distro package manager strictly requires `UID 0` (locking `/var/lib/dpkg/lock` / `/var/lib/pacman/db.lck`, writing `root:root` files under `/etc` or `/lib/firmware`, and managing `0600` private key files).
 
 ### 4.1 Tier C Root Broker (`ula-tierc-broker`)
-**Tier C root broker (`ula-tierc-broker`)**: `UID ula` has **no** `sudo` rights. A small root service (`ula-tierc-broker.service`, `Slice=ula-worker.slice` so the Layer 4 egress rules still apply to helpers and package scriptlets) listens on `/run/ula/tierc.sock` and accepts jobs **only** from `UID ulad` (and root) via `SO_PEERCRED`. It runs only the 6 Tier C helpers (`0700 root:root` in `/usr/local/libexec/ula/`, not executable by `UID ula`) with a fixed root environment (`PATH`, `DEBIAN_FRONTEND=noninteractive`, `APT_LISTCHANGES_FRONTEND=none`, `NEEDRESTART_MODE=a`). Because the AI's UID has no path to root, `ulad`'s approval gate is authoritative (an earlier design used `/etc/sudoers.d/90-ula` for `UID ula`, which let the AI bypass the gate from its `:99` shell; `install.sh` now removes that file).
+**Tier C root broker (`ula-tierc-broker`)**: `UID ula` has **no** `sudo` rights. A small root service (`ula-tierc-broker.service`, `Slice=ula-worker.slice` so the Layer 4 egress rules still apply to helpers and package scriptlets) listens on `/run/ula/tierc.sock` and accepts jobs **only** from `UID ulad` (and root) via `SO_PEERCRED`. It runs only the 8 Tier C helpers (`0700 root:root` in `/usr/local/libexec/ula/`, not executable by `UID ula`) with a fixed root environment (`PATH`, `DEBIAN_FRONTEND=noninteractive`, `APT_LISTCHANGES_FRONTEND=none`, `NEEDRESTART_MODE=a`). Because the AI's UID has no path to root, `ulad`'s approval gate is authoritative (an earlier design used `/etc/sudoers.d/90-ula` for `UID ula`, which let the AI bypass the gate from its `:99` shell; `install.sh` now removes that file).
 
 ### 4.2 Tier C Helper Matrix & Per-Binary Specifications
 
@@ -383,6 +392,8 @@ These commands run natively without `sudo` or capabilities:
 | `ula-pkg-local` | `/usr/local/libexec/ula/ula-pkg-local` | `root:root` `0700` | Validated local DKMS/AUR (`pacman -U` / `dpkg -i`) install |
 | `ula-fw-install` | `/usr/local/libexec/ula/ula-fw-install` | `root:root` `0700` | Verified firmware blob install + initramfs rebuild |
 | `ula-cert-op` | `/usr/local/libexec/ula/ula-cert-op` | `root:root` `0700` | Root-side TLS/SSH/WG keygen returning pubkey/hash only |
+| `ula-kmod` | `/usr/local/libexec/ula/ula-kmod` | `root:root` `0700` | Load/reload installed kernel modules with params (always asks; see §3.2 #11) |
+| `ula-mount-ctl` | `/usr/local/libexec/ula/ula-mount-ctl` | `root:root` `0700` | `ro,nosuid,nodev,noexec` mounts under `/run/ula/mounts/` (see §3.2 #19) |
 
 #### 1. `/usr/local/libexec/ula/ula-etc-snapshot`
 - **Purpose**: Commits or restores sanitized `/etc` configurations and installed-package manifests (`dpkg -l` / `pacman -Q`) in `/var/lib/ula/config-history.git`.
@@ -432,8 +443,8 @@ The `PrivilegeBackend` in `ulad`'s Platform Abstraction Layer (PAL) maps the exa
 
 | Tier | Linux | FreeBSD / OpenBSD | macOS (`Darwin`) | Windows (`Win32 / NT`) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Tier A** *(Unprivileged)* | OS groups (`video`, `render`, `audio`, `rfkill`) + `/etc/udev/rules.d/90-ula.rules` + `:99` `ula-see` (`--tree`/`--widgets`/`--pane`/`--ocr`/`--som`), `ula-gui`, `ula-launch`, `ula-doc`, `ula-slice`, `ula-fs` | OS groups (`video`, `wheel`-excluded, `dialer`) + `/etc/devfs.rules` device ACLs + `:99` `ula-see`, `ula-gui`, `ula-launch`, `ula-doc`, `ula-slice`, `ula-fs` | Hidden `ula` user + non-privileged groups + unprivileged CLI/X11 probes (`ula-see` on XQuartz/`Xvfb`) | Local `ula` user + standard device read ACLs + non-elevated `winget`/`scoop` queries |
-| **Tier B** *(Zero-Root Scoped Capabilities — 6 Domains)* | **23 single-purpose binaries** in `/usr/local/libexec/ula/` hardened with `PR_SET_NO_NEW_PRIVS` + `Landlock LSM` + `seccomp-bpf` (`setcap` bits, POSIX-ACL `2750` `setgid` helpers for `ula-journal`/`ula-input-diag`/`ula-uinput`, and the Polkit-allowlisted `ula-svc`) | Capsicum-sandboxed helpers + narrow `doas` single-command read-only / link-only entries across B1–B6 (`dmesg`, `devinfo`/`acpidump`, `usbconfig`, `ifconfig`, `sockstat`, `pfctl -sr` RO, `kldload` from `/boot/kernel`, `mount -o ro,nosuid,noexec`, `rtprio`) | Unprivileged XPC helpers + TCC-scoped Accessibility/Screen Recording entitlements (`ula-see` `CGWindowList`/`AXUIElement`/ScreenCaptureKit, `CGEventPost`, `CGVirtualDisplay`) + unprivileged `ioreg`/`log show`/`pfctl -sr` RO/`networksetup`/`hdiutil attach -readonly` | Dedicated non-admin Windows service/token privileges (`ula-see` `EnumWindows`/UIAutomation/`PrintWindow`, `CreateDesktopW`, `IddCx`, Event Log reader scoped to non-Security channels, WMI/PnP/ACPI/SMART RO queries, `NetCfg`/read-only `Get-NetFirewallRule`, `SeLoadDriverPrivilege`, `SeIncreaseBasePriorityPrivilege`, forward-only `SeSystemtimePrivilege`) without full `LocalSystem` shell access |
+| **Tier A** *(Unprivileged)* | OS group `rfkill` (no `video`/`audio`/`render`) + `/etc/udev/rules.d/90-ula.rules` + `:99` `ula-see` (`--tree`/`--widgets`/`--pane`/`--ocr`/`--som`), `ula-gui`, `ula-launch`, `ula-doc`, `ula-slice`, `ula-fs` | OS groups (`video`, `wheel`-excluded, `dialer`) + `/etc/devfs.rules` device ACLs + `:99` `ula-see`, `ula-gui`, `ula-launch`, `ula-doc`, `ula-slice`, `ula-fs` | Hidden `ula` user + non-privileged groups + unprivileged CLI/X11 probes (`ula-see` on XQuartz/`Xvfb`) | Local `ula` user + standard device read ACLs + non-elevated `winget`/`scoop` queries |
+| **Tier B** *(Zero-Root Scoped Capabilities — 6 Domains)* | **22 single-purpose binaries** in `/usr/local/libexec/ula/` hardened with `PR_SET_NO_NEW_PRIVS` + `Landlock LSM` + `seccomp-bpf` (`setcap` bits, POSIX-ACL `2750` `setgid` helpers for `ula-journal`/`ula-input-diag`/`ula-uinput`, and the Polkit-allowlisted `ula-svc`) | Capsicum-sandboxed helpers + narrow `doas` single-command read-only / link-only entries across B1–B6 (`dmesg`, `devinfo`/`acpidump`, `usbconfig`, `ifconfig`, `sockstat`, `pfctl -sr` RO, `kldload` from `/boot/kernel`, `mount -o ro,nosuid,noexec`, `rtprio`) | Unprivileged XPC helpers + TCC-scoped Accessibility/Screen Recording entitlements (`ula-see` `CGWindowList`/`AXUIElement`/ScreenCaptureKit, `CGEventPost`, `CGVirtualDisplay`) + unprivileged `ioreg`/`log show`/`pfctl -sr` RO/`networksetup`/`hdiutil attach -readonly` | Dedicated non-admin Windows service/token privileges (`ula-see` `EnumWindows`/UIAutomation/`PrintWindow`, `CreateDesktopW`, `IddCx`, Event Log reader scoped to non-Security channels, WMI/PnP/ACPI/SMART RO queries, `NetCfg`/read-only `Get-NetFirewallRule`, `SeLoadDriverPrivilege`, `SeIncreaseBasePriorityPrivilege`, forward-only `SeSystemtimePrivilege`) without full `LocalSystem` shell access |
 | **Tier C** *(Narrow Elevated Helpers)* | 6 discrete `/usr/local/libexec/ula/ula-*` binaries (`0700 root:root`) run only by `ula-tierc-broker` for `UID ulad` | Same 6 discrete helpers enumerated explicitly via `permit nopass ula as root cmd /usr/local/libexec/ula/<helper>` in `/etc/doas.conf` | 6 discrete privileged `launchd` XPC helpers (no arbitrary shell execution; Homebrew installs stay unprivileged where supported) | `ulad-svc` Named Pipe (`\\.\pipe\ula-tier-c`) exposing **only** 6 strict RPC verbs (`etc-snapshot`, `etc-patch`, `pkg-install`, `pkg-local`, `fw-install`, `cert-op`)—no raw `cmd.exe`/`powershell.exe` elevation |
 
 ---

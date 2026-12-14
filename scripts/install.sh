@@ -144,12 +144,19 @@ if [ "$DRY_RUN" -eq 1 ] || [ -z "$DESTDIR" ]; then
     if [ "$DRY_RUN" -eq 1 ] || ! id -u ula >/dev/null 2>&1; then
         run_cmd useradd --system --create-home --home-dir /home/ula --shell /bin/bash --gid ula ula
     fi
+    # Only rfkill. video/audio/render would let UID ula open camera
+    # (/dev/video*), framebuffer (/dev/fb*) and microphone (/dev/snd/pcm*)
+    # devices; sound/camera metadata comes from the ula-av-diag helper instead.
     if [ "$DRY_RUN" -eq 1 ]; then
-        run_cmd usermod -aG video,audio,render,rfkill ula
+        run_cmd usermod -aG rfkill ula
     else
-        for sgrp in video audio render rfkill; do
-            if getent group "$sgrp" >/dev/null 2>&1; then
-                usermod -aG "$sgrp" ula || true
+        if getent group rfkill >/dev/null 2>&1; then
+            usermod -aG rfkill ula || true
+        fi
+        # Upgrades: earlier installs added these groups.
+        for sgrp in video audio render; do
+            if id -nG ula 2>/dev/null | tr ' ' '\n' | grep -qx "$sgrp"; then
+                gpasswd -d ula "$sgrp" >/dev/null || true
             fi
         done
     fi
