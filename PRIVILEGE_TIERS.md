@@ -118,6 +118,13 @@ These commands run natively without `sudo` or capabilities:
 - **Binary**: `/usr/local/libexec/ula/ula-launch` (`root:ula` `0750`, unprivileged Tier A — zero `UID 0`, zero `setcap`).
 - **Purpose**: Lists `.desktop`/GUI binaries (`ula-launch list`) and spawns terminals/GUI apps (`kitty`, `xterm`, `dmenu_run`, `rofi`, browsers) strictly on `DISPLAY=:99` / `127.0.0.1:99` (`ula-launch run <app>`), cleanly closing the blind shortcut gap seen in `i3`.
 - **Hardcoded Safety Boundaries**: Enforces `PR_SET_NO_NEW_PRIVS`, locks targets strictly to `/usr/bin`, `/usr/local/bin`, `/bin` non-SUID regular files, strips sensitive env vars (`ULA_VAULT_PATH`, `LD_PRELOAD`), and hard-blocks shells (`bash`/`sh`/`fish`), escalators (`sudo`/`su`/`pkexec`), script interpreters (`python*`/`perl`/`node`), exfil tools (`curl`/`wget`/`ssh`/`nc`), and package/disk admin binaries (`exit 3`).
+- **Threat Model — the denylist is not a boundary**: Terminal emulators (`xterm`, `kitty`, `alacritty`) are allowed on purpose, and each one starts the user's login shell; `ula-gui type`/`key` can then type any command into it. Browsers and many GUI apps can also run programs. ULA therefore **assumes the AI has an arbitrary interactive shell as `UID ula` on `:99`**. The denylist only keeps routine steps in typed helpers, so they show up as named steps in the audit trail and in `reproduce.sh`; a command typed into a terminal is recorded only as `ula-gui` keystrokes and screenshots. Containment comes from what `UID ula` cannot do, whatever program it runs:
+  - no root path: no sudoers entry, Tier C helpers are `0700 root:root` and only `ula-tierc-broker` runs them, for `UID ulad` only, after the approval gate;
+  - polkit deny-by-default for `ula` (`configs/90-ula.rules.polkit`): only listed units and verbs, no `udisks2.*`, `set-time`, unit files or `pkexec`;
+  - no network except the `ulad` fetch proxy (nftables cgroup match on `ula-worker.slice`);
+  - no secrets: the vault and `operator.sock` are not readable by `ula`, and `ulad` scrubs vault values from every output it records;
+  - X11/VNC access control, so other local users cannot drive the `:99` shell.
+  Any new grant to `UID ula` (group, capability, polkit action, sudo rule) must be safe when used from that shell directly, not only through its helper.
 
 ---
 
@@ -147,7 +154,7 @@ These commands run natively without `sudo` or capabilities:
 | **B4: Net, Sockets, FW & BT** | `ula-bt-ctl` | `/usr/local/libexec/ula/ula-bt-ctl` | `root:ula` `0750` | `cap_net_admin=ep,cap_net_raw=ep` + `seccomp-bpf` (`AF_BLUETOOTH` only) | Reset `hci0`, query HCI firmware, run BLE/BR-EDR scan |
 | **B5: Storage, FS & Mounts** | `ula-smart-diag` | `/usr/local/libexec/ula/ula-smart-diag` | `root:ula` `0750` | `cap_sys_rawio=ep` + `seccomp-bpf` | Read-only SATA/NVMe/SAS SMART health, temps & error logs |
 | **B5: Storage, FS & Mounts** | `ula-fs-diag` | `/usr/local/libexec/ula/ula-fs-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock/ioctl header filter | Read unmounted UUIDs (`blkid`), superblocks, MD-RAID & LVM headers |
-| **B5: Storage, FS & Mounts** | `ula-mount-ctl` | `/usr/local/libexec/ula/ula-mount-ctl` | `root:ula` `0750` | *(not implemented)* root-side RO loopback (no udisks polkit grant) | Mount `.iso`/images/USB strictly under `/run/ula/mounts/<name>` (`ro,nosuid,nodev,noexec`) |
+| **B5: Storage, FS & Mounts** | `ula-mount-ctl` | `/usr/local/libexec/ula/ula-mount-ctl` | `root:root` `0700` | *(not implemented)* Tier C via `ula-tierc-broker`; RO loop/removable mounts (no udisks polkit grant) | Mount `.iso`/images/USB strictly under `/run/ula/mounts/<name>` (`ro,nosuid,nodev,noexec`) |
 | **B6: Input, RT & RTC Clock** | `ula-uinput` | `/usr/local/libexec/ula/ula-uinput` | `root:ula-uinput` `2750` + ACL `u:ula:rx` | `setgid ula-uinput` + Landlock (`/dev/uinput`) | Seat-isolated virtual **pointer** on `seat-ula` (`ffff:0099`; no keyboard) |
 | **B6: Input, RT & RTC Clock** | `ula-input-diag` | `/usr/local/libexec/ula/ula-input-diag` | `root:input` `2750` + ACL `u:ula:rx` | `setgid input` + `seccomp-bpf` (blocks `read`/`pread64`/`readv` on char major 13) | Physical input capability/quirk `ioctl` inspection (zero keylogging) |
 | **B6: Input, RT & RTC Clock** | `ula-rt-test` | `/usr/local/libexec/ula/ula-rt-test` | `root:ula` `0750` | `cap_sys_nice=ep` + `seccomp-bpf` | Real-time `SCHED_FIFO`/`SCHED_RR` audio latency test & `UID ula` nice |
@@ -315,7 +322,7 @@ These commands run natively without `sudo` or capabilities:
   - Reads **only** fixed-offset filesystem magic/superblock and LVM/MD header regions (`<= 1 MiB` metadata header offsets) and emits structured fields—never reads arbitrary disk sectors or unmounted user file contents.
 
 ##### 19. `/usr/local/libexec/ula/ula-mount-ctl`
-- **Mechanism & Confinement**: *(Not implemented yet.)* `0750 root:ula`. Must **not** use `udisks2` via polkit: polkit cannot force `ro`, and any `udisks2` grant is also usable by `UID ula` directly (`udisksctl mount` rw, outside `/run/ula/mounts/`). The polkit rule therefore denies all `udisks2.*` actions; the helper will mount validated read-only loopback images under `/run/ula/mounts/` through a mechanism that enforces the flags itself (for example a `ula-tierc-broker` verb).
+- **Mechanism & Confinement**: *(Not implemented yet.)* A Tier C helper (`0700 root:root`) run only by `ula-tierc-broker` on behalf of `ulad`, so the approval policy applies. It calls `mount(2)` itself with `ro,nosuid,nodev,noexec` and read-only loop devices, under `/run/ula/mounts/<name>` only. Must **not** use `udisks2` via polkit: polkit cannot force `ro`, and any `udisks2` grant is also usable by `UID ula` directly (`udisksctl mount` rw, outside `/run/ula/mounts/`), so the polkit rule denies all `udisks2.*` actions.
 - **Purpose**: Temporarily mounts vendor driver `.iso` images, rescue USB media, or loopback images so `ula` can extract firmware blobs or inspect packages.
 - **Allowed Arguments**: `mount <source-dev-or-iso> <name>`, `umount <name>`, `list`.
 - **Hardcoded Restrictions & What It Cannot Do**:
@@ -351,8 +358,9 @@ These commands run natively without `sudo` or capabilities:
 ##### 23. `/usr/local/libexec/ula/ula-time-ctl`
 - **Capability & Confinement**: `cap_sys_time=ep` + Landlock (`/dev/rtc0`, `/sys/class/rtc`) + `seccomp-bpf`.
 - **Purpose**: Reads hardware RTC clock (`/dev/rtc0`) on older machines with dead CMOS CR2032 batteries (which boot at `1970-01-01` or `2009-01-01` and fail `apt`/`pacman` GPG signatures and HTTPS TLS checks), triggers NTP sync (`timedatectl` / SNTP query via `ulad`), or steps system time forward to current network time.
-- **Allowed Arguments**: `--rtc-status`, `--sync-ntp`, `--step-forward <rfc3339-or-epoch>`.
+- **Allowed Arguments**: `--rtc-status`, `--sync-ntp`, `--step-forward <rfc3339-or-epoch>`, `--step-to-floor`.
 - **Hardcoded Restrictions & What It Cannot Do**:
+  - Forward steps are bounded: only to within ±300 s of the `ulad`-written `/run/ula/time-hint` (this boot), or, without a hint, only up to the known-good floor (compile time / `systemd-timesyncd` clock file). It cannot jump to an arbitrary future date, which would be irreversible.
   - Strictly **refuses backward time jumps** (`target_epoch <= current_epoch` is rejected) so `ula` can never roll back the system clock to bypass expired TLS/GPG certificates or forge audit timestamps.
 
 ---

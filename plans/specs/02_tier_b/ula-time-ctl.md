@@ -19,7 +19,7 @@ Reads `/dev/rtc0` hardware clock state on older machines with dead CMOS CR2032 b
 
 - **Capability**: `cap_sys_time=ep` (drops all other capabilities).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Permits read-only access strictly to `/dev/rtc0`, `/sys/class/rtc/rtc0`, `/run/dbus/system_bus_socket`, and `/etc/localtime`.
+- **Landlock LSM**: Permits read-only access strictly to `/dev/rtc0`, `/sys/class/rtc/rtc0`, `/run/dbus/system_bus_socket`, `/etc/localtime`, `/run/ula/time-hint` and `/var/lib/systemd/timesync/clock`.
 - **`seccomp-bpf` Policy**: Permits `clock_settime`/`settimeofday` and RTC read ioctls (`RTC_RD_TIME`); **blocks** `RTC_SET_TIME` arbitrary backward writes, `execve`, and all internet sockets (`AF_INET`/`AF_INET6`).
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
@@ -27,13 +27,17 @@ Reads `/dev/rtc0` hardware clock state on older machines with dead CMOS CR2032 b
 ```text
 ula-time-ctl --rtc-status
 ula-time-ctl --sync-ntp
-ula-time-ctl --step-forward <unix-epoch-or-rfc3339>
+ula-time-ctl --step-forward <unix-epoch-or-rfc3339>   # must match the bound in section 5
+ula-time-ctl --step-to-floor                         # no hint: step to the known-good floor
 ```
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
-- **Strict Forward-Only Time Monotonicity**: Compares `target_epoch` against `clock_gettime(CLOCK_REALTIME)` AND compile-time/last-known minimum epoch floor; **unconditionally rejects** backward time steps (`target_epoch <= current_epoch`) or jumps past reasonable bounds so `ula` can never roll back clocks to bypass expired TLS/GPG certificates or forge audit log timestamps.
-
+- **Strict Forward-Only Time Monotonicity**: **Unconditionally rejects** backward steps (`target_epoch <= current_epoch`, exit `3`) so `ula` can never roll back clocks to bypass expired TLS/GPG certificates or forge audit log timestamps.
+- **Bounded Forward Steps (no free choice of the future)**: a forward step cannot be undone by this helper, so stepping to an arbitrary future date (expiring every certificate, breaking TOTP, cron, log order) would be irreversible. The target must therefore come from a reference `ula` cannot forge:
+  1. **Trusted time hint**: `/run/ula/time-hint` (owned by `ulad`, mode `0644`; `ula` cannot write it), containing `epoch`, `source` and the `CLOCK_BOOTTIME` reading when it was taken. `ulad` writes it from the `Date` header of a certificate-verified HTTPS response of the LLM backend. A hint from an earlier boot is ignored. The helper computes `expected = epoch + (boottime_now - boottime_at_hint)` and accepts a target only within **±300 s** of `expected`.
+  2. **No valid hint**: the helper may only step to the **floor**, the later of its compile-time epoch and the mtime of `/var/lib/systemd/timesync/clock` (the same floor `systemd-timesyncd` uses), and only when the clock is below it. That is enough for TLS to work again so `--sync-ntp` or the hint can finish the job.
+  Any other target is rejected with exit `3`.
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
 - **Output**: `TIME_OK rtc="2009-01-01T00:00:14Z" sys_before="2009-01-01T00:00:18Z" sys_after="2026-11-18T18:20:00Z"`
@@ -51,4 +55,5 @@ ula-time-ctl --step-forward <unix-epoch-or-rfc3339>
 ## 8. Verification & Security Test Cases
 
 1. **Backward Jump Rejection Test**: Run `ula-time-ctl --step-forward 946684800` (year 2000); verify immediate exit `3` and untouched system clock.
-2. **Dead-CMOS Recovery Test**: Inside an isolated test namespace/VM with clock set to `2009-01-01`, step forward to `2026-11-18`; confirm `apt-get update` TLS/GPG verification subsequently succeeds.
+2. **Forward-Cap Test**: With no `/run/ula/time-hint`, run `ula-time-ctl --step-forward 4102444800` (year 2100) from a correct clock; verify exit `3`. With a hint, verify a target 301 s past `expected` exits `3` and a target 60 s past it succeeds. A hint file writable by `ula` or from a previous boot must be ignored.
+3. **Dead-CMOS Recovery Test**: Inside an isolated test namespace/VM with clock set to `2009-01-01` and no hint, run `--step-to-floor`, then (once `ulad` has written a hint) `--step-forward` to the hinted time; confirm `apt-get update` TLS/GPG verification subsequently succeeds.

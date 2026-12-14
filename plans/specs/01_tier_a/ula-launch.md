@@ -41,6 +41,8 @@ ula-launch [--display :99] [--dry-run] run <app> [-- args...]
   - Destructive/admin tools: `dd`, `mkfs*`, `fdisk`, `parted`, `wipefs`, `rm`, `mv`, `cp`, `chmod`, `chown`, `mount`, `umount`, `apt*`, `dpkg`, `pacman`, `yay`, `paru`, `systemctl`
 - **SUID/SGID Block**: Rejects any target carrying `S_ISUID` or `S_ISGID`.
 
+- **Threat Model**: The denylist is a legibility measure, not a security boundary. Allowed terminal emulators start a shell, `ula-gui type` can type into it, and GUI apps such as browsers can run programs, so ULA assumes the AI has an arbitrary shell as `UID ula`. Containment relies on what `UID ula` cannot do from any program (no root path, polkit deny-by-default, egress firewall, no vault access); see *Threat Model* under §2.8 in `PRIVILEGE_TIERS.md`. Do not add shells or terminal emulators to the denylist expecting it to contain the AI; doing so only removes the visible terminal the operator watches.
+
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
 - **Output**:

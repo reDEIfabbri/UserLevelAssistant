@@ -5,9 +5,9 @@
 | Attribute | Value |
 | :--- | :--- |
 | **Binary Path** | `/usr/local/libexec/ula/ula-mount-ctl` |
-| **Privilege Tier** | **Tier B front-end — mount performed root-side (design open)** |
-| **Owner : Group** | `root:ula` |
-| **Mode & POSIX ACL** | `0750` |
+| **Privilege Tier** | **Tier C — root, run only by `ula-tierc-broker` for `ulad`** (listed under Tier B domain B5 for discoverability) |
+| **Owner : Group** | `root:root` |
+| **Mode & POSIX ACL** | `0700` (like every Tier C helper; `ula` cannot execute it) |
 | **Cgroup Slice** | `ula-worker.slice` |
 | **Network Egress Policy** | Zero network access (`ula-worker.slice`, no `GID ula-net`) |
 
@@ -17,10 +17,11 @@ Temporarily mounts vendor driver `.iso` images, rescue USB media, or read-only d
 
 ## 3. Privilege & Kernel Self-Confinement Contract
 
-- **Privilege Mechanism** *(open design, not implemented)*: Must **not** rely on `udisks2` + polkit. Polkit authorizes the user, not the helper, so a `filesystem-mount`/`loop-setup` grant would let `UID ula` run `udisksctl mount` directly (read-write by default, outside `/run/ula/mounts/`); polkit cannot force `ro`. `90-ula.rules` therefore denies all `udisks2.*` actions for `ula`. The mount must be performed by a component that enforces `ro,nosuid,nodev,noexec` and the target path itself, e.g. a dedicated `ula-tierc-broker` verb requested through `ulad`.
+- **Privilege Mechanism**: A Tier C helper. `ulad` sends `ula-mount-ctl` jobs to `ula-tierc-broker`, which runs it as root inside `ula-worker.slice`; the approval policy applies as for every Tier C helper (`tier_c_all` asks the operator, `tier_c_pkg` and `auto` do not). The helper itself performs `mount(2)` with `MS_RDONLY|MS_NOSUID|MS_NODEV|MS_NOEXEC` and attaches images to a loop device with `LO_FLAGS_READ_ONLY`, so the flags do not depend on the caller.
+- **Why not udisks2 + polkit**: polkit authorizes the user, not the helper, so a `filesystem-mount`/`loop-setup` grant would let `UID ula` run `udisksctl mount` directly (read-write by default, outside `/run/ula/mounts/`); polkit cannot force `ro`. `90-ula.rules` therefore denies all `udisks2.*` actions for `ula`.
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Permits RW connect on `/run/dbus/system_bus_socket`, RO on `/proc/mounts` and validated source `.iso`/image paths, and bind/lookup under `/run/ula/mounts/`.
-- **`seccomp-bpf` Policy**: Allows `AF_UNIX` only; blocks `AF_INET`/`AF_INET6`/`AF_NETLINK` and `execve`.
+- **Landlock LSM**: RO on `/proc/mounts`, `/sys/block`, `/dev/loop-control`, `/dev/loop*` and the validated source; create/remove directories only under `/run/ula/mounts/`.
+- **`seccomp-bpf` Policy**: No sockets at all; blocks `execve`. `mount(2)` is only reached after the checks below.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
@@ -36,6 +37,8 @@ ula-mount-ctl list
 
 - **Mandatory Mount Flags**: Every mount passes `options=["ro", "nosuid", "nodev", "noexec"]`—rejecting `rw`, `suid`, `exec`, `dev`, or `bind` flags.
 - **Target Mountpoint Confinement**: Never mounts over `/etc`, `/usr`, `/bin`, `/var`, `/home`, or outside `/run/ula/mounts/<name>`.
+- **Accepted Sources**: a regular file (`.iso`/`.img`) under `/var/lib/ula/workspace/` that `ula` owns, opened with `O_NOFOLLOW` and checked by file descriptor; or a whole removable block device (`/sys/block/<dev>/removable` = `1`, USB/MMC bus). Fixed disks, device-mapper and LVM volumes are refused (exit `3`).
+- **Not Already in Use**: refuses a source that is mounted anywhere, is a swap device, or backs `/`.
 - **Zero Human Partition Inspection**: Refuses mounting partitions belonging to another user's `/home` or root OS backup volumes if flagged sensitive, and refuses formatting/modifying devices.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
@@ -47,12 +50,13 @@ ula-mount-ctl list
 
 | OS | Equivalent Mechanism |
 | :--- | :--- |
-| **Linux** | `/usr/local/libexec/ula/ula-mount-ctl` (root-side mount with enforced `ro,nosuid,nodev,noexec` (no udisks polkit grant)) |
+| **Linux** | `/usr/local/libexec/ula/ula-mount-ctl` (Tier C via `ula-tierc-broker`; enforced `ro,nosuid,nodev,noexec`, no udisks polkit grant) |
 | **FreeBSD / OpenBSD** | Narrow `doas` wrapper for `mount -o ro,nosuid,noexec` strictly into `/var/run/ula/mounts/*` |
 | **macOS** | Unprivileged `hdiutil attach -readonly -noexec -mountpoint /var/run/ula/mounts/<name>` |
 | **Windows** | `Mount-DiskImage -Access ReadOnly` (read-only ISO attachment) |
 
 ## 8. Verification & Security Test Cases
 
-1. **Read-Write & Over-Mount Block Test**: Verify `ula-mount-ctl mount /dev/loop0 /etc` fails with exit `2`/`3`, and verify `/proc/mounts` confirms `ro,nosuid,nodev,noexec` on valid mounts.
-2. **udisks Denial Test**: Confirm `udisksctl mount`, `udisksctl loop-setup` and `udisks2.format-volume` over System D-Bus as `UID ula` are all denied by `/etc/polkit-1/rules.d/90-ula.rules`.
+1. **Read-Write & Over-Mount Block Test**: Verify `ula-mount-ctl mount /dev/loop0 /etc` fails with exit `2`/`3`, that a fixed disk partition and a symlink to `/dev/sda` are refused with exit `3`, and verify `/proc/mounts` confirms `ro,nosuid,nodev,noexec` on valid mounts.
+2. **Direct-Call Denial Test**: As `UID ula`, executing `/usr/local/libexec/ula/ula-mount-ctl` fails with `EACCES`; through `ulad` the job waits for `ula approve` under `tier_c_all`.
+3. **udisks Denial Test**: Confirm `udisksctl mount`, `udisksctl loop-setup` and `udisks2.format-volume` over System D-Bus as `UID ula` are all denied by `/etc/polkit-1/rules.d/90-ula.rules`.
