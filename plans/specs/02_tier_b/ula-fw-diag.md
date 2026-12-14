@@ -20,7 +20,8 @@ Provides read-only inspection of host `nftables`, `iptables`, and `conntrack` st
 - **Capability**: `cap_net_admin=ep` (drops all other capabilities).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
 - **Landlock LSM**: Read-only access limited strictly to `/etc/nftables.conf` (metadata compare) and `/proc/net/nf_conntrack` *(read-only summary)*.
-- **`seccomp-bpf` Policy**: Restricts `NETLINK_NETFILTER` and `getsockopt` strictly to **read-only** queries (`NFT_MSG_GETTABLE`, `NFT_MSG_GETCHAIN`, `NFT_MSG_GETRULE`, `NFT_MSG_GETSET`, `IPCTNL_MSG_CT_GET`, `IPT_SO_GET_INFO`, `IPT_SO_GET_ENTRIES`). **Kills** process on any `NFT_MSG_NEW*`, `NFT_MSG_DEL*`, `IPT_SO_SET_REPLACE`, or `NETLINK_ROUTE` link modification, and blocks `execve` and `AF_INET`/`AF_INET6` traffic.
+- **`seccomp-bpf` Policy**: Allows `socket(AF_NETLINK, …, NETLINK_NETFILTER)` only (protocol argument checked), denies `setsockopt` with `IPT_SO_SET_REPLACE`/`IPT_SO_SET_ADD_COUNTERS` (option name checked), `AF_INET`/`AF_INET6` sockets and `NETLINK_ROUTE`.
+- **What seccomp cannot check**: netlink messages are passed by pointer, so seccomp cannot tell `NFT_MSG_GETRULE` from `NFT_MSG_DELRULE`, and `CAP_NET_ADMIN` lets the kernel accept both. Read-only is therefore enforced by structure: requests come from a fixed table of `GET` messages (or the fixed argv `nft list ruleset` / `nft list table <validated-name>`, never `-f` or user-supplied commands); the only AI-controlled input is a table name matching `^[A-Za-z0-9_-]{1,32}$`. Dumps are parsed after `CAP_NET_ADMIN` is dropped.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
@@ -32,7 +33,7 @@ ula-fw-diag --conntrack-summary
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
-- **Zero Rule Mutation**: `seccomp-bpf` guarantees at kernel level that `ula-fw-diag` can never add, flush, or reorder rules—making it impossible to weaken the Layer 4 `ula-worker.slice` Egress Firewall.
+- **Zero Rule Mutation**: `ula-fw-diag` only ever builds `GET` requests from fixed code, so CLI input cannot add, flush, or reorder rules. This is a code guarantee, not a kernel one (see section 3); the kernel-enforced part is that no iptables replace option or non-netfilter netlink family is reachable.
 - **Privacy in Conntrack Summary**: Aggregates conntrack by `(proto, state, dst_port, count)` rather than dumping human user source/destination browsing logs indiscriminately.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration

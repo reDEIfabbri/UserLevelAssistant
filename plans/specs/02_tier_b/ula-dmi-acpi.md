@@ -19,7 +19,7 @@ Reads root-only `0400` SMBIOS/DMI tables (motherboard chipset, BIOS date/revisio
 
 - **Capability**: `cap_dac_read_search=ep` (drops all other capabilities).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Read-only access restricted strictly to `/sys/firmware/dmi`, `/sys/firmware/acpi`, `/sys/firmware/efi`, and `/sys/devices/virtual/dmi/id`. Landlock denies `/etc/shadow`, `/etc/ula/secrets.vault`, and `/home/*`.
+- **Landlock LSM**: Read-only access restricted strictly to `/sys/firmware/dmi`, `/sys/firmware/acpi`, `/sys/devices/virtual/dmi/id`, and, for `--efi-vars`, single-file rules for `BootOrder-*`/`BootCurrent-*`/`Boot####-*` under `/sys/firmware/efi/efivars` (enumerated at runtime). Not the whole `efivars` directory: with `CAP_DAC_READ_SEARCH` that would expose vendor variables that are `0600` for a reason. Landlock denies `/etc/shadow`, `/etc/ula/secrets.vault`, and `/home/*`.
 - **`seccomp-bpf` Policy**: Read-only opens (`O_RDONLY`); blocks `O_WRONLY`/`O_RDWR` (blocks `efivarfs` mutations), `execve`, and all network sockets.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
@@ -36,7 +36,7 @@ ula-dmi-acpi --efi-vars [--boot-order]
 ## 5. Hardcoded Safety Denylists & Boundaries
 
 - **Hardware Serial/UUID Scrubbing**: Automatically redacts `product_serial`, `product_uuid`, `board_serial`, and `chassis_serial` before printing stdout so unique host tracking numbers are not leaked.
-- **No EFI Variable Mutation**: Strictly read-only (`efivarfs` write flags blocked by Landlock and `seccomp`).
+- **No EFI Variable Mutation**: Strictly read-only (Landlock read-only rules; seccomp `openat` only with `O_RDONLY`).
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 

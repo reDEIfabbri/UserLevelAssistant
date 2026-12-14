@@ -19,7 +19,7 @@ Reads `0700 root:root` DRM/KMS debugfs diagnostics (`/sys/kernel/debug/dri/<N>/*
 
 - **Capability**: `cap_dac_read_search=ep` (drops all other capabilities).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Read-only access restricted strictly to `/sys/kernel/debug/dri` and `/sys/class/drm`.
+- **Landlock LSM**: Read-only `/sys/class/drm`, plus **single-file rules** for an allowlist of debugfs text files per card (e.g. `i915_frequency_info`, `i915_hangcheck_info`, `amdgpu_pm_info`, `state`, `framebuffer` metadata), added at runtime. Never a rule for `/sys/kernel/debug/dri` as a whole: with `CAP_DAC_READ_SEARCH` that would expose `amdgpu_vram`/`amdgpu_gtt` (raw video memory, i.e. the operator's screen contents) and register dumps. Under kernel lockdown (confidentiality) debugfs is unavailable and the helper reports exit `4`.
 - **`seccomp-bpf` Policy**: Permits read-only opens (`O_RDONLY`); blocks `O_WRONLY`/`O_RDWR` (blocks writing debugfs fault-injection or GPU reset triggers), `execve`, and all network sockets.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
@@ -32,7 +32,7 @@ ula-gpu-diag --card <0..7> [--clocks | --edid | --hangcheck | --framebuffer]
 ## 5. Hardcoded Safety Denylists & Boundaries
 
 - **Debugfs Write / Fault-Injection Block**: Rejects opening `i915_wedged`, `amdgpu_gpu_recover`, `force_hang`, or any writable debugfs trigger.
-- **Zero Human Framebuffer Snooping**: Reads KMS plane metadata and state text only—never dumps raw scanout pixels from `seat0`'s physical display.
+- **Zero Human Framebuffer Snooping**: Reads KMS plane metadata and state text only; raw video-memory files are outside the Landlock rules, so the helper cannot dump `seat0`'s scanout pixels.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 

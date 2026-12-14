@@ -19,8 +19,9 @@ Reads `/dev/rtc0` hardware clock state on older machines with dead CMOS CR2032 b
 
 - **Capability**: `cap_sys_time=ep` (drops all other capabilities).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Permits read-only access strictly to `/dev/rtc0`, `/sys/class/rtc/rtc0`, `/run/dbus/system_bus_socket`, `/etc/localtime`, `/run/ula/time-hint` and `/var/lib/systemd/timesync/clock`.
-- **`seccomp-bpf` Policy**: Permits `clock_settime`/`settimeofday` and RTC read ioctls (`RTC_RD_TIME`); **blocks** `RTC_SET_TIME` arbitrary backward writes, `execve`, and all internet sockets (`AF_INET`/`AF_INET6`).
+- **Landlock LSM**: Permits read-only access strictly to `/dev/rtc0`, `/sys/class/rtc/rtc0`, `/etc/localtime`, `/run/ula/time-hint` and `/var/lib/systemd/timesync/clock`. (Landlock does not mediate `connect()`; `--sync-ntp` reaches `systemd-timesyncd` over `/run/dbus/system_bus_socket`, `AF_UNIX` only.)
+- **`seccomp-bpf` Policy**: Permits `clock_settime(CLOCK_REALTIME)` (clock id checked), and `ioctl` only with `RTC_RD_TIME`; **denies** `RTC_SET_TIME`, `settimeofday`, `adjtimex`/`clock_adjtime`, `execve`, and all internet sockets (`AF_INET`/`AF_INET6`).
+- **What the kernel cannot check**: the new time is a `struct timespec` passed by pointer, so forward-only and the ±300 s bound (section 5) are enforced by the helper's code, not by seccomp. The attack surface is kept to two parsed inputs (one timestamp argument, the `ulad`-owned hint file); polkit separately denies `timedate1.set-time`.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 

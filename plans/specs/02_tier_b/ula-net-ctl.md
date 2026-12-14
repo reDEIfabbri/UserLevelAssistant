@@ -19,7 +19,7 @@ Manages non-destructive physical/virtual link operations without `UID 0`: bringi
 
 - **Capability**: `cap_net_admin=ep` (drops all other capabilities).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Permits RO on `/sys/class/net` and RW strictly on whitelisted keys inside `/proc/sys/net/ipv4` and `/proc/sys/net/core`.
+- **Landlock LSM**: Permits RO on `/sys/class/net` and RW only through single-file rules for the whitelisted keys, added at runtime (for `conf.<iface>.rp_filter`, after the interface name is validated).
 - **`seccomp-bpf` Policy**: Restricts `socket(AF_NETLINK, ...)` **strictly** to `NETLINK_ROUTE` and `NETLINK_GENERIC` (`nl80211` + `ethtool`). **Kills** process on `NETLINK_NETFILTER`, `NETLINK_XFRM`, or `SO_SET_REPLACE` (protecting Layer 4 firewall rules from modification), and blocks `execve` and `AF_INET`/`AF_INET6` outbound streams.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
@@ -39,7 +39,7 @@ ula-net-ctl sysctl-test <whitelisted-key> <value>
 ## 5. Hardcoded Safety Denylists & Boundaries
 
 - **Layer 4 Egress Firewall Protection**: `seccomp-bpf` blocks `NETLINK_NETFILTER` and `iptables` socket options—`ula-net-ctl` can never add, alter, or flush firewall chains.
-- **No Tunnel / Interface Deletion**: Refuses creating outbound `tun`/`tap`/`wireguard` peer endpoints, renaming interfaces, or deleting virtual interfaces.
+- **No Tunnel / Interface Deletion** (code-enforced: `NETLINK_ROUTE` messages are passed by pointer, so seccomp cannot tell `RTM_NEWLINK` from `RTM_DELLINK`; the helper builds only the messages of its subcommands): Refuses creating outbound `tun`/`tap`/`wireguard` peer endpoints, renaming interfaces, or deleting virtual interfaces.
 - **Active SSH/Control Guard**: Warns or blocks `link-down` on the sole default-route interface when another management interface isn't up (unless overridden cleanly via operator policy).
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration

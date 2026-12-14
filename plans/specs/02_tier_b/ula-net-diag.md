@@ -20,7 +20,9 @@ Performs interface-bound network diagnostics without `UID 0`: ICMP echo (`ping -
 - **Capabilities**: `cap_net_raw=ep,cap_net_bind_service=ep` (drops all other capabilities).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
 - **Landlock LSM**: Read-only access limited strictly to `/sys/class/net`, `/etc/hosts`, and `/etc/resolv.conf`.
-- **`seccomp-bpf` + Socket Filters**: Allows `AF_INET`/`AF_INET6` `SOCK_RAW` (ICMP/ICMPv6 only), `AF_INET` `SOCK_DGRAM` bound strictly to port 68 (`dhcp-probe`), and `AF_PACKET` (`ETH_P_ARP` or `0x88cc` LLDP / CDP snap frames only). **Blocks** promiscuous `AF_PACKET` (`ETH_P_ALL`), `lo` sniffing, and arbitrary TCP/UDP exfiltration sockets.
+- **`seccomp-bpf` (socket creation)**: `socket()` arguments are plain integers, so seccomp can allow only `AF_INET`/`AF_INET6` `SOCK_RAW`/`SOCK_DGRAM` with protocol ICMP/ICMPv6, and `AF_PACKET` with protocol `ETH_P_ARP`, `ETH_P_IP` (`dhcp-probe`) or `0x88cc` (LLDP); `ETH_P_ALL` and TCP/UDP sockets are denied.
+- **Locked socket filters (receive side)**: the interface and protocol of a packet socket are set through `bind()`'s `sockaddr_ll`, which seccomp cannot read, and a later `bind()` can change them. So each `AF_PACKET` socket gets a classic-BPF filter matching only its frames (ARP; LLDP; IPv4 UDP to port 68), locked with `SO_LOCK_FILTER`, and then a second seccomp stage denies `socket`, `bind`, and `setsockopt(SO_ATTACH_FILTER|SO_DETACH_FILTER)`. The interface is validated (not `lo`) before the `bind()`.
+- **Transmit side is code-only**: a packet socket can send any frame, and frames bypass the `inet` egress rules of Layer 4 (including IP packets addressed to the gateway's MAC). Before `arp`, `dhcp-probe` and `lldp` are implemented, the egress firewall needs a `netdev` egress-hook rule that drops frames from `skuid ula` other than ARP, LLDP and DHCPDISCOVER. Until then those subcommands exit `4`. (UDP from `UID ula` is dropped by Layer 4, so `dhcp-probe` must use a packet socket.)
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
@@ -36,7 +38,7 @@ ula-net-diag lldp <iface> [--timeout <5..65>]
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
-- **Zero Loopback / User Traffic Sniffing**: Blocks binding `AF_PACKET` on `lo` or reading non-LLDP/non-ARP frames (cannot capture human operator HTTP/DNS/SSH packets).
+- **Zero Loopback / User Traffic Sniffing**: Refuses `lo`, and the locked socket filter drops non-LLDP/non-ARP/non-DHCP-reply frames in the kernel (cannot capture human operator HTTP/DNS/SSH packets).
 - **Non-Destructive DHCP**: `dhcp-probe` sends only `DHCPDISCOVER` and logs received `DHCPOFFER` parameters (`yiaddr`, `router`, `dns`, `mtu`) without sending `DHCPREQUEST` or altering active IP/routing tables.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration

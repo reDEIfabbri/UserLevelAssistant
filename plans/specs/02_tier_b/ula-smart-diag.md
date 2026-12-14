@@ -19,8 +19,11 @@ Queries drive SMART overall health, temperature, reallocated/pending sector coun
 
 - **Capability**: `cap_sys_rawio=ep` (drops all other capabilities).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Permits read-only opens strictly on `/dev/sd[a-z]`, `/dev/nvme[0-9]`, `/dev/nvme[0-9]n[0-9]`, and `/sys/block`.
-- **`seccomp-bpf` Policy**: Permits `openat` with `O_RDONLY` only; restricts `ioctl(2)` strictly to whitelisted read-only SMART/NVMe/ATA-Identify opcodes; **blocks** `pread`/`read` on block device fds (prevents reading raw disk sectors), blocks `write`/`pwrite`, `execve`, and all network sockets.
+- **Landlock LSM**: Read-only rule for `/sys/block` and a single-file rule for the one validated device node (added after validation); never `/dev` as a whole.
+- **What the kernel can and cannot check**: seccomp sees the `ioctl` request number (`SG_IO`, `NVME_IOCTL_ADMIN_CMD`, `HDIO_GET_IDENTITY`) but not the SCSI CDB / ATA command / NVMe opcode inside the struct it points to, and with `CAP_SYS_RAWIO` the kernel accepts any `SG_IO` command, including writes, `ATA SECURITY ERASE` and `FORMAT UNIT`. The opcode allowlist is therefore enforced by structure, not by seccomp:
+  - A **command child** forked right after argument validation holds the capability and the device fd. It sends only commands from a compile-time table selected by an enum (`health`, `attributes`, `error-log`, `identify`), never parses device data, and copies raw response bytes into a pipe. Its seccomp filter allows only `ioctl` with the three request numbers, `write` to the pipe fd (fd argument pinned), and `exit_group`; `read`/`pread64` (raw sectors), `openat` and `execve` are denied.
+  - The **parent** drops all capabilities before reading the pipe and parses the responses (device-controlled data, the realistic exploit surface) without capabilities or a device fd.
+- **`seccomp-bpf` Policy (parent)**: no `ioctl`, no network sockets, no `execve`.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
@@ -32,7 +35,7 @@ ula-smart-diag --device </dev/sdX|/dev/nvmeN> [--health] [--attributes] [--error
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
-- **Zero Raw Sector Reads or Disk Writes**: Never calls `pread`/`read` on block sectors, never issues `WRITE`, `FORMAT UNIT`, `ATA SECURITY ERASE`, `NVME FORMAT`, or firmware download ioctls.
+- **Zero Raw Sector Reads or Disk Writes**: The command child cannot call `read`/`pread64` (seccomp); it never issues `WRITE`, `FORMAT UNIT`, `ATA SECURITY ERASE`, `NVME FORMAT`, or firmware download ioctls.
 - **Zero Serial Exposure**: Masks drive serial strings (`[REDACTED_SERIAL]`) when sending output to `BrainBackend`.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration

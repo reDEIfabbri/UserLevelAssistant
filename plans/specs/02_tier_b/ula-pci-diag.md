@@ -17,10 +17,10 @@ Reads 256-byte and extended 4096-byte PCIe configuration space (`/sys/bus/pci/de
 
 ## 3. Privilege & Kernel Self-Confinement Contract
 
-- **Capability**: `cap_sys_rawio=ep` *(or read-only `cap_sys_admin=ep` fallback only if the running kernel restricts extended 4096B sysfs config reads to `CAP_SYS_ADMIN`; drops all other capabilities)*.
+- **Capability**: `cap_sys_admin=ep`, effective **only while opening** `config` files. The kernel returns more than the first 64 bytes of `/sys/bus/pci/devices/*/config` only if the file was opened with `CAP_SYS_ADMIN` (`file_ns_capable()` checks the opener's credentials), and `CAP_SYS_RAWIO` does not count. So the helper installs seccomp and Landlock first, raises `CAP_SYS_ADMIN` only for the `openat` calls of the requested devices, then drops every capability before the first `read`. Note: the current build is installed with `cap_sys_rawio`, which yields only the standard 64-byte header.
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
 - **Landlock LSM**: Read-only access restricted strictly to `/sys/bus/pci/devices` and `/sys/devices/pci*` (`config`, `vendor`, `device`, `current_link_speed`, `max_link_speed`, `aer_*`).
-- **`seccomp-bpf` Policy**: Allows `openat` strictly with `O_RDONLY`; blocks `O_WRONLY`/`O_RDWR`, `iopl`/`ioperm`, `execve`, and all network sockets.
+- **`seccomp-bpf` Policy** (installed before the capability is raised): Allows `openat` strictly with `O_RDONLY`; blocks `O_WRONLY`/`O_RDWR`, `mount`, `iopl`/`ioperm`, `bpf`, `perf_event_open`, `ptrace`, `execve`, and all network sockets.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 

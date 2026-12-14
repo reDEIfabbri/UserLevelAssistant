@@ -19,8 +19,9 @@ Recovers hung Bluetooth HCI controllers (`hci0` reset / power cycle), inspects c
 
 - **Capabilities**: `cap_net_admin=ep,cap_net_raw=ep` (drops all other capabilities).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Read-only access limited strictly to `/sys/class/bluetooth`, `/sys/bus/usb/devices`, and `/run/dbus/system_bus_socket`.
-- **`seccomp-bpf` + `HCI_FILTER`**: Restricts raw sockets strictly to `AF_BLUETOOTH` (`BTPROTO_HCI`); installs an in-kernel `setsockopt(SOL_HCI, HCI_FILTER, ...)` mask allowing only `HCI_EVENT_PKT` / `HCI_COMMAND_PKT` and **dropping all `HCI_ACLDATA_PKT` and `HCI_SCODATA_PKT`** frames. Blocks `AF_INET`/`AF_INET6`/`AF_PACKET` and `execve`.
+- **Landlock LSM**: Read-only access limited strictly to `/sys/class/bluetooth` and `/sys/bus/usb/devices`. (Landlock does not mediate `connect()` to a Unix socket; the helper needs no D-Bus, and seccomp denies `AF_UNIX`.)
+- **`seccomp-bpf` + `HCI_FILTER`**: Restricts raw sockets strictly to `AF_BLUETOOTH` (`BTPROTO_HCI`); installs an in-kernel `setsockopt(SOL_HCI, HCI_FILTER, ...)` mask allowing only `HCI_EVENT_PKT` / `HCI_COMMAND_PKT` and **dropping all `HCI_ACLDATA_PKT` and `HCI_SCODATA_PKT`** frames. Blocks `AF_INET`/`AF_INET6`/`AF_PACKET`/`AF_UNIX` and `execve`. After the filter is set, a second seccomp stage denies `setsockopt(SOL_HCI, HCI_FILTER)` (integer arguments), so the filter cannot be widened later.
+- **Code-only part**: `HCI_FILTER` limits what the socket *receives*. With `CAP_NET_RAW` the kernel accepts any HCI command the helper *sends* (including ones that read stored link keys or start pairing), so the command set (`HCI_Reset`, `Read_Local_Version_Information`, inquiry / LE scan) comes from a fixed table selected by subcommand; seccomp cannot inspect the packet.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 

@@ -19,7 +19,7 @@ Provides a single-purpose, passwordless service controller (`status`, `start`, `
 
 - **Privilege Mechanism**: Runs as `UID ula`, `GID ula` (`euid != 0`); sends D-Bus messages strictly to `org.freedesktop.systemd1` on `/run/dbus/system_bus_socket`, authorized non-interactively by `polkitd` (`/etc/polkit-1/rules.d/90-ula.rules`).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)`.
-- **Landlock LSM**: Permits RW connect strictly on `/run/dbus/system_bus_socket` and RO on `/etc/systemd/system`, `/usr/lib/systemd/system` (for unit existence validation).
+- **Landlock LSM**: RO on `/etc/systemd/system`, `/usr/lib/systemd/system` (for unit existence validation). Landlock does not mediate `connect()` to `/run/dbus/system_bus_socket`; that is fine, because polkit (below) is the boundary.
 - **`seccomp-bpf` Policy**: Permits `AF_UNIX` only; blocks `AF_INET`/`AF_INET6`/`AF_NETLINK` and `execve`.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation

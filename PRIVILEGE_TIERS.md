@@ -142,23 +142,23 @@ These commands run natively without `sudo` or capabilities:
 | **B1: Kernel, Crash & Locks** | `ula-proc-diag` | `/usr/local/libexec/ula/ula-proc-diag` | `root:ula` `0750` | *(not implemented)* `cap_sys_ptrace,cap_dac_read_search=p`, effective only in a directory-only scanner child (`--holders`); other modes capability-free | Open file lock holders (`dpkg`/`pacman`/dev), `D`-state stack, PSI |
 | **B2: Services & Journal** | `ula-journal` | `/usr/local/libexec/ula/ula-journal` | `root:systemd-journal` `2750` + ACL `u:ula:rx` | `setgid systemd-journal` + Landlock RO (`/var/log/journal`, `/run/log/journal`) | Filtered `--unit`/`--kernel`/`--boot` journal reader (blocks auth/human logs) |
 | **B2: Services & Journal** | `ula-svc` | `/usr/local/libexec/ula/ula-svc` | `root:ula` `0750` | System D-Bus `org.freedesktop.systemd1` + deny-by-default Polkit rule | Service lifecycle (`status`/`start`/`stop`/`restart`/`reload`) on polkit-allowlisted units only |
-| **B3: Board, ACPI, USB & Power** | `ula-pci-diag` | `/usr/local/libexec/ula/ula-pci-diag` | `root:ula` `0750` | `cap_sys_rawio=ep` *(or RO `cap_sys_admin=ep`)* + Landlock RO (`/sys/bus/pci/devices`) | Read PCIe extended 4096B config space (ASPM/AER/BARs) |
+| **B3: Board, ACPI, USB & Power** | `ula-pci-diag` | `/usr/local/libexec/ula/ula-pci-diag` | `root:ula` `0750` | `cap_sys_admin=ep`, effective only while opening `config` files (the kernel checks the opener), then dropped + Landlock RO (`/sys/bus/pci/devices`) | Read PCIe extended 4096B config space (ASPM/AER/BARs) |
 | **B3: Board, ACPI, USB & Power** | `ula-dmi-acpi` | `/usr/local/libexec/ula/ula-dmi-acpi` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock RO (`/sys/firmware/{dmi,acpi,efi}`) | Inspect SMBIOS/DMI, ACPI tables/GPE storms, RO EFI vars |
-| **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `/usr/local/libexec/ula/ula-usb-ctl` | `root:ula` `0750` | `cap_dac_override=ep` + Landlock (`/dev/bus/usb`, `/sys/bus/usb`) | Reset USB devices, toggle autosuspend, unbind/bind drivers |
+| **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `/usr/local/libexec/ula/ula-usb-ctl` | `root:ula` `0750` | `cap_dac_override=ep` + Landlock single-file write rules for the checked device only | Reset USB devices, toggle autosuspend, unbind/bind drivers |
 | **B3: Board, ACPI, USB & Power** | `ula-power-thermal` | `/usr/local/libexec/ula/ula-power-thermal` | `root:ula` `0750` | `cap_dac_override=ep,cap_sys_rawio=ep` + Landlock (`/sys/devices/system/cpu`, `pcie_aspm`, RO `msr`) | Read thermal/PROCHOT/RAPL MSRs; tune runtime governor/ASPM |
-| **B3: Board, ACPI, USB & Power** | `ula-gpu-diag` | `/usr/local/libexec/ula/ula-gpu-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock RO (`/sys/kernel/debug/dri`, `/sys/class/drm`) | Inspect GPU ring hangs, KMS clocks, debugfs & EDID state |
+| **B3: Board, ACPI, USB & Power** | `ula-gpu-diag` | `/usr/local/libexec/ula/ula-gpu-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock RO (`/sys/class/drm`, single-file rules for allowlisted debugfs text files; never `amdgpu_vram`) | Inspect GPU ring hangs, KMS clocks, debugfs & EDID state |
 | **B3: Board, ACPI, USB & Power** | `ula-kmod` | `/usr/local/libexec/ula/ula-kmod` | `root:root` `0700` | *(not implemented)* **Tier C** via `ula-tierc-broker`, always asks the operator; keeps only `CAP_SYS_MODULE` + Landlock RO (`/lib/modules`) | Load/reload installed `root:root` kernel modules with params |
 | **B4: Net, Sockets, FW & BT** | `ula-net-diag` | `/usr/local/libexec/ula/ula-net-diag` | `root:ula` `0750` | `cap_net_raw=ep,cap_net_bind_service=ep` | ICMP echo, ARP, Path-MTU blackhole probe, DHCP dry-run, LLDP/CDP |
 | **B4: Net, Sockets, FW & BT** | `ula-net-ctl` | `/usr/local/libexec/ula/ula-net-ctl` | `root:ula` `0750` | `cap_net_admin=ep` + Landlock (`/proc/sys/net/{ipv4,core}`) | Link up/down, Wi-Fi scan, ethtool, whitelisted net sysctl tests |
 | **B4: Net, Sockets, FW & BT** | `ula-sock-diag` | `/usr/local/libexec/ula/ula-sock-diag` | `root:ula` `0750` | `cap_sys_ptrace,cap_dac_read_search=ep`, effective only in a directory-only scanner child; parent capability-free + Landlock | Map listening/active sockets to owning PID/unit (`NETLINK_SOCK_DIAG`) |
 | **B4: Net, Sockets, FW & BT** | `ula-fw-diag` | `/usr/local/libexec/ula/ula-fw-diag` | `root:ula` `0750` | `cap_net_admin=ep` + `seccomp-bpf` RO netlink filter | Read-only `nftables`/`iptables`/conntrack ruleset & counter dump |
 | **B4: Net, Sockets, FW & BT** | `ula-bt-ctl` | `/usr/local/libexec/ula/ula-bt-ctl` | `root:ula` `0750` | `cap_net_admin=ep,cap_net_raw=ep` + `seccomp-bpf` (`AF_BLUETOOTH` only) | Reset `hci0`, query HCI firmware, run BLE/BR-EDR scan |
-| **B5: Storage, FS & Mounts** | `ula-smart-diag` | `/usr/local/libexec/ula/ula-smart-diag` | `root:ula` `0750` | `cap_sys_rawio=ep` + `seccomp-bpf` | Read-only SATA/NVMe/SAS SMART health, temps & error logs |
-| **B5: Storage, FS & Mounts** | `ula-fs-diag` | `/usr/local/libexec/ula/ula-fs-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock/ioctl header filter | Read unmounted UUIDs (`blkid`), superblocks, MD-RAID & LVM headers |
+| **B5: Storage, FS & Mounts** | `ula-smart-diag` | `/usr/local/libexec/ula/ula-smart-diag` | `root:ula` `0750` | `cap_sys_rawio=ep` in a command child that sends only fixed commands and never parses; capless parent parses | Read-only SATA/NVMe/SAS SMART health, temps & error logs |
+| **B5: Storage, FS & Mounts** | `ula-fs-diag` | `/usr/local/libexec/ula/ula-fs-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock rule for the one validated block node + seccomp `pread64` offset cap (1 MiB) | Read unmounted UUIDs (`blkid`), superblocks, MD-RAID & LVM headers |
 | **B5: Storage, FS & Mounts** | `ula-mount-ctl` | `/usr/local/libexec/ula/ula-mount-ctl` | `root:root` `0700` | *(not implemented)* Tier C via `ula-tierc-broker`; RO loop/removable mounts (no udisks polkit grant) | Mount `.iso`/images/USB strictly under `/run/ula/mounts/<name>` (`ro,nosuid,nodev,noexec`) |
 | **B6: Input, RT & RTC Clock** | `ula-uinput` | `/usr/local/libexec/ula/ula-uinput` | `root:ula-uinput` `2750` + ACL `u:ula:rx` | `setgid ula-uinput` + Landlock (`/dev/uinput`) | Seat-isolated virtual **pointer** on `seat-ula` (`ffff:0099`; no keyboard) |
 | **B6: Input, RT & RTC Clock** | `ula-input-diag` | `/usr/local/libexec/ula/ula-input-diag` | `root:input` `2750` + ACL `u:ula:rx` | *(not implemented)* `setgid input`; one open, drop `egid`, then ioctl-only `seccomp-bpf` (no read-type syscalls, no `EVIOCGKEY`/`EVIOCGSW`) | Physical input capability/quirk `ioctl` inspection (zero keylogging) |
-| **B6: Input, RT & RTC Clock** | `ula-rt-test` | `/usr/local/libexec/ula/ula-rt-test` | `root:ula` `0750` | `cap_sys_nice=ep` + `seccomp-bpf` | Real-time `SCHED_FIFO`/`SCHED_RR` audio latency test & `UID ula` nice |
+| **B6: Input, RT & RTC Clock** | `ula-rt-test` | `/usr/local/libexec/ula/ula-rt-test` | `root:ula` `0750` | `cap_sys_nice=ep` (dropped after setup) + `seccomp-bpf` pinning `setpriority`/`ioprio_set` to the validated PID | Real-time `SCHED_FIFO`/`SCHED_RR` audio latency test & `UID ula` nice |
 | **B6: Input, RT & RTC Clock** | `ula-av-diag` | `/usr/local/libexec/ula/ula-av-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep` + Landlock per-file (`/dev/snd/controlC*`, `/dev/video*`; never PCM/framebuffer) + phase-2 ioctl-only `seccomp-bpf` | Sound card, mixer, jack and camera metadata; cannot capture audio or images |
 | **B6: Input, RT & RTC Clock** | `ula-time-ctl` | `/usr/local/libexec/ula/ula-time-ctl` | `root:ula` `0750` | `cap_sys_time=ep` + Landlock (`/dev/rtc0`) | Read `/dev/rtc0`, trigger NTP sync, forward-only clock step |
 
@@ -219,7 +219,7 @@ These commands run natively without `sudo` or capabilities:
 #### Domain B3 — Motherboard, BIOS/ACPI, PCIe, USB Quirks, GPU Debugfs & Power/Thermals
 
 ##### 6. `/usr/local/libexec/ula/ula-pci-diag`
-- **Capability & Confinement**: `cap_sys_rawio=ep` *(or minimal read-only `cap_sys_admin=ep` wrapper if the running kernel requires `CAP_SYS_ADMIN` for extended 4096-byte PCIe config space reads)* + Landlock RO (`/sys/bus/pci/devices`) + `seccomp-bpf`.
+- **Capability & Confinement**: `cap_sys_admin=ep`, raised only for the `openat` of the requested `config` files and dropped before the first read (the kernel decides the readable size from the opener's credentials; `CAP_SYS_RAWIO` yields only 64 bytes) + Landlock RO (`/sys/bus/pci/devices`) + `seccomp-bpf` installed first.
 - **Purpose**: Read-only inspection of `/sys/bus/pci/devices/*/config` (256-byte and 4096-byte PCIe config space for ASPM, AER, L1 substates, and BAR allocation on older motherboards—matching `lspci -vvv`).
 - **Allowed Arguments**: `--device <BDF>` (e.g., `0000:03:00.0`) or `--all`.
 - **Hardcoded Restrictions & What It Cannot Do**:
@@ -235,21 +235,21 @@ These commands run natively without `sudo` or capabilities:
   - Strictly `O_RDONLY`; never writes EFI boot variables (`efivarfs` writes blocked) or ACPI overrides.
 
 ##### 8. `/usr/local/libexec/ula/ula-usb-ctl`
-- **Capability & Confinement**: `cap_dac_override=ep` + Landlock (`/dev/bus/usb`, `/sys/bus/usb`) + `seccomp-bpf`.
+- **Capability & Confinement**: `cap_dac_override=ep` + Landlock (read-only `/sys/bus/usb`; write rules added only for the one checked device node, its `power/control`, or a validated non-HID, non-hub driver's `bind`/`unbind`) + `seccomp-bpf`.
 - **Purpose**: Issues `USBDEVFS_RESET` ioctls on flaky USB Wi-Fi/BT dongles, audio DACs, serial adapters, or tuners (`<bus>:<dev>`), toggles `/sys/bus/usb/devices/*/power/control` (`on` vs `auto` USB autosuspend), and triggers sysfs driver `unbind`/`bind`.
 - **Allowed Arguments**: `reset <bus:dev>`, `autosuspend <bus-port> <on|auto>`, `rebind <bus-port> <driver>`.
 - **Hardcoded Restrictions & What It Cannot Do**:
-  - Queries sysfs device/interface descriptors before acting and **hard-blocks** `bInterfaceClass == 0x03` (USB HID keyboards/mice on `seat0`) and any USB mass-storage device backing a mounted filesystem.
+  - Queries sysfs device/interface descriptors before acting and **hard-blocks** `bInterfaceClass == 0x03` (USB HID keyboards/mice on `seat0`), `0x09` hubs (a hub reset cuts off every downstream keyboard), the `usbhid`/`hid-generic`/`hub`/`usb` drivers, and any USB mass-storage device backing a mounted filesystem.
 
 ##### 9. `/usr/local/libexec/ula/ula-power-thermal`
-- **Capability & Confinement**: `cap_dac_override=ep,cap_sys_rawio=ep` + Landlock (`/sys/devices/system/cpu`, `/sys/module/pcie_aspm`, `/sys/class/powercap`, RO `/dev/cpu/*/msr`) + `seccomp-bpf`.
+- **Capability & Confinement**: `cap_dac_override=ep,cap_sys_rawio=ep` + Landlock (`/sys/devices/system/cpu`, `/sys/module/pcie_aspm`, `/sys/class/powercap`, RO per-CPU `/dev/cpu/<n>/msr` rules, so MSR fds are never writable) + `seccomp-bpf`.
 - **Purpose**: Reads CPU thermal throttling MSRs (`IA32_THERM_STATUS` / `PROCHOT`, package C-states, RAPL watts) and tests runtime CPU scaling governors (`performance`, `schedutil`, `powersave`), turbo boost, or PCIe ASPM policy (`/sys/module/pcie_aspm/parameters/policy`).
 - **Allowed Arguments**: `--thermal`, `--governor <gov>`, `--turbo <0|1>`, `--aspm <default|performance|powersave|powersupersave>`.
 - **Hardcoded Restrictions & What It Cannot Do**:
   - Opens `/dev/cpu/*/msr` strictly `O_RDONLY` (never writes MSRs, voltage, or overclock registers); sysfs writes are restricted solely to whitelisted governor, turbo, and ASPM policy files.
 
 ##### 10. `/usr/local/libexec/ula/ula-gpu-diag`
-- **Capability & Confinement**: `cap_dac_read_search=ep` + Landlock RO (`/sys/kernel/debug/dri`, `/sys/class/drm`) + `seccomp-bpf`.
+- **Capability & Confinement**: `cap_dac_read_search=ep` + Landlock RO (`/sys/class/drm` and single-file rules for allowlisted debugfs text files; a rule for all of `/sys/kernel/debug/dri` would expose raw video memory) + `seccomp-bpf`.
 - **Purpose**: Inspects `0700 root:root` DRM/KMS debugfs nodes for GPU ring hangs, active framebuffer planes, clock frequencies (`i915_frequency_info`, `radeon_pm_info`, `amdgpu_pm_info`), and raw connector EDID errors on older GPUs.
 - **Allowed Arguments**: `--card <N>`, `--clocks`, `--edid`, `--hangcheck`.
 - **Hardcoded Restrictions & What It Cannot Do**:
@@ -269,12 +269,12 @@ These commands run natively without `sudo` or capabilities:
 #### Domain B4 — Networking, Port Ownership, Read-Only Firewall Diagnostics & Bluetooth HCI
 
 ##### 12. `/usr/local/libexec/ula/ula-net-diag` *(Expanded)*
-- **Capability & Confinement**: `cap_net_raw=ep,cap_net_bind_service=ep` + `PR_SET_NO_NEW_PRIVS` + `seccomp-bpf`.
+- **Capability & Confinement**: `cap_net_raw=ep,cap_net_bind_service=ep` + `PR_SET_NO_NEW_PRIVS` + `seccomp-bpf` (socket family/protocol) + locked classic-BPF receive filters on packet sockets (`SO_LOCK_FILTER`, then no further `bind`/`setsockopt`).
 - **Purpose**: Performs ICMP echo (`ping -I <iface>`), ARP/neighbor link-layer checks, Path-MTU (`IP_PMTUDISC_DO`) blackhole discovery (for broken PPPoE/WireGuard/router MTUs), non-destructive port-68 DHCP `DHCPOFFER` dry-run discovery, and passive LLDP/CDP switch-port discovery while confined inside `ula-worker.slice`.
 - **Allowed Arguments**: `ping -I <iface> [-c <N>] [-W <sec>] <target>`, `arp <iface> <target>`, `pmtud -I <iface> <target>`, `dhcp-probe <iface>`, `lldp <iface> [--timeout <sec>]`.
 - **Hardcoded Restrictions & What It Cannot Do**:
   - Blocks raw packet capture (`AF_PACKET` sniffing) on `lo` or non-LLDP/DHCP user traffic; `dhcp-probe` never sends `DHCPREQUEST` or alters active routes/IPs.
-  - Cannot inject spoofed TCP/UDP payloads or bypass Layer 4 firewall policies.
+  - Packet sockets bypass the `inet` egress rules, and what they send is code-enforced only; `arp`, `dhcp-probe` and `lldp` stay disabled (exit `4`) until a `netdev` egress rule drops `skuid ula` frames other than ARP, LLDP and DHCPDISCOVER.
 
 ##### 13. `/usr/local/libexec/ula/ula-net-ctl`
 - **Capability & Confinement**: `cap_net_admin=ep` + Landlock (`/proc/sys/net/ipv4`, `/proc/sys/net/core`) + `seccomp-bpf`.
@@ -292,11 +292,11 @@ These commands run natively without `sudo` or capabilities:
   - Cannot open `/proc/<pid>/{environ,mem,maps,auxv}` or any regular file while capabilities are effective, and never reads socket payloads. (The scan runs before Landlock because a Landlock domain also blocks ptrace-mode access to `/proc/<pid>/fd` of every outside process; until 2026-12-14 that hid every socket owner.)
 
 ##### 15. `/usr/local/libexec/ula/ula-fw-diag`
-- **Capability & Confinement**: `cap_net_admin=ep` + `seccomp-bpf` (read-only netlink filter permitting only `NFT_MSG_GET*`, `SO_GET_INFO`/`SO_GET_ENTRIES`, and `NFNL_SUBSYS_CTNETLINK` `IPCTNL_MSG_CT_GET`) + Landlock.
+- **Capability & Confinement**: `cap_net_admin=ep` + `seccomp-bpf` (netlink family limited to `NETLINK_NETFILTER`, iptables `SO_SET_*` options denied) + Landlock. seccomp cannot read netlink payloads, so `GET`-only is enforced by fixed request code, not by the kernel.
 - **Purpose**: Read-only host firewall inspector dumping active `nftables`/`iptables` rulesets, packet/byte drop counters, and conntrack summaries so `ula` can diagnose why host firewall rules are dropping LAN or service traffic without opening mutation capability in `ula-net-ctl`.
 - **Allowed Arguments**: `--nft`, `--iptables`, `--conntrack-summary`.
 - **Hardcoded Restrictions & What It Cannot Do**:
-  - Kernel `seccomp-bpf` kills the process on any `NFT_MSG_NEW*`/`NFT_MSG_DEL*` or `SO_SET_REPLACE` call—zero ability to add, modify, or flush Layer 4 Egress Firewall or host firewall rules.
+  - Builds only `GET` requests from fixed code (the only AI input is a validated table name), so it cannot add, modify, or flush Layer 4 Egress Firewall or host firewall rules; seccomp additionally denies iptables `SO_SET_REPLACE` and non-netfilter netlink families.
 
 ##### 16. `/usr/local/libexec/ula/ula-bt-ctl`
 - **Capability & Confinement**: `cap_net_admin=ep,cap_net_raw=ep` + `seccomp-bpf` (restricts sockets strictly to `AF_BLUETOOTH` / `BTPROTO_HCI`) + Landlock RO (`/sys/class/bluetooth`).
@@ -310,7 +310,7 @@ These commands run natively without `sudo` or capabilities:
 #### Domain B5 — Storage SMART, Filesystem Superblocks & Safe Diagnostic Mounts *(Compensating for Banning `disk`)*
 
 ##### 17. `/usr/local/libexec/ula/ula-smart-diag`
-- **Capability & Confinement**: `cap_sys_rawio=ep` + `seccomp-bpf` (allows only read-only SMART/NVMe admin ioctls).
+- **Capability & Confinement**: `cap_sys_rawio=ep` held only by a command child that sends commands from a fixed table and never parses device data (seccomp: three `ioctl` request numbers, `write` to its pipe, no `read`/`pread64`); the parent drops all capabilities and parses. seccomp cannot inspect the CDB/opcode behind `SG_IO`, hence the split.
 - **Purpose**: Queries disk SMART health attributes, error counters, and temperatures on older SATA/NVMe/SAS drives without adding `ula` to the `disk` group.
 - **Allowed Arguments**: `--device /dev/sdX` or `/dev/nvmeXnY`, `--health`, `--attributes`.
 - **Hardcoded Restrictions & What It Cannot Do**:
@@ -318,7 +318,7 @@ These commands run natively without `sudo` or capabilities:
   - Blocks raw block-sector reads (`pread`) and all block writes (`pwrite`), ATA security erase, and firmware flashing.
 
 ##### 18. `/usr/local/libexec/ula/ula-fs-diag`
-- **Capability & Confinement**: `cap_dac_read_search=ep` + Landlock RO (`/dev`, `/sys/block`, `/sys/fs`) + `seccomp-bpf`.
+- **Capability & Confinement**: `cap_dac_read_search=ep` + Landlock RO (`/sys/block`, `/sys/fs`, and a single-file rule for the one validated block node; never all of `/dev`, which with this capability would expose `/dev/input/event*` keystrokes) + `seccomp-bpf` (block fd: only `pread64` with `offset + count <= 1 MiB`).
 - **Purpose**: Inspects unmounted partition UUIDs/labels (`blkid`-style probing), ext4/XFS/Btrfs superblock health & error counts (`tune2fs -l`, `btrfs device stats`), MD-RAID sync state, and LVM PV/VG/LV headers without adding `ula` to `disk`.
 - **Allowed Arguments**: `--probe <dev>`, `--superblock <dev>`, `--raid`, `--lvm`.
 - **Hardcoded Restrictions & What It Cannot Do**:
@@ -352,7 +352,7 @@ These commands run natively without `sudo` or capabilities:
   - Cannot read input events, poll held keys/switches/LEDs/multitouch slots (`EVIOCGKEY`, `EVIOCGSW`, `EVIOCGLED`, `EVIOCGMTSLOTS` denied) or grab a device; `EVIOCGABS` current `value` is zeroed and never printed.
 
 ##### 22. `/usr/local/libexec/ula/ula-rt-test`
-- **Capability & Confinement**: `cap_sys_nice=ep` + `seccomp-bpf` (no `execve`, no network sockets).
+- **Capability & Confinement**: `cap_sys_nice=ep` + `seccomp-bpf` (no `execve`, no network sockets; `setpriority`/`ioprio_set` pinned to the validated PID and value; scheduler syscalls denied once the test thread is set up and the capability dropped, since the priority is passed by pointer).
 - **Purpose**: Runs `SCHED_FIFO` / `SCHED_RR` real-time scheduling latency benchmarks (`cyclictest`-style IRQ latency probe for PipeWire/JACK xrun debugging) and adjusts `nice`/`ioprio` of `UID ula` worker audio/build jobs.
 - **Allowed Arguments**: `latency-probe [--duration <sec>] [--prio <1..80>]`, `renice <pid> <val>`.
 - **Hardcoded Restrictions & What It Cannot Do**:

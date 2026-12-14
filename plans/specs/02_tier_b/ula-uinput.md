@@ -20,7 +20,7 @@ Creates a kernel-level virtual relative **mouse** (no keyboard) via `/dev/uinput
 - **Mechanism**: Executes with `egid == ula-uinput` (`2750` + `u:ula:rx` ACL; `UID ula` is never added to `ula-uinput` or `input`).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` immediately after opening `/dev/uinput` (with `O_WRONLY | O_NONBLOCK`) and drops effective group privileges.
 - **Landlock LSM**: Permits write-only opens strictly on `/dev/uinput` (and RO on `/run/ula/` for target `evemu` scripts); blocks `/dev/input/event*` completely.
-- **`seccomp-bpf` Policy**: Permits `write`/`ioctl` on the `/dev/uinput` fd (`UI_DEV_SETUP`, `UI_DEV_CREATE`, `UI_SET_EVBIT`, `UI_SET_KEYBIT`, `UI_SET_RELBIT`), blocks `openat` on `/dev/input/event*`, blocks `read(2)` on input devices, blocks `execve`, and blocks all network sockets.
+- **`seccomp-bpf` Policy**: Permits `ioctl` only with the uinput request numbers (`UI_DEV_SETUP`, `UI_DEV_CREATE`, `UI_DEV_DESTROY`, `UI_SET_EVBIT`, `UI_SET_KEYBIT`, `UI_SET_RELBIT`); blocks `execve` and all network sockets. Not opening `/dev/input/event*` is enforced by Landlock (seccomp cannot see paths), and `/dev/uinput` is opened `O_WRONLY`, so it cannot be read from.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 

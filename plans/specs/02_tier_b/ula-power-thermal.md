@@ -20,7 +20,8 @@ Diagnoses CPU thermal throttling (`IA32_THERM_STATUS` / `PROCHOT`), package C-st
 - **Capabilities**: `cap_dac_override=ep,cap_sys_rawio=ep` (drops all other capabilities).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
 - **Landlock LSM**: Permits RO on `/dev/cpu/*/msr`, `/sys/class/powercap`, `/sys/class/thermal`, `/sys/class/hwmon`, and RW **only** on `/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor`, `/sys/devices/system/cpu/intel_pstate/no_turbo`, `/sys/devices/system/cpu/cpufreq/boost`, and `/sys/module/pcie_aspm/parameters/policy`.
-- **`seccomp-bpf` Policy**: Permits `openat` on `/dev/cpu/*/msr` strictly with `O_RDONLY` (never `O_WRONLY`/`O_RDWR`); blocks `execve` and all network sockets.
+- **MSR read-only is enforced by Landlock**: `/dev/cpu/<n>/msr` gets read-only rules (one per CPU, enumerated at runtime; Landlock has no wildcards), so an MSR fd can never be opened for writing, and the kernel refuses `pwrite` and `X86_IOC_WRMSR_REGS` on a read-only fd. (seccomp cannot see paths, so it cannot restrict opens per file.)
+- **`seccomp-bpf` Policy**: Blocks `execve`, all network sockets, `iopl`/`ioperm`.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
@@ -33,7 +34,7 @@ ula-power-thermal --aspm <default|performance|powersave|powersupersave>
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
-- **Zero MSR Writes**: Hard-forbids `pwrite`/`write` on `/dev/cpu/*/msr`—cannot alter CPU voltage, undervolt offsets, overclock multipliers, or microcode registers.
+- **Zero MSR Writes**: MSR nodes are only ever open read-only (Landlock)—cannot alter CPU voltage, undervolt offsets, overclock multipliers, or microcode registers.
 - **Whitelisted Sysfs Targets**: Rejects arbitrary sysfs file paths; only the 4 explicit power/governor sysfs knobs may be written.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration

@@ -19,8 +19,9 @@ Recovers hung USB Wi-Fi/Bluetooth dongles, USB audio DACs, serial adapters, and 
 
 - **Capability**: `cap_dac_override=ep` (drops all other capabilities).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Access restricted strictly to `/dev/bus/usb` (ioctl reset), `/sys/bus/usb/devices` (`power/control`, `bInterfaceClass`, `authorized`), `/sys/bus/usb/drivers` (`bind`/`unbind`), and RO `/proc/mounts` (for mounted storage safety checks).
-- **`seccomp-bpf` Policy**: Blocks `execve`, all network socket creation, and restricts ioctl on `/dev/bus/usb/*` strictly to `USBDEVFS_RESET`.
+- **Landlock LSM**: Read-only `/sys/bus/usb/devices` and `/proc/mounts` for the checks; write access only through **single-file rules added after the checks pass**: the one validated `/dev/bus/usb/BBB/DDD` node (reset), that device's `power/control` (autosuspend), or `/sys/bus/usb/drivers/<driver>/{bind,unbind}` for a validated driver. With `CAP_DAC_OVERRIDE`, a directory-wide rule would let the helper de-authorize or unbind any device, including the operator's keyboard, so the HID protection would only be a code check.
+- **Driver and class denylist (before any rule is added)**: `usbhid`, `hid-generic`, `usbkbd`, `usbmouse`, `hub` and `usb` (the core device driver) are refused for `rebind`; class `0x03` (HID) and `0x09` (hub: a reset or unbind cuts off every downstream device, keyboards included) are refused for `reset`/`rebind`/`authorized`. Note: `unbind` takes an interface name, so a non-HID driver's `unbind` file cannot detach a HID interface (that interface is bound to `usbhid`).
+- **`seccomp-bpf` Policy**: Blocks `execve`, all network socket creation, and allows `ioctl` only with `USBDEVFS_RESET` (request number checked).
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
@@ -35,7 +36,7 @@ ula-usb-ctl rebind <bus-port> <driver>
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
-- **USB HID Protection**: Inspects every interface `bInterfaceClass` under `<bus-port>:*/bInterfaceClass` before acting; **hard-blocks** `0x03` (USB HID keyboards, mice, touchscreens) so `ula` can never reset or disrupt the human operator's physical input devices.
+- **USB HID Protection**: Inspects every interface `bInterfaceClass` under `<bus-port>:*/bInterfaceClass` before acting; **hard-blocks** `0x03` (USB HID keyboards, mice, touchscreens) and `0x09` hubs, and the Landlock rules cover only the checked device so `ula` can never reset or disrupt the human operator's physical input devices.
 - **Mounted Mass-Storage Protection**: Hard-blocks `0x08` (USB mass storage) whenever any partition on that USB target is currently mounted in `/proc/mounts` (prevents filesystem corruption).
 - **No Raw URB Bulk/Control Sniffing**: Only issues `USBDEVFS_RESET` (never `USBDEVFS_SUBMITURB` to read/snoop device traffic).
 

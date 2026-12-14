@@ -20,7 +20,8 @@ Measures real-time `SCHED_FIFO` / `SCHED_RR` wake-up latency (`cyclictest`-style
 - **Capability**: `cap_sys_nice=ep` (drops all other capabilities).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
 - **Landlock LSM**: Permits read-only access strictly to `/proc/<pid>/status`, `/sys/kernel/realtime`, and `/dev/cpu_dma_latency` *(optional read-only check)*.
-- **`seccomp-bpf` Policy**: Permits `sched_setscheduler`, `sched_setattr`, `setpriority`, `ioprio_set`, `clock_nanosleep`, and `clock_gettime`; blocks `execve`, all network sockets, and blocks `sched_setscheduler` with priority `> 80`.
+- **`seccomp-bpf` Policy**: Blocks `execve` and all network sockets. The RT priority sits in a `struct sched_param`/`sched_attr` passed by pointer, which seccomp cannot read, so the ceiling is enforced by order instead: the test thread's policy is set once from the validated `--prio`, then `CAP_SYS_NICE` is dropped and a second seccomp stage denies `sched_setscheduler`, `sched_setparam` and `sched_setattr` before the measured loop runs.
+- **Pinned targets for `renice`/`ioprio`**: with `CAP_SYS_NICE` the kernel lets `setpriority`/`ioprio_set` act on **any** process, so the same-UID check alone would be code-only. After validation the helper installs a filter that allows `setpriority(PRIO_PROCESS, <pid>, <nice>)` and `ioprio_set(IOPRIO_WHO_PROCESS, <pid>, <value>)` only with exactly the validated PID and value (all plain integer arguments), then re-reads `/proc/<pid>/status` afterwards to detect PID reuse. Positive nice values need no capability, so the capability is dropped first for those.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 

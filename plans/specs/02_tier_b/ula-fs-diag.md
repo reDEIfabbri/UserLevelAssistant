@@ -19,8 +19,9 @@ Reads partition UUIDs/labels (`blkid`-style probing), ext4/XFS/Btrfs superblock 
 
 - **Capability**: `cap_dac_read_search=ep` (drops all other capabilities).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Permits read-only opens strictly on `/dev` block nodes, `/sys/block`, `/sys/fs`, `/proc/mdstat`, `/run/lvm`, and `/run/udev/data`. Blocks `/home/*`, `/etc/shadow*`, `/etc/ula/*`.
-- **`seccomp-bpf` Policy**: Permits `O_RDONLY` only; blocks `O_WRONLY`/`O_RDWR`, `ioctl` mutations, `execve`, and all network sockets.
+- **Landlock LSM**: Read-only rules for `/sys/block`, `/sys/fs`, `/proc/mdstat`, `/run/lvm`, `/run/udev/data`, and a **single-file rule for the one validated block node** (added at runtime after the regex check and `S_ISBLK` + major-number check). Never a rule for `/dev` as a whole: with `CAP_DAC_READ_SEARCH` that would make `/dev/input/event*` (keystrokes), `/dev/tty*` and `/dev/snd/*` readable. `/home/*`, `/etc/shadow*`, `/etc/ula/*` stay denied.
+- **Header reads in a separate phase**: the block node is opened `O_RDONLY`, then all capabilities are dropped and a second seccomp filter allows on that fd only `pread64` with `offset + count <= 1 MiB` (64-bit argument compare) and the size ioctls `BLKGETSIZE64`/`BLKSSZGET`; `read`, `readv`, `lseek`, `mmap` and every other `ioctl` are denied. The 1 MiB cap is therefore kernel-enforced, not just a code convention.
+- **`seccomp-bpf` Policy**: `openat` only with `O_RDONLY`; blocks `execve` and all network sockets.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
@@ -35,7 +36,7 @@ ula-fs-diag --lvm
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
-- **Header-Only Offset Cap (`<= 1 MiB`)**: Reads **only** fixed filesystem magic/superblock and LVM/MD metadata header offsets (`offset <= 1048576` bytes) and parses structured metadata fields (`UUID`, `fs_type`, `state`, `errors_count`, `block_size`)—never emits raw disk payload bytes and never reads unmounted files or directories.
+- **Header-Only Offset Cap (`<= 1 MiB`)**: Reads **only** fixed filesystem magic/superblock and LVM/MD metadata header offsets (`offset <= 1048576` bytes) and parses structured metadata fields (`UUID`, `fs_type`, `state`, `errors_count`, `block_size`)—never emits raw disk payload bytes and never reads files or directories inside the filesystem. MD superblocks v0.90/v1.0 sit at the end of the device and are reported from `/proc/mdstat` and `/sys/block/md*/md/` instead.
 - **Zero Partition/Filesystem Writes**: Never repairs (`fsck -y`), resizes, or formats (`mkfs`) any block device.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
