@@ -52,7 +52,7 @@ ula-fs hardlink <src> <dst>
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
-- **Read & Map Outputs**: `FSMAP=ws=<root>[<entries>];etc=[<cfg-paths>];logs=[<log-paths>];sys=[<sys-dirs>]` (`map --kv`), `[FS_MAP ...]` (`map [dir]`), `FS_LS path=<dir> entries=<N>` / `FS_LS path=<dir> recursive=true`, `FS_FIND path=<dir> pattern=<pat>`, `FS_STAT path=<p> type=<t> mode=<oct> perms=<rwx> uid=<u> gid=<g> size=<s> nlink=<n>`
+- **Read & Map Outputs**: `FSMAP=ws=<root>[<N>_entries|empty];etc=[<cfg-paths>];logs=[<log-paths>];sys=[<sys-dirs>]` (`map --kv`), `[FS_MAP ...]` (`map [dir]`), `FS_LS path=<dir> entries=<N>` / `FS_LS path=<dir> recursive=true`, `FS_FIND path=<dir> pattern=<pat>`, `FS_STAT path=<p> type=<t> mode=<oct> perms=<rwx> uid=<u> gid=<g> size=<s> nlink=<n>` The workspace part is a count only: workspace file names are chosen by the AI, and `map --kv` feeds the fact sheet that starts every prompt.
 - **Mutation Outputs**: `FS_OK action=<op> path=<p> ...`
 - **Reproducibility (`reproduce.sh`)**: State-mutating subcommands (`mkdir`, `write`, `append`, `cp`, `mv`, `rm`, `symlink`, `hardlink`) are emitted into `reproduce.sh`, while read-only subcommands (`map`, `ls`, `find`, `stat`, `read`) are omitted. All stdout/logs pass through Layer 3 DLP scrubbing.
 - **Exit Codes**: `0` OK, `1` operational error, `2` invalid flags/arguments, `3` Layer 1 / workspace / symlink / hardlink security policy denial, `4` prerequisite unavailable.

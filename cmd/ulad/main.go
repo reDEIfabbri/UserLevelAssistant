@@ -1136,7 +1136,28 @@ func (d *Daemon) RemoveSecret(name string) bool {
 	return removed
 }
 
+// validPrefKey keeps keys rendered into the fact sheet's PREF=[k=v,...]
+// list from breaking its format.
+func validPrefKey(k string) bool {
+	if k == "" || len(k) > 32 {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 func (d *Daemon) SetPref(key, value string) error {
+	if !validPrefKey(key) {
+		return fmt.Errorf("invalid preference key %q (lowercase letters, digits and _ only)", key)
+	}
+	if strings.ContainsAny(value, ",[]\r\n") {
+		return fmt.Errorf("preference value may not contain ',', '[', ']' or line breaks")
+	}
 	d.mu.Lock()
 	d.prefs[key] = d.scrubber.Scrub(value)
 	raw, _ := json.MarshalIndent(d.prefs, "", "  ")
@@ -2529,7 +2550,10 @@ func (d *Daemon) handleOpPref(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "key is required", http.StatusBadRequest)
 		return
 	}
-	_ = d.SetPref(req.Key, req.Value)
+	if err := d.SetPref(req.Key, req.Value); err != nil {
+		http.Error(w, d.scrubber.Scrub(err.Error()), http.StatusBadRequest)
+		return
+	}
 	writeScrubbedJSON(w, http.StatusOK, d.Prefs(), d.scrubber)
 }
 

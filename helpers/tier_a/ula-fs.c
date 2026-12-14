@@ -1141,8 +1141,24 @@ static int cmd_map(int argc, char **argv) {
         return ULA_EXIT_OK;
     }
 
-    char ws_items[128] = "";
-    collect_dir_entries_csv(ws_root, 6, 1, ws_items, sizeof(ws_items));
+    /* The workspace is written by the AI (and by downloads), so its file
+     * names are untrusted text. FSMAP goes into the cached fact sheet that
+     * starts every future prompt, so it carries only a count: a file named
+     * like an instruction must not become a standing instruction. Use
+     * `ula-fs map` (tool output, read as data) to see the names. */
+    char ws_items[32] = "empty";
+    {
+        DIR *wd = opendir(ws_root);
+        if (wd) {
+            int wn = 0;
+            struct dirent *we;
+            while ((we = readdir(wd)) != NULL) {
+                if (we->d_name[0] != '.') wn++;
+            }
+            closedir(wd);
+            if (wn > 0) snprintf(ws_items, sizeof(ws_items), "%d_entries", wn);
+        }
+    }
 
     /* Collect known high-signal non-secret config entries under etc_root, plus dir scan if needed */
     static const char *const etc_probes[] = {
@@ -1221,7 +1237,7 @@ static int cmd_map(int argc, char **argv) {
 
     printf("FSMAP=ws=%s[%s];etc=[%s];logs=[%s];sys=[%s]\n",
            clean_ws_root[0] ? clean_ws_root : "/tmp/ula-work",
-           ws_items[0] ? ws_items : "empty",
+           ws_items,
            etc_items[0] ? etc_items : "none",
            log_items[0] ? log_items : "none",
            sys_items[0] ? sys_items : "none");

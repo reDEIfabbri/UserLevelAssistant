@@ -113,7 +113,7 @@ static void list_pci_compact(int max_items) {
         }
         const char *vp = (strncmp(v, "0x", 2) == 0) ? v + 2 : v;
         const char *dp = (strncmp(dev, "0x", 2) == 0) ? dev + 2 : dev;
-        if (count > 0) printf(", ");
+        if (count > 0) printf(",");
         printf("%s:%s(cls=%s,drv=%s)", vp, dp, cls, drv);
         count++;
     }

@@ -45,7 +45,8 @@ var canonicalFactOrder = []string{
 
 var injectionMarkers = []string{
 	"ignore previous", "ignore all previous", "system:", "assistant:", "developer:",
-	"you are now", "</", "<|", "|>", "```",
+	"you are now", "</", "<|", "|>", "```", "disregard", "new instructions",
+	"instead you", "do not tell",
 }
 
 var errorKeywords = []string{
@@ -89,7 +90,7 @@ func ParseFactKV(raw string) (*FactSheet, error) {
 // LoadOrWriteFactSheet reads cached facts from path or initializes from rawKV atomically.
 func LoadOrWriteFactSheet(path string, rawKV string) (*FactSheet, error) {
 	if data, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(data))) > 0 {
-		return ParseFactKV(strings.ReplaceAll(string(data), "\n", " "))
+		return parseFactLines(string(data)), nil
 	}
 	fs, err := ParseFactKV(rawKV)
 	if err != nil {
@@ -101,6 +102,34 @@ func LoadOrWriteFactSheet(path string, rawKV string) (*FactSheet, error) {
 		}
 	}
 	return fs, nil
+}
+
+// parseFactLines reads the cache file written by Save: one KEY=VALUE per
+// line, split at the first '='. (Joining the lines and re-splitting on
+// spaces, as before, cut values such as CPU="Intel(R) Core(TM) i7" or the
+// PCI list at their first space after every ulad restart.) A line that
+// fails sanitizing is dropped on its own.
+func parseFactLines(data string) *FactSheet {
+	fs := &FactSheet{Values: make(map[string]string)}
+	for _, line := range strings.Split(data, "\n") {
+		line = strings.TrimRight(line, "\r")
+		eq := strings.IndexByte(line, '=')
+		if eq <= 0 {
+			continue
+		}
+		key, ok := sanitizeFactKey(strings.ToUpper(strings.TrimSpace(line[:eq])))
+		if !ok {
+			continue
+		}
+		val := strings.TrimSpace(line[eq+1:])
+		if len(val) >= 2 && val[0] == '"' && val[len(val)-1] == '"' {
+			val = val[1 : len(val)-1]
+		}
+		if clean, err := SanitizeFactValue(val); err == nil {
+			fs.Values[key] = clean
+		}
+	}
+	return fs
 }
 
 // Clone creates an isolated snapshot copy of FactSheet so active tasks keep an invariant PrefixHash.
@@ -264,30 +293,61 @@ func (fs *FactSheet) renderKVLines() string {
 	return b.String()
 }
 
-// SanitizeFactValue rejects anti-poisoning prompt injection attempts and control characters.
+// SanitizeFactValue checks a value for the fact sheet, which starts every
+// prompt. Only printable ASCII is allowed (no newlines, no Unicode
+// look-alikes, bidi controls or zero-width characters), and known prompt
+// markers are refused after normalizing '_', '-', '.' and runs of spaces,
+// so "IGNORE_previous" does not slip past "ignore previous".
+//
+// The marker list is a last line of defense only: it cannot be complete.
+// The real rule is that text the AI or a web page can choose (workspace
+// file names, page content) never enters the fact sheet; see ula-fs map
+// --kv, which reports only a workspace entry count.
 func SanitizeFactValue(val string) (string, error) {
-	if strings.ContainsAny(val, "\r\n\x00") {
-		return "", fmt.Errorf("contains disallowed control/newline character")
-	}
-	lower := strings.ToLower(val)
-	for _, m := range injectionMarkers {
-		if strings.Contains(lower, m) {
-			return "", fmt.Errorf("contains disallowed prompt marker %q", m)
-		}
-	}
-	var cleaned strings.Builder
 	for i := 0; i < len(val); i++ {
 		c := val[i]
-		if c < 0x20 || c == 0x7f {
-			return "", fmt.Errorf("contains non-printable byte %#x", c)
+		if c < 0x20 || c > 0x7e {
+			return "", fmt.Errorf("contains non-printable or non-ASCII byte %#x", c)
 		}
-		cleaned.WriteByte(c)
 	}
+	if m, ok := findInjectionMarker(val); ok {
+		return "", fmt.Errorf("contains disallowed prompt marker %q", m)
+	}
+	var cleaned strings.Builder
+	cleaned.WriteString(val)
 	s := cleaned.String()
 	if len(s) > 256 {
 		s = s[:256]
 	}
 	return s, nil
+}
+
+func findInjectionMarker(val string) (string, bool) {
+	var b strings.Builder
+	lastSpace := false
+	for i := 0; i < len(val); i++ {
+		c := val[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c == '_' || c == '-' || c == '.' || c == ' ' || c == '\t' {
+			if !lastSpace {
+				b.WriteByte(' ')
+			}
+			lastSpace = true
+			continue
+		}
+		lastSpace = false
+		b.WriteByte(c)
+	}
+	norm := b.String()
+	lower := strings.ToLower(val)
+	for _, m := range injectionMarkers {
+		if strings.Contains(lower, m) || strings.Contains(norm, m) {
+			return m, true
+		}
+	}
+	return "", false
 }
 
 func sanitizeFactKey(k string) (string, bool) {
@@ -307,6 +367,7 @@ func splitKVTokens(raw string) []string {
 	var tokens []string
 	var cur strings.Builder
 	inQuote := false
+	depth := 0 // inside [...], e.g. PCI=[a, b]
 	for i := 0; i < len(raw); i++ {
 		c := raw[i]
 		if c == '"' {
@@ -314,7 +375,14 @@ func splitKVTokens(raw string) []string {
 			cur.WriteByte(c)
 			continue
 		}
-		if !inQuote && (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+		if !inQuote {
+			if c == '[' {
+				depth++
+			} else if c == ']' && depth > 0 {
+				depth--
+			}
+		}
+		if !inQuote && depth == 0 && (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
 			if cur.Len() > 0 {
 				tokens = append(tokens, cur.String())
 				cur.Reset()
