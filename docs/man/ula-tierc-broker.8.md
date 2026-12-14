@@ -24,7 +24,7 @@ ula-tierc-broker - runs the root helpers of UserLevelAssistant for ulad
 
 Each job names one helper and its arguments. Any other name, or a path, is refused with **POLICY_DENY** and exit code 3. The helper runs in */* with a fixed environment: a standard **PATH**, **HOME=/root**, non-interactive settings for apt, and only **ULA_TASK_DIR**, **LANG** and **LC_ALL** from the request. With **\-\-fetch-proxy**, the proxy variables for apt, pacman, git and curl are added. A helper is killed after its time limit: 60 seconds unless the job asks for up to 900.
 
-The broker runs in *ula-worker.slice*, so the egress firewall also applies to the helpers and to package install scripts: their only way out is the **ulad** download proxy.
+The broker runs in *ula-worker.slice*, so the egress firewall also applies to the helpers: their only way out is the **ulad** download proxy. Package install scripts do not get even that: **ula-pkg-install** downloads first and then installs without the proxy variables, in an empty network namespace.
 
 Normally **ula-tierc-broker** is started by systemd (*ula-tierc-broker.service*) after *ula-worker.service*, which loads the firewall.
 

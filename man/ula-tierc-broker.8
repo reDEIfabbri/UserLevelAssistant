@@ -36,8 +36,11 @@ A helper is killed after its time limit: 60 seconds unless the job asks
 for up to 900.
 .PP
 The broker runs in \f[I]ula\-worker.slice\f[R], so the egress firewall
-also applies to the helpers and to package install scripts: their only
-way out is the \f[B]ulad\f[R] download proxy.
+also applies to the helpers: their only way out is the \f[B]ulad\f[R]
+download proxy.
+Package install scripts do not get even that:
+\f[B]ula\-pkg\-install\f[R] downloads first and then installs without
+the proxy variables, in an empty network namespace.
 .PP
 Normally \f[B]ula\-tierc\-broker\f[R] is started by systemd
 (\f[I]ula\-tierc\-broker.service\f[R]) after

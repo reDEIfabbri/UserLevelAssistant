@@ -19,7 +19,7 @@ Installs locally built DKMS or Arch AUR package archives (`dpkg -i` / `pacman -U
 
 - **Privilege**: `ula-pkg-local` runs with `euid == 0` via `ula-tierc-broker` (jobs only from `UID ulad`, always approval-gated); `ula-pkg-local-shim` runs as `UID ula` and translates `makepkg` invocations strictly into audited `ula-pkg-install` (repo deps) or `ula-pkg-local` (built archive) calls.
 - **Archive & Scriptlet Pre-Inspection**: Before calling `dpkg -i` or `pacman -U`, inspects archive contents (`dpkg-deb -I`/`-c` or `tar -tf`), checks declared `Depends`/`Conflicts` against dry-run rules, and scans `preinst`/`postinst`/`.INSTALL` scriptlets for attempts to read `/etc/ula/secrets.vault`, `/etc/shadow`, or human `/home/*`.
-- **Egress Preservation**: Runs strictly inside `ula-worker.slice` so rogue `postinst` / `.INSTALL` scripts cannot phone home or exfiltrate data.
+- **Egress Preservation**: Runs strictly inside `ula-worker.slice`, and runs `dpkg -i` / `pacman -U` (where `postinst` / `.INSTALL` scripts run) with no proxy variables in a new, empty network namespace, like the install phase of `ula-pkg-install`, so rogue scripts cannot phone home or exfiltrate data, not even through the fetch proxy.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 

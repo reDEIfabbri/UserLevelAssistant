@@ -2,6 +2,8 @@
 #include "ula_sandbox.h"
 
 #include <dirent.h>
+#include <errno.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,6 +74,41 @@ static int run_exec_status(const char *bin, char *const argv[]) {
     pid_t pid = fork();
     if (pid < 0) return -1;
     if (pid == 0) {
+        execv(bin, argv);
+        _exit(127);
+    }
+    int st = 0;
+    if (waitpid(pid, &st, 0) < 0) return -1;
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+/* Package installs run in two phases. The download phase may use ulad's
+ * fetch proxy (http_proxy etc., exported by ula-tierc-broker). The install
+ * phase runs the maintainer scripts / install hooks as root, so it gets no
+ * proxy variables and a new, empty network namespace (only a down loopback):
+ * a scriptlet cannot reach the proxy or anything else, even by connecting to
+ * 127.0.0.1:3142 directly. Unix sockets on the filesystem (systemd, D-Bus)
+ * keep working. If the namespace cannot be created, the install is refused. */
+static void drop_proxy_env(void) {
+    static const char *const vars[] = {
+        "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ftp_proxy", "FTP_PROXY",
+        "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY", NULL
+    };
+    for (size_t i = 0; vars[i]; i++) unsetenv(vars[i]);
+}
+
+/* Returns the exit status, -1 on fork/wait failure, or 126 if the child
+ * could not be isolated from the network. */
+static int run_exec_offline(const char *bin, char *const argv[]) {
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        drop_proxy_env();
+        if (unshare(CLONE_NEWNET) != 0) {
+            fprintf(stderr, "UNAVAILABLE: cannot isolate package scripts from the network (unshare: %s); refusing to install\n",
+                    strerror(errno));
+            _exit(126);
+        }
         execv(bin, argv);
         _exit(127);
     }
@@ -234,11 +271,27 @@ int main(int argc, char **argv) {
             return ULA_EXIT_OK;
         }
 
+        /* Phase 1: download the .debs (through the fetch proxy). */
+        char *dl_args[72];
+        int dlk = 0;
+        dl_args[dlk++] = "/usr/bin/apt-get";
+        dl_args[dlk++] = "install";
+        dl_args[dlk++] = "-y";
+        dl_args[dlk++] = "--download-only";
+        for (int i = 0; i < pkg_count; i++) dl_args[dlk++] = (char *)pkgs[i];
+        dl_args[dlk] = NULL;
+        if (run_exec_status("/usr/bin/apt-get", dl_args) != 0) {
+            fprintf(stderr, "package download failed\n");
+            return ULA_EXIT_ERR;
+        }
+
+        /* Phase 2: install from the cache only, offline (scriptlets run here). */
         char *inst_args[80];
         int ik = 0;
         inst_args[ik++] = "/usr/bin/apt-get";
         inst_args[ik++] = "install";
         inst_args[ik++] = "-y";
+        inst_args[ik++] = "--no-download";
         inst_args[ik++] = "-o";
         inst_args[ik++] = "Dpkg::Options::=--force-confdef";
         inst_args[ik++] = "-o";
@@ -246,10 +299,12 @@ int main(int argc, char **argv) {
         for (int i = 0; i < pkg_count; i++) inst_args[ik++] = (char *)pkgs[i];
         inst_args[ik] = NULL;
 
-        if (run_exec_status("/usr/bin/apt-get", inst_args) != 0) {
+        int irc = run_exec_offline("/usr/bin/apt-get", inst_args);
+        if (irc == 126) return ULA_EXIT_UNAVAIL;
+        if (irc != 0) {
             return ULA_EXIT_ERR;
         }
-        printf("PKG_OK manager=apt installed_count=%d\n", pkg_count);
+        printf("PKG_OK manager=apt installed_count=%d scripts_network=none\n", pkg_count);
         return ULA_EXIT_OK;
     }
 
@@ -275,6 +330,22 @@ int main(int argc, char **argv) {
         return ULA_EXIT_OK;
     }
 
+    /* Phase 1: download into the package cache (through the fetch proxy). */
+    char *pdl_args[76];
+    int pdlk = 0;
+    pdl_args[pdlk++] = "/usr/bin/pacman";
+    pdl_args[pdlk++] = "-Sw";
+    pdl_args[pdlk++] = "--noconfirm";
+    pdl_args[pdlk++] = "--needed";
+    for (int i = 0; i < pkg_count; i++) pdl_args[pdlk++] = (char *)pkgs[i];
+    pdl_args[pdlk] = NULL;
+    if (run_exec_status("/usr/bin/pacman", pdl_args) != 0) {
+        fprintf(stderr, "package download failed\n");
+        return ULA_EXIT_ERR;
+    }
+
+    /* Phase 2: install offline from the cache (install scripts and hooks run
+     * here); a missing package fails instead of being fetched. */
     char *pinst_args[76];
     int pik = 0;
     pinst_args[pik++] = "/usr/bin/pacman";
@@ -284,9 +355,11 @@ int main(int argc, char **argv) {
     for (int i = 0; i < pkg_count; i++) pinst_args[pik++] = (char *)pkgs[i];
     pinst_args[pik] = NULL;
 
-    if (run_exec_status("/usr/bin/pacman", pinst_args) != 0) {
+    int pirc = run_exec_offline("/usr/bin/pacman", pinst_args);
+    if (pirc == 126) return ULA_EXIT_UNAVAIL;
+    if (pirc != 0) {
         return ULA_EXIT_ERR;
     }
-    printf("PKG_OK manager=pacman installed_count=%d\n", pkg_count);
+    printf("PKG_OK manager=pacman installed_count=%d scripts_network=none\n", pkg_count);
     return ULA_EXIT_OK;
 }

@@ -355,6 +355,38 @@ else
     echo "SKIP: nftables behavioural egress test (needs nft + user/network namespaces)"
 fi
 
+# Package scripts run offline: ula-pkg-install downloads through the proxy,
+# then installs with no proxy variables in an empty network namespace. Run as
+# "root" in a user+mount namespace with a fake package manager bind-mounted
+# over the real one, which logs each phase's args, proxy env and interfaces.
+PKG_MGR=""
+[[ -x /usr/bin/apt-get ]] && PKG_MGR=/usr/bin/apt-get
+[[ -z "$PKG_MGR" && -x /usr/bin/pacman ]] && PKG_MGR=/usr/bin/pacman
+if [[ -n "$PKG_MGR" ]] && unshare -rm true 2>/dev/null; then
+    FAKE_DIR="$WORK_DIR/fakepkg"; mkdir -p "$FAKE_DIR"
+    cat > "$FAKE_DIR/fake-pm" <<EOF
+#!/bin/sh
+ifaces=\$(tail -n +3 /proc/net/dev | wc -l)
+echo "args=\$* proxy=\${http_proxy:-none} ifaces=\$ifaces" >> "$FAKE_DIR/log"
+exit 0
+EOF
+    chmod 0755 "$FAKE_DIR/fake-pm"
+    PKG_OUT="$(unshare -rm sh -c 'mount --bind "$1" "$2" && mkdir -p /tmp/fake-apt-lists &&
+        { [ ! -d /var/lib/apt/lists ] || mount --bind /tmp/fake-apt-lists /var/lib/apt/lists; } &&
+        env -i PATH=/usr/bin:/bin http_proxy=http://127.0.0.1:3142 https_proxy=http://127.0.0.1:3142 "$3" install -- jq' \
+        sh "$FAKE_DIR/fake-pm" "$PKG_MGR" "$LIBEXEC_DIR/ula-pkg-install" 2>&1)"
+    DL_LINE="$(grep -E 'args=(install -y --download-only|-Sw) ' "$FAKE_DIR/log" 2>/dev/null || true)"
+    INST_LINE="$(grep -E 'args=(install -y --no-download|-S --noconfirm)' "$FAKE_DIR/log" 2>/dev/null || true)"
+    if [[ "$PKG_OUT" == *"scripts_network=none"* && "$DL_LINE" == *"proxy=http://127.0.0.1:3142"* && \
+          "$INST_LINE" == *"proxy=none ifaces=1"* && "$(grep -c . "$FAKE_DIR/log")" -ge 3 ]]; then
+        pass "ula-pkg-install downloads via the proxy, then installs with no proxy env in an empty netns"
+    else
+        fail "ula-pkg-install offline install phase" "out=$PKG_OUT log=$(cat "$FAKE_DIR/log" 2>/dev/null)"
+    fi
+else
+    echo "SKIP: ula-pkg-install offline install phase (needs apt-get or pacman + user namespaces)"
+fi
+
 if command -v node >/dev/null 2>&1; then
     if POLKIT_OUT="$(node "$ROOT_DIR/tests/js/polkit_rule_test.js" "$ROOT_DIR/configs/90-ula.rules.polkit" 2>&1)"; then
         pass "polkit rule is deny-by-default for ula (no transient units, unit files, set-environment, NM secrets, udisks)"

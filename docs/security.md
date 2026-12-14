@@ -24,7 +24,7 @@ The AI's tools run as `ula`. That user has no `sudo`, cannot reach the operator 
 
 - ULA is experimental. Use a disposable virtual machine.
 - The vault is protected by file permissions, not encryption.
-- An approved package installation runs the package's install scripts as root. Approve packages only from repositories you trust.
+- An approved package installation runs the package's install scripts as root. They run without network access, but they can still change the system. Approve packages only from repositories you trust.
 - The AI sees everything on its desktop and in the tool output. Do not leave unrelated private data where it can be read.
 - Anyone in `ula-operator` effectively has administrative access.
 

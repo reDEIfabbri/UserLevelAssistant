@@ -405,12 +405,13 @@ These commands run natively without `sudo` or capabilities:
   - Enforces non-interactive environment variables (`DEBIAN_FRONTEND=noninteractive`, `APT_LISTCHANGES_FRONTEND=none`, `NEEDRESTART_MODE=a`) and safe conffile defaults (`--force-confdef`, `--force-confold`).
   - Parses the dry-run plan and aborts immediately if it proposes removing essential base packages (`systemd`, active `linux-image-*` / `linux`, `sudo`, `openssh-server`, core networking).
   - Blocks `Pre-Invoke`/`Post-Invoke` override flags and records the verified install command to `reproduce.sh`.
+  - Downloads first through the fetch proxy (`--download-only` / `pacman -Sw`), then installs from the cache with no proxy variables in an empty network namespace, so package scripts have no network at all.
 
 #### 4. `/usr/local/libexec/ula/ula-pkg-local`
 - **Purpose**: Installs a locally built DKMS or AUR package (`pacman -U` / `dpkg -i` after unprivileged `makepkg` or build) and serves as the target for `PACMAN="/usr/local/libexec/ula/ula-pkg-local-shim"` during Arch AUR builds.
 - **Hardcoded Restrictions**:
   - Validates archive structure, verifies package signatures when configured, inspects `preinst`/`postinst`/`.INSTALL` scriptlets against denylisted paths, and verifies dry-run dependency integrity before invoking `pacman -U` or `dpkg -i`.
-  - Runs strictly inside `ula-worker.slice` (no `ula-net` egress) so package install scripts cannot exfiltrate data.
+  - Runs strictly inside `ula-worker.slice` (no `ula-net` egress), and installs with no proxy variables in an empty network namespace, so package install scripts cannot exfiltrate data.
 
 #### 5. `/usr/local/libexec/ula/ula-fw-install`
 - **Purpose**: Installs verified hardware firmware blobs (`.ucode`, `.bin`) into `/lib/firmware/` (`0644 root:root`) and rebuilds the initial ramdisk (`update-initramfs -u` or `mkinitcpio -P`).
