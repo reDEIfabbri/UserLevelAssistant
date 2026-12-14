@@ -49,7 +49,7 @@ ula-pkg-install upgrade-safe [-- <pkg1> ...]
 | OS | Equivalent Non-Interactive Package Backend |
 | :--- | :--- |
 | **Linux (Debian/Arch)** | `/usr/local/libexec/ula/ula-pkg-install` wrapping `apt-get` / `pacman` |
-| **FreeBSD / OpenBSD** | Same helper via `doas` wrapping `pkg install -n` dry-run → `pkg install -y` / `pkg_add -I` |
+| **FreeBSD / OpenBSD** | Same helper via `ula-tierc-broker` (rc.d root daemon, jobs from `UID ulad` only): `pkg install -n` dry-run → `pkg install -y` / `pkg_add -I`. No `doas` rule |
 | **macOS** | `brew install` (unprivileged where supported; `launchd` `pkg-install` verb only for system updates/root formulas) |
 | **Windows** | `ulad-svc` Named Pipe verb `pkg-install` (`winget install --silent --accept-*` / `choco install -y`) |
 

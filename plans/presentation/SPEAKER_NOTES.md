@@ -59,7 +59,7 @@
 - **Talking points:**
   - **Tier A (Default, Unprivileged):** Uses the safe group `rfkill` only (no camera, framebuffer or microphone groups) and probes like `ula-hw-probe`. High-risk groups (`input`, `disk`, `systemd-journal`) are banned.
   - **Tier B (Zero `UID 0`):** Tiny single-purpose C11 binaries with one `setcap` or `setgid`—self-confined at startup with **Landlock** and **seccomp-BPF**.
-  - **Tier C (Narrow Root):** Only 6 discrete root helpers exist, run by a root broker that takes jobs from `ulad` alone; the AI user has no `sudo`, and raw `apt`, `pacman`, or `dd` are never allowed.
+  - **Tier C (Narrow Root):** Only 8 discrete root helpers exist, run by a root broker that takes jobs from `ulad` alone; the AI user has no `sudo`, and raw `apt`, `pacman`, or `dd` are never allowed.
 - **Point to:** The red `No raw apt / pacman / dd` box and the Landlock+seccomp banner at the bottom.
 - **Transition:** *"Even with tight privileges, what stops secrets from leaking into prompts or logs?"*
 

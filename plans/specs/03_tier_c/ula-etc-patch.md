@@ -55,7 +55,7 @@ ula-etc-patch --grub-rebuild
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-etc-patch` via `ula-tierc-broker` |
-| **FreeBSD / OpenBSD** | Same binary via `/etc/doas.conf` covering `/etc`, `/usr/local/etc`, `/boot/loader.conf` |
+| **FreeBSD / OpenBSD** | Same binary via `ula-tierc-broker` (rc.d root daemon, jobs from `UID ulad` only) covering `/etc`, `/usr/local/etc`, `/boot/loader.conf`. No `doas` rule |
 | **macOS** | `launchd` XPC verb `etc-patch` (Keychain secret injection into plist/config files) |
 | **Windows** | `ulad-svc` Named Pipe RPC verb `etc-patch` (DPAPI secret injection into `ProgramData` / `HKLM`) |
 

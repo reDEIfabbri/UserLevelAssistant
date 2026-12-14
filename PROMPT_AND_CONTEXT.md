@@ -86,7 +86,7 @@ RULES:
 ```
 
 ### Cross-Platform PAL Prompt Variants
-When `ulad` runs on **FreeBSD/OpenBSD**, **macOS**, or **Windows**, `PrivilegeBackend` and `SystemPackageBackend` substitute only the OS-specific tool names inside Rule 2 and Rule 4 (e.g., `doas` / `pkg install -n` on FreeBSD, `brew` / `launchd` helpers on macOS, or `winget` / `ulad-svc` RPC verbs on Windows) while keeping the exact ~260-token static structure and JSON output contract intact.
+When `ulad` runs on **FreeBSD/OpenBSD**, **macOS**, or **Windows**, `PrivilegeBackend` and `SystemPackageBackend` substitute only the OS-specific tool names inside Rule 2 and Rule 4 (e.g., `pkg install -n` via `ula-tierc-broker` on FreeBSD, `brew` / `launchd` helpers on macOS, or `winget` / `ulad-svc` RPC verbs on Windows) while keeping the exact ~260-token static structure and JSON output contract intact.
 
 ---
 

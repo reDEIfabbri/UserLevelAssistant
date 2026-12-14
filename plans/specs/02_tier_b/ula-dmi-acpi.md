@@ -50,7 +50,7 @@ ula-dmi-acpi --efi-vars [--boot-order]
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-dmi-acpi` (`cap_dac_read_search=ep` + Landlock RO `/sys/firmware`) |
-| **FreeBSD / OpenBSD** | Read-only `kenv smbios.*` + narrow `doas acpidump -t` |
+| **FreeBSD / OpenBSD** | Read-only `kenv smbios.*` + a `doas` rule pinned to `cmd /usr/sbin/acpidump args -t` (exact arguments) |
 | **macOS** | Unprivileged `ioreg -l` (`IOACPIPlatformDevice`, `AppleSMBIOS`) |
 | **Windows** | `GetSystemFirmwareTable('RSMB'/'ACPI', ...)` (non-admin Win32 API) |
 

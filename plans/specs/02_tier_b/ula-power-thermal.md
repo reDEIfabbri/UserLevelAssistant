@@ -47,7 +47,7 @@ ula-power-thermal --aspm <default|performance|powersave|powersupersave>
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-power-thermal` (RO MSR + whitelisted sysfs + Landlock) |
-| **FreeBSD / OpenBSD** | `sysctl hw.acpi.thermal.*`, `dev.cpu.*.freq`, `hw.setperf` via narrow `doas` |
+| **FreeBSD / OpenBSD** | Read-only `sysctl hw.acpi.thermal.*`, `dev.cpu.*.freq`; `hw.setperf` writes via a `doas` rule pinned to the `ula-power-thermal` helper (`cmd /usr/local/libexec/ula/ula-power-thermal`), which validates the governor value and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule (a raw `sysctl` rule could set any OID) |
 | **macOS** | Unprivileged `powermetrics` (narrow XPC read-only thermal/CPU summary) |
 | **Windows** | `powercfg /getactivescheme` / `CallNtPowerInformation` (non-admin thermal/power scheme queries) |
 

@@ -46,7 +46,7 @@ ula-fw-install rebuild-initramfs
 | OS | Equivalent Hardware Firmware / Driver Staging Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-fw-install` (`/lib/firmware/` + `update-initramfs`/`mkinitcpio`) |
-| **FreeBSD / OpenBSD** | Narrow `doas` staging firmware `.ko` / `fw_update` into `/boot/firmware/` |
+| **FreeBSD / OpenBSD** | Same helper via `ula-tierc-broker` (rc.d root daemon, jobs from `UID ulad` only) staging firmware `.ko` / `fw_update` into `/boot/firmware/`. No `doas` rule |
 | **macOS** | `launchd` XPC verb `fw-install` for signed driver/firmware bundles |
 | **Windows** | `ulad-svc` Named Pipe verb `fw-install` running `pnputil /add-driver <signed.inf> /install` |
 

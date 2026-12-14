@@ -50,7 +50,7 @@ ula-usb-ctl rebind <bus-port> <driver>
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-usb-ctl` (`cap_dac_override=ep` + Landlock `/dev/bus/usb` & `/sys/bus/usb`) |
-| **FreeBSD / OpenBSD** | Narrow `doas usbconfig -d ugenX.Y reset` / `power_on` (excluding `ukbd`/`ums` HID nodes) |
+| **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-usb-ctl` helper (`cmd /usr/local/libexec/ula/ula-usb-ctl`), which validates the `ugenX.Y` node (refusing `ukbd`/`ums` HID nodes) and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `usbconfig reset` / `power_on` |
 | **macOS** | Narrow XPC helper calling `IOUSBHostDevice::reset` (excluding `IOHIDDevice`) |
 | **Windows** | Scoped PnP `SetupDiCallClassInstaller(DIF_PROPERTYCHANGE)` restart excluding HID (`GUID_DEVCLASS_KEYBOARD`/`MOUSE`) and mounted disk volumes |
 

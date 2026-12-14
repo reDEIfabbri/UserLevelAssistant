@@ -51,7 +51,7 @@ ula-mount-ctl list
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-mount-ctl` (Tier C via `ula-tierc-broker`; enforced `ro,nosuid,nodev,noexec`, no udisks polkit grant) |
-| **FreeBSD / OpenBSD** | Narrow `doas` wrapper for `mount -o ro,nosuid,noexec` strictly into `/var/run/ula/mounts/*` |
+| **FreeBSD / OpenBSD** | **Tier C**: `ula-mount-ctl` via `ula-tierc-broker` (rc.d root daemon, jobs from `UID ulad` only, after approval); it runs `mount -o ro,nosuid,noexec` strictly into `/var/run/ula/mounts/*`. No `doas` rule (a raw `mount` rule could mount over `/etc`) |
 | **macOS** | Unprivileged `hdiutil attach -readonly -noexec -mountpoint /var/run/ula/mounts/<name>` |
 | **Windows** | `Mount-DiskImage -Access ReadOnly` (read-only ISO attachment) |
 

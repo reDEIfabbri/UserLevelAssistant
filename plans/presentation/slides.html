@@ -718,7 +718,7 @@
           <ul>
             <li><strong>Tier A (Default, Unprivileged):</strong> Uses the safe group <code>rfkill</code> only (no camera, framebuffer or microphone groups) and probes like <code>ula-hw-probe</code>. High-risk groups like <code>input</code>, <code>disk</code>, and <code>systemd-journal</code> are explicitly banned.</li>
             <li><strong>Tier B (Zero <code>UID 0</code>):</strong> Tiny single-purpose C11 binaries with one <code>setcap</code> or <code>setgid</code>—and before parsing flags, each helper locks itself down with <strong>Landlock</strong> and <strong>seccomp-BPF</strong>.</li>
-            <li><strong>Tier C (Narrow Root):</strong> Only 6 discrete root helpers exist, run by a root broker that takes jobs from <code>ulad</code> alone; the AI user has no <code>sudo</code>. Raw <code>apt</code>, <code>pacman</code>, or <code>dd</code> are never allowed.</li>
+            <li><strong>Tier C (Narrow Root):</strong> Only 8 discrete root helpers exist, run by a root broker that takes jobs from <code>ulad</code> alone; the AI user has no <code>sudo</code>. Raw <code>apt</code>, <code>pacman</code>, or <code>dd</code> are never allowed.</li>
           </ul>
           <div class="note-cue"><strong>Point to:</strong> The red box under Tier C (<code>No raw apt / pacman / dd</code>) and the Landlock+seccomp banner at the bottom.</div>
           <div class="note-next"><strong>Transition:</strong> "Even with tight privileges, what stops secrets from leaking into prompts or logs?"</div>

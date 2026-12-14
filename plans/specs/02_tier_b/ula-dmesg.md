@@ -46,7 +46,7 @@ ula-dmesg [--level err,warn,notice,info] [--facility kern,daemon] [--since "<iso
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-dmesg` (`cap_syslog=ep` + `seccomp-bpf`) |
-| **FreeBSD / OpenBSD** | Narrow `doas` entry `permit nopass ula as root cmd /sbin/dmesg` (no `-c`) or Capsicum wrapper |
+| **FreeBSD / OpenBSD** | `doas` rule `permit nopass ula as root cmd /sbin/dmesg args` (empty `args`: no arguments allowed, so no `-c`) or a Capsicum wrapper |
 | **macOS** | Unprivileged `log show --predicate 'sender == "kernel"' --last 1h` |
 | **Windows** | Non-admin Event Log reader scoped strictly to `System` kernel/driver providers (`Kernel-PnP`, `WHEA`) |
 

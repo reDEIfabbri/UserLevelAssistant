@@ -48,7 +48,7 @@ ula-bt-ctl scan <hciN> [--timeout <1..15>]
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-bt-ctl` (`AF_BLUETOOTH` + kernel `HCI_FILTER` dropping ACL/SCO) |
-| **FreeBSD / OpenBSD** | Narrow `doas` wrapper for `hccontrol -n ubt0hci inquiry` / `reset` |
+| **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-bt-ctl` helper (`cmd /usr/local/libexec/ula/ula-bt-ctl`), which validates the `ubtN` node and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `hccontrol inquiry` / `reset` |
 | **macOS** | Unprivileged `system_profiler SPBluetoothDataType` + `IOBluetooth` status queries |
 | **Windows** | Win32 `BluetoothFindFirstRadio` / `BluetoothGetRadioInfo` + PnP device disable/enable |
 

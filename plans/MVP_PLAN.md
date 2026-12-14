@@ -64,7 +64,7 @@ UserLevelAssistant/
 │   ├── tier_b/                         # + 15 remaining domain helpers (22 Tier B in total; ula-kmod and ula-mount-ctl are Tier C)
 │   └── tier_c/                         # + ula-pkg-local (+ shim), ula-fw-install, ula-cert-op (6 total)
 ├── configs/
-│   ├── 90-ula.doas                     # FreeBSD/OpenBSD discrete Tier C doas policy
+│   ├── 90-ula.doas                     # FreeBSD/OpenBSD Tier B doas rules (pinned args or ULA helpers; no Tier C)
 │   ├── 90-ula-egress.pf                # BSD pf group-scoped egress drop + lo:5900 VNC rule
 │   └── rc.d/                           # FreeBSD / OpenBSD rc.d scripts (ulad, ula_worker)
 ├── packaging/
@@ -123,9 +123,9 @@ UserLevelAssistant/
 - **Scope**:
   - Extract OS-specific Linux/BSD logic into `internal/pal/` (`PrivilegeBackend`, `VirtualDisplayBackend`, `SystemPackageBackend`) with FreeBSD `pkg`/`doas` and OpenBSD `pkg_add`/`doas` implementations.
   - Extend `helpers/common/ula_sandbox.{h,c}` with `#ifdef __FreeBSD__` (Capsicum `cap_enter`) and `#ifdef __OpenBSD__` (`pledge`/`unveil`) alongside Linux Landlock/`seccomp`.
-  - Add `configs/90-ula.doas`, `configs/90-ula-egress.pf`, `configs/rc.d/{ulad,ula_worker}`, and FreeBSD/OpenBSD branches in `scripts/install.sh`.
+  - Add `configs/90-ula.doas` (Tier B only: every `ula` rule pins `args` or names a ULA helper), `configs/90-ula-egress.pf`, `configs/rc.d/{ulad,ula_worker,ula_tierc_broker}`, and FreeBSD/OpenBSD branches in `scripts/install.sh`.
 - **Verification**:
-  - Cross-compile checks (`GOOS=freebsd CGO_ENABLED=0 go build ./...` and `GOOS=openbsd CGO_ENABLED=0 go build ./...`) + `tests/mvp_milestone4_bsd_test.sh` validating `doas`/`pf` policy markers, `rc.d` syntax, `DocEngine`/`ula-doc` against BSD `/usr/local/share/man` and `/usr/local/man` uncompressed `mdoc(7)` manuals, and PAL unit tests (including mock `pkg`/`pkg_add` dry-run & `reproduce.sh` emission).
+  - Cross-compile checks (`GOOS=freebsd CGO_ENABLED=0 go build ./...` and `GOOS=openbsd CGO_ENABLED=0 go build ./...`) + `tests/mvp_milestone4_bsd_test.sh` validating that no `ula` `doas` rule names a Tier C helper or a raw binary without `args`, `pf` policy markers, `rc.d` syntax, `DocEngine`/`ula-doc` against BSD `/usr/local/share/man` and `/usr/local/man` uncompressed `mdoc(7)` manuals, and PAL unit tests (including mock `pkg`/`pkg_add` dry-run & `reproduce.sh` emission).
 - **Docs**: Update `ARCHITECTURE.md §10`, `plans/specs/04_system_and_deploy/os_configs_and_policies.md`, and `plans/specs/04_system_and_deploy/deployment_targets.md`.
 
 ### Milestone 5 — `ula doctor`, Native Packages (`.pkg.tar.zst` / `.deb`) & Bootable ISO Profiles

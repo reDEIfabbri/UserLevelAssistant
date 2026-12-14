@@ -48,7 +48,7 @@ ula-time-ctl --step-to-floor                         # no hint: step to the know
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-time-ctl` (`cap_sys_time=ep` + forward-only check + Landlock) |
-| **FreeBSD / OpenBSD** | Narrow `doas` wrapper for `ntpdate` / `rdate` (forward-only verified) |
+| **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-time-ctl` helper (`cmd /usr/local/libexec/ula/ula-time-ctl`), which validates the forward-only step against an NTP source and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule before `ntpdate` / `rdate` (a raw rule could set any time) |
 | **macOS** | `sntp -sS` / `systemsetup` time-sync XPC helper (forward-only validated) |
 | **Windows** | Non-admin `SeSystemtimePrivilege` / `w32tm /resync` with forward-only `SetSystemTime` validation |
 

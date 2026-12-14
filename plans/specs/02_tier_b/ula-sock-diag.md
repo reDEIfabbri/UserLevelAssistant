@@ -48,7 +48,7 @@ ula-sock-diag [--listen | --all] [--tcp] [--udp] [--unix] [--port <1..65535>]
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-sock-diag` (`/proc/net/*` + directory-only scanner child holding `CAP_SYS_PTRACE` + `CAP_DAC_READ_SEARCH`; parent capability-free under Landlock) |
-| **FreeBSD / OpenBSD** | Narrow `doas` / unprivileged `sockstat -l` |
+| **FreeBSD / OpenBSD** | Unprivileged `sockstat -l`, or a `doas` rule pinned to `cmd /usr/bin/sockstat args -l` for other users' sockets |
 | **macOS** | Scoped XPC helper running `lsof -i -P -n` (metadata only) |
 | **Windows** | `GetExtendedTcpTable` / `GetExtendedUdpTable` + `QueryFullProcessImageNameW` (non-admin Win32 IP Helper API) |
 

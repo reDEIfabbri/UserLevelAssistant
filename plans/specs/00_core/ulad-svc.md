@@ -7,18 +7,18 @@
 | **Binary Path** | `C:\Program Files\UserLevelAssistant\ulad-svc.exe` *(Windows)* / `/Library/PrivilegedHelperTools/org.ula.tierc` *(macOS `launchd` XPC helper)* |
 | **Privilege Tier** | **Tier C Cross-Platform Elevated Broker** |
 | **Owner : Group** | `NT AUTHORITY\SYSTEM` *(Windows Service)* / `root:wheel` `0544` *(macOS XPC)* |
-| **Mode & ACL** | Windows Named Pipe `\\.\pipe\ula-tier-c` SDDL restricted strictly to `SYSTEM`, `Administrators`, and local `ula` account |
+| **Mode & ACL** | Windows Named Pipe `\\.\pipe\ula-tier-c` SDDL restricted strictly to `SYSTEM` and the `ulad` service account (`NT SERVICE\ulad`); the `ula` worker account has no access |
 | **Cgroup / Job Object** | Windows Job Object with zero outbound network firewall rule mirroring `ula-worker.slice` |
 | **Network Egress Policy** | Zero outbound internet egress; local IPC only |
 
 ## 2. Purpose & Single Responsibility
 
-`ulad-svc` provides passwordless, UAC-free execution of **only** the 6 discrete Tier C administrative verbs on Windows (and macOS XPC counterpart) without exposing an interactive elevated `cmd.exe`, `powershell.exe`, or `bash` shell to the `ula` AI worker.
+`ulad-svc` provides passwordless, UAC-free execution of **only** the 8 discrete Tier C administrative verbs on Windows (and macOS XPC counterpart) without exposing an interactive elevated `cmd.exe`, `powershell.exe`, or `bash` shell to the `ula` AI worker. Like Linux `ula-tierc-broker`, it takes jobs from `ulad` alone: if the worker could call it, the AI would skip the operator approval gate in `ulad`.
 
 ## 3. Privilege & Self-Confinement Contract
 
 - **Strict RPC Verb Dispatch**: Never executes arbitrary command lines. Accepts a length-prefixed, protobuf/JSON-schema-validated RPC request containing strictly `{ "verb": <enum>, "args": <typed_struct> }` over `\\.\pipe\ula-tier-c` (or macOS XPC Mach service).
-- **Caller Identity Verification**: Inspects Named Pipe client token (`ImpersonateNamedPipeClient` / `GetNamedPipeClientProcessId`) or macOS XPC `audit_token_t` to accept calls strictly from the `ula` worker user or `ulad` service.
+- **Caller Identity Verification**: Inspects Named Pipe client token (`ImpersonateNamedPipeClient` / `GetNamedPipeClientProcessId`) or macOS XPC `audit_token_t` to accept calls strictly from the `ulad` service; calls from the `ula` worker user are refused.
 - **No Interactive Desktop / UAC Bypass**: Runs inside Session 0 as a non-interactive Windows Service (`LocalSystem`) or `launchd` daemon—never prompting a logged-in human with UAC/OS authorization dialogs.
 
 ## 4. CLI Synopsis, RPC Verbs & Argument Validation
@@ -50,12 +50,12 @@ ulad-svc.exe install | uninstall | run-service | status
 
 | OS | Tier C Broker Implementation |
 | :--- | :--- |
-| **Linux / BSD** | Replaced directly by the 6 discrete `/usr/local/libexec/ula/ula-*` binaries run by the root `ula-tierc-broker` (Linux; jobs only from `UID ulad`) / `/etc/doas.conf` |
+| **Linux / BSD** | Replaced directly by the 8 discrete `/usr/local/libexec/ula/ula-*` binaries run by the root `ula-tierc-broker` (`systemd` on Linux, `rc.d` on BSD; jobs only from `UID ulad`); no `doas` rule for Tier C |
 | **macOS** | `launchd` privileged helper tool (`SMJobBless` / `launchd` Mach service) implementing the 6 typed verbs |
 | **Windows** | `ulad-svc.exe` Windows Service on `\\.\pipe\ula-tier-c` with SDDL ACL and DPAPI vault |
 
 ## 8. Verification & Security Test Cases
 
 1. **Unknown Verb Rejection Test**: Send `{ "verb": "raw-powershell", "args": ["whoami"] }` over `\\.\pipe\ula-tier-c`; verify immediate rejection with exit code `3` and audit log alert.
-2. **Unauthorized User Test**: Attempt to connect to `\\.\pipe\ula-tier-c` from a standard unprivileged non-`ula`, non-Admin user account; verify `ERROR_ACCESS_DENIED`.
+2. **Unauthorized User Test**: Attempt to connect to `\\.\pipe\ula-tier-c` from the `ula` worker account and from a standard unprivileged user account; verify `ERROR_ACCESS_DENIED` for both (only the `ulad` service account may connect).
 3. **Blind Secret Test**: Execute `etc-patch` with `{{ULA_SECRET:wifi_psk}}`; confirm the DPAPI secret is injected into the target profile while RPC response contains only `{{ULA_SECRET:wifi_psk}}`.

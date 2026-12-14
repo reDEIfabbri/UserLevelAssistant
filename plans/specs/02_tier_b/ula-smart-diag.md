@@ -45,7 +45,7 @@ ula-smart-diag --device </dev/sdX|/dev/nvmeN> [--health] [--attributes] [--error
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-smart-diag` (`cap_sys_rawio=ep` + ioctl/`seccomp` allowlist) |
-| **FreeBSD / OpenBSD** | Narrow `doas` wrapper for `smartctl -H -A` / `nvmecontrol logpage` (read-only flags) |
+| **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-smart-diag` helper (`cmd /usr/local/libexec/ula/ula-smart-diag`), which validates the device node and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `smartctl -H -A` / `nvmecontrol logpage` |
 | **macOS** | Unprivileged `diskutil info` / `IOATASMARTInterface` read-only status |
 | **Windows** | `DeviceIoControl(IOCTL_STORAGE_QUERY_PROPERTY / SMART_RCV_DRIVE_DATA)` read-only |
 

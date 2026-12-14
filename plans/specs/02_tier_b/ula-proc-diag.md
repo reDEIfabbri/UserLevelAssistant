@@ -75,7 +75,7 @@ ula-proc-diag --psi [<cgroup-path-under-/sys/fs/cgroup>]
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-proc-diag` (unprivileged `/proc/locks` + PSI; `--holders` via a directory-only scanner child holding `CAP_SYS_PTRACE` + `CAP_DAC_READ_SEARCH`) |
-| **FreeBSD / OpenBSD** | `fstat <whitelisted-path>` (FreeBSD `fstat -f`, OpenBSD `fstat`) through a narrow `doas` rule; no `procstat -k` |
+| **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-proc-diag` helper (`cmd /usr/local/libexec/ula/ula-proc-diag`), which validates the whitelisted path and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `fstat` (FreeBSD `fstat -f`); no `procstat -k` |
 | **macOS** | Narrow XPC helper running `lsof <whitelisted-path>` |
 | **Windows** | Restart Manager API (`RmGetList` on locked files/devices without `PROCESS_VM_READ`) |
 

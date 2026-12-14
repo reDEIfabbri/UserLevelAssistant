@@ -35,5 +35,5 @@ With `ula`:
 - Across the mixed lab, `ulad` swaps only the PAL backend:
   - **Linux/BSD**: `install.sh`, prepackaged `archiso` / Debian `live-build` ISOs, or Docker image (`8420`/`5900`).
   - **macOS (`Darwin`)**: Hidden user (`HiddenUsersList`), non-interactive Homebrew, XQuartz / `Xvfb :99` + `i3wm` (optional Aqua VNC / `CGVirtualDisplay` fallback).
-  - **Windows (`Win32 / NT`)**: `ulad-svc` 6-verb Named Pipe (zero UAC popups), `winget`/`choco`/`scoop`, Child RDP / `CreateDesktopW` / `IddCx` / WSL2 virtual screen.
+  - **Windows (`Win32 / NT`)**: `ulad-svc` 8-verb Named Pipe (zero UAC popups), `winget`/`choco`/`scoop`, Child RDP / `CreateDesktopW` / `IddCx` / WSL2 virtual screen.
 - Verified state changes compile deterministically into **`reproduce.sh`** (POSIX) or **`reproduce.ps1`** (Windows) with `patches/` unified diffs and `{{ULA_SECRET:<name>}}` handles—replaying cleanly across all 20 fleet machines with zero AI runtime dependency.

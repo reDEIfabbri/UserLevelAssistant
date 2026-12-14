@@ -54,7 +54,7 @@ ula-net-diag lldp <iface> [--timeout <5..65>]
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-net-diag` (`cap_net_raw,cap_net_bind_service` + `seccomp` + socket filter) |
-| **FreeBSD / OpenBSD** | Unprivileged `ping -I` / `arp -n` + narrow `doas` `tcpdump` restricted to `ether proto 0x88cc` |
+| **FreeBSD / OpenBSD** | Unprivileged `ping -I` / `arp -n` + `doas` rule pinned to the `ula-net-diag` helper (`cmd /usr/local/libexec/ula/ula-net-diag`), which validates the interface and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs `tcpdump` only with the fixed filter `ether proto 0x88cc` |
 | **macOS** | Unprivileged `ping -b <iface>`, `arp -n`, `ipconfig getpacket <iface>` |
 | **Windows** | `IcmpSendEcho2Ex` (interface-bound), `SendARP`, WinSock `IP_DONTFRAGMENT` probe |
 

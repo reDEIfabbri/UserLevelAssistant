@@ -55,7 +55,7 @@ ula-net-ctl sysctl-test <whitelisted-key> <value>
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-net-ctl` (`cap_net_admin=ep` + `seccomp` blocking `NETLINK_NETFILTER`) |
-| **FreeBSD / OpenBSD** | Narrow `doas` wrapper for `ifconfig <iface> up/down/scan` (never touching `pfctl`) |
+| **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-net-ctl` helper (`cmd /usr/local/libexec/ula/ula-net-ctl`), which validates the interface name and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `ifconfig <iface> up/down/scan` (a raw `ifconfig` rule could change addresses and routes; `pfctl` is never reachable) |
 | **macOS** | Unprivileged `networksetup` / `wdutil` / `airport` scan without firewall privileges |
 | **Windows** | Scoped `NetCfg` / `Enable-NetAdapter` / `netsh wlan show networks` without WFP modification |
 

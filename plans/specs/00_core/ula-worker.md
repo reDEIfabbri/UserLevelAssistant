@@ -58,6 +58,6 @@ ula-worker [--sock /run/ula/worker.sock] [--libexec-dir /usr/local/libexec/ula]
 | OS | Isolated Worker Process & IPC | Tier A/B & Tier C Dispatch |
 | :--- | :--- | :--- |
 | **Linux** | `UID ula` under `ula-worker.service` (`ula-worker.slice`), polling `/run/ula/worker.sock` | Direct `exec` (`0750`/`2750` + `setcap`); Tier C runs via `ula-tierc-broker`, never from the worker |
-| **FreeBSD / OpenBSD** | `UID ula` `rc.d` daemon `ula_worker`, polling `/var/run/ula/worker.sock` | Direct Capsicum/`pledge` helper `exec` + `doas` for discrete Tier C binaries |
-| **macOS** | Hidden `ula` `launchd` agent + XQuartz/`:99` ownership | Direct `:99` helpers + `/etc/sudoers.d/90-ula` / narrow XPC Tier C verbs |
-| **Windows** | Non-admin `ula` session runner polling ACL Named Pipe | Non-admin Tier A/B + `ulad-svc` 6-verb Named Pipe Tier C RPC |
+| **FreeBSD / OpenBSD** | `UID ula` `rc.d` daemon `ula_worker`, polling `/var/run/ula/worker.sock` | Direct Capsicum/`pledge` helper `exec` (Tier B `doas` rules only with pinned `args` or a ULA helper); Tier C runs via `ula-tierc-broker` (`rc.d`, `UID ulad` only), never from the worker |
+| **macOS** | Hidden `ula` `launchd` agent + XQuartz/`:99` ownership | Direct `:99` helpers; Tier C runs via the root `launchd` broker (`UID ulad` only), never from the worker; no `sudoers` entry for `ula` |
+| **Windows** | Non-admin `ula` session runner polling ACL Named Pipe | Non-admin Tier A/B; Tier C via the `ulad-svc` 8-verb Named Pipe, which only the `ulad` service account may open |

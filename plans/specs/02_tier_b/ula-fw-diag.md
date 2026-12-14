@@ -46,7 +46,7 @@ ula-fw-diag --conntrack-summary
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-fw-diag` (`cap_net_admin=ep` + `seccomp` RO netlink filter) |
-| **FreeBSD / OpenBSD** | Narrow `doas` entry restricted strictly to `pfctl -sr` / `pfctl -si` (read-only flags only) |
+| **FreeBSD / OpenBSD** | Two `doas` rules with pinned arguments, `cmd /sbin/pfctl args -sr` and `cmd /sbin/pfctl args -si`; a `pfctl` rule without `args` would allow `pfctl -d` (firewall off) |
 | **macOS** | Narrow XPC helper running `pfctl -sr` / `socketfilterfw --getglobalstate` |
 | **Windows** | Non-admin read-only `Get-NetFirewallRule` / `netsh advfirewall show allprofiles` |
 

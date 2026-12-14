@@ -47,7 +47,7 @@ ula-pci-diag --all [--summary]
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-pci-diag` (`cap_sys_rawio=ep` + Landlock RO `/sys/bus/pci/devices`) |
-| **FreeBSD / OpenBSD** | Narrow `doas` entry for `pciconf -lc <dev>` (read-only) |
+| **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-pci-diag` helper (`cmd /usr/local/libexec/ula/ula-pci-diag`), which validates the `pciN:...` selector and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `pciconf -lc <dev>` (read-only) |
 | **macOS** | Unprivileged `ioreg -r -c IOPCIDevice -l` |
 | **Windows** | Read-only PnP / SetupAPI (`CM_Get_DevNode_Registry_Property`, PCI Express capability properties) |
 

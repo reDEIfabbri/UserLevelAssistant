@@ -51,7 +51,7 @@ ula-etc-snapshot rollback <commit-hash> [--file </etc/path>]
 | OS | Equivalent Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-etc-snapshot` via `ula-tierc-broker` |
-| **FreeBSD / OpenBSD** | Same binary via `/etc/doas.conf` tracking `/etc` + `/usr/local/etc` |
+| **FreeBSD / OpenBSD** | Same binary via `ula-tierc-broker` (rc.d root daemon, jobs from `UID ulad` only) tracking `/etc` + `/usr/local/etc`. No `doas` rule |
 | **macOS** | `launchd` XPC verb `etc-snapshot` tracking `/etc` + `/Library/Preferences` + `Brewfile` |
 | **Windows** | `ulad-svc` Named Pipe RPC verb `etc-snapshot` exporting non-secret `HKLM\SYSTEM\CurrentControlSet\Services` & `winget export` |
 

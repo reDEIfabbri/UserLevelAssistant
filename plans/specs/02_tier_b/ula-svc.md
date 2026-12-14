@@ -54,7 +54,7 @@ ula-svc daemon-reload [--dry-run]
 | OS | Equivalent Service Lifecycle Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-svc` (`org.freedesktop.systemd1` + Polkit unit allowlist) |
-| **FreeBSD / OpenBSD** | Narrow `doas` wrapper over `service <unit> ...` / `rcctl` excluding `pf`/`sshd`/`ulad` |
+| **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-svc` helper (`cmd /usr/local/libexec/ula/ula-svc`), which validates the unit against the same managed-unit list as Linux polkit and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs `service <unit> ...` / `rcctl`; `pf`, `sshd` and `ulad` are excluded |
 | **macOS** | Scoped `launchctl` helper excluding `com.openssh.sshd` and `org.ula.ulad` |
 | **Windows** | Non-admin Service Control Manager (`OpenServiceW` ACL granted to `ula` strictly for target service, excluding `WinDefend`, `MpsSvc`, `ulad`, `ulad-svc`) |
 

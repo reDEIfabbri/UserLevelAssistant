@@ -47,7 +47,7 @@ ula-pkg-local inspect <path-to-package-archive>
 | OS | Equivalent Local Package Mechanism |
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-pkg-local` + `ula-pkg-local-shim` |
-| **FreeBSD / OpenBSD** | `pkg add` / `pkg_add` via narrow `doas` wrapper on validated local `.pkg`/`.tgz` |
+| **FreeBSD / OpenBSD** | `pkg add` / `pkg_add` of validated local `.pkg`/`.tgz` via `ula-tierc-broker` (rc.d root daemon, jobs from `UID ulad` only, always approved). No `doas` rule |
 | **macOS** | `launchd` XPC verb `pkg-local` verifying code signature of local `.pkg` before `installer -pkg` |
 | **Windows** | `ulad-svc` Named Pipe verb `pkg-local` checking Authenticode signature before silent `.msi`/`.msix` install |
 

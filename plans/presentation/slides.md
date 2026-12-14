@@ -80,7 +80,7 @@ Speaker Notes (2:50 - 4:05):
 Key message: Classic UNIX modularity—instead of one big root wrapper, every action takes the lowest privilege tier possible.
 - Tier A (Default): Safe group `rfkill` only + `ula-hw-probe`; explicitly bans `input`, `disk`, `systemd-journal`.
 - Tier B (Zero UID 0): Single-purpose C11 binaries with one `setcap` or `setgid`, self-confined at startup via Landlock + seccomp-BPF.
-- Tier C (Narrow Root): Only 6 discrete helpers, run by a `ulad`-only root broker; no `sudo` for the AI, zero raw `apt`, `pacman`, or `dd`.
+- Tier C (Narrow Root): Only 8 discrete helpers, run by a `ulad`-only root broker; no `sudo` for the AI, zero raw `apt`, `pacman`, or `dd`.
 Point to: `No raw apt / pacman / dd` and the Landlock+seccomp banner.
 Transition: "Even with tight privileges, what stops secrets from leaking into prompts or logs?"
 -->
