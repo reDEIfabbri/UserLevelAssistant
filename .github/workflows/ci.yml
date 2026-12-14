@@ -52,6 +52,14 @@ jobs:
           CGO_ENABLED=0 go test -v ./internal/... ./cmd/...
           CGO_ENABLED=0 go vet ./...
 
+      - name: Go cross-compile (BSD, macOS peer-credential paths)
+        run: |
+          for t in freebsd/amd64 openbsd/amd64 openbsd/arm64 darwin/arm64; do
+            echo "== $t"
+            GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./...
+            GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go vet ./internal/ipc
+          done
+
       - name: Shell and security boundary test suites
         run: |
           bash ./tests/milestone1_helpers_test.sh

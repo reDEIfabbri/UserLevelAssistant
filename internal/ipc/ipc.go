@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 )
 
 // PeerAuthPolicy restricts Unix socket clients using kernel SO_PEERCRED UID/GID checks.
@@ -92,24 +91,24 @@ func (l *peerAuthListener) isAuthorized(conn net.Conn) bool {
 	if err != nil {
 		return false
 	}
-	var cred *syscall.Ucred
+	var uid, gid uint32
 	var credErr error
 	if cErr := raw.Control(func(fd uintptr) {
-		cred, credErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-	}); cErr != nil || credErr != nil || cred == nil {
+		uid, gid, credErr = peerCred(fd)
+	}); cErr != nil || credErr != nil {
 		return false
 	}
-	if cred.Uid == 0 {
+	if uid == 0 {
 		return true
 	}
-	if l.allowSelf && cred.Uid == l.selfUID {
+	if l.allowSelf && uid == l.selfUID {
 		return true
 	}
-	if l.allowedUIDs[cred.Uid] || l.allowedGIDs[cred.Gid] {
+	if l.allowedUIDs[uid] || l.allowedGIDs[gid] {
 		return true
 	}
 	if len(l.allowedGIDs) > 0 {
-		if u, err := user.LookupId(strconv.FormatUint(uint64(cred.Uid), 10)); err == nil {
+		if u, err := user.LookupId(strconv.FormatUint(uint64(uid), 10)); err == nil {
 			if gids, err := u.GroupIds(); err == nil {
 				for _, gs := range gids {
 					if gid64, err := strconv.ParseUint(gs, 10, 32); err == nil {

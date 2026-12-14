@@ -97,7 +97,7 @@ UserLevelAssistant/
 ## 5. Coding Standards & Contracts
 
 ### Go (`cmd/`, `internal/`)
-- **Stdlib-only (`go 1.22`)**: [`go.mod`](go.mod) has **zero external dependencies**—do not add third-party modules unless explicitly approved.
+- **Stdlib plus `golang.org/x/sys` (`go 1.22`)**: [`go.mod`](go.mod) has exactly one approved dependency, `golang.org/x/sys` (pinned at v0.30.0, the last release that supports go 1.22), used only for BSD/macOS peer credentials in `internal/ipc/peercred_*.go`. Do not add other modules unless explicitly approved.
 - Always compile and test with `CGO_ENABLED=0`.
 - Inside [`internal/webui/webui.go`](internal/webui/webui.go), `indexHTML` is parsed by Go `html/template`; escape any literal double-brace placeholders as `{{"{{"}}...{{"}}"}}`.
 
