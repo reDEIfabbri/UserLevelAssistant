@@ -106,16 +106,11 @@ func TestWebUIScrubsSecretsAndExtendedAPIs(t *testing.T) {
 	fp := newFakeProvider()
 	srv := NewServer(fp, scrubber, nil)
 
-	// Index HTML
+	// Index HTML (contents are checked in ui_test.go / legacy_ui_test.go)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newReq(http.MethodGet, "/", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "UserLevelAssistant") {
-		t.Fatalf("unexpected index response code=%d", rec.Code)
-	}
-	for _, sub := range []string{"sub-gemini", "sub-openai", "sub-openrouter", "sub-local_lan", "sub-cli_bridge", "sub-demo", "cliPreset", "gemini-2.5-flash-lite", "agy", "simCanvas", "streamModePill"} {
-		if !strings.Contains(rec.Body.String(), sub) {
-			t.Fatalf("expected index HTML to contain %q", sub)
-		}
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("unexpected index response code=%d type=%q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 
 	// API tasks redacted

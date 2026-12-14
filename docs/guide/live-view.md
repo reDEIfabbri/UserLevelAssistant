@@ -4,7 +4,7 @@ The assistant works on its own virtual desktop (display `:99`). You can watch it
 
 ## In the browser
 
-The Web UI at <http://127.0.0.1:8420> shows the desktop next to the task list. Log in with the token from `ula token`.
+Open the **Live desktop** page of the dashboard at <http://127.0.0.1:8420>; the **Overview** page shows a smaller preview. Log in with the token from `ula token`.
 
 ## In a video player
 

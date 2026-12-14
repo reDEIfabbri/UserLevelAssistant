@@ -95,3 +95,21 @@ jobs:
         run: |
           pip install -r docs/requirements.txt
           NO_MKDOCS_2_WARNING=1 mkdocs build --strict
+
+  dashboard:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Vendored dashboard matches the pinned ula-dashboard commit
+        run: |
+          if ! make dashboard-check; then
+            echo "ERROR: internal/webui/dist is not the build of DASHBOARD_REF. Run 'make dashboard' and commit the result."
+            exit 1
+          fi

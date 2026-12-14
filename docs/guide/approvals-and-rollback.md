@@ -31,7 +31,7 @@ ula approve TASK-ID             # allow it
 ula approve --deny TASK-ID      # refuse it
 ```
 
-The Web UI shows the same Approve and Deny buttons on the task.
+In the dashboard, waiting tasks appear in the approval inbox on **Overview** and on the **Tasks** page, with buttons to approve or deny.
 
 ## Rolling back
 

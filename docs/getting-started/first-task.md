@@ -23,7 +23,13 @@ Open <http://127.0.0.1:8420> on the machine running ULA. The page asks for the o
 ula token
 ```
 
-From the dashboard you can submit tasks, watch the assistant's desktop live, read the logs, and approve or deny actions.
+The dashboard opens on **Overview**: a box to describe a task, counters for running tasks and tasks waiting for you, and an approval inbox. The sidebar leads to the other pages:
+
+- **Tasks**: every task with its timeline, session log and replay script; approve, deny, roll back or export from here.
+- **Live desktop**: the assistant's screen while it works.
+- **Brain**, **Vault & DLP** and **Policy**: the LLM backend, stored secrets and the approval policy.
+
+Pages marked with a milestone tag such as `M2` are previews of planned features and show example data, not your system.
 
 !!! tip "Remote access"
     The Web UI only listens on the local machine. From another computer, use an SSH tunnel: `ssh -L 8420:127.0.0.1:8420 user@vm`, then open <http://127.0.0.1:8420> locally.

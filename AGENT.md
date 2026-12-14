@@ -12,7 +12,7 @@
 - **Completed (Phase 1 POC + Phase 2 MVP Milestone 1)**:
   - **4 static Go binaries**: [`cmd/ulad`](cmd/ulad/main.go) (control-plane daemon, `<15 MB` idle RAM), [`cmd/ula-worker`](cmd/ula-worker/main.go) (isolated worker), [`cmd/ula-tierc-broker`](cmd/ula-tierc-broker/main.go) (root Tier C executor in `ula-worker.slice` accepting jobs from `UID ulad` only), and [`cmd/ula`](cmd/ula/main.go) (operator CLI).
   - **19 compiled C11 helpers** (`helpers/`): **7 Tier A** (`ula-see`, `ula-gui`, `ula-launch`, `ula-doc`, `ula-slice`, `ula-hw-probe`, `ula-fs`), **9 Tier B** (`ula-dmesg`, `ula-pci-diag`, `ula-net-diag`, `ula-net-ctl`, `ula-sock-diag`, `ula-fw-diag`, `ula-journal`, `ula-svc`, `ula-uinput`), and **3 Tier C** (`ula-etc-snapshot`, `ula-etc-patch`, `ula-pkg-install`).
-  - **MVP Milestone 1 features**: crash-safe atomic task store ([`internal/store`](internal/store/store.go)), Bearer/cookie Web UI operator auth & RFC 8628 device-code OAuth ([`internal/auth`](internal/auth/token.go)), Web UI dashboard with headless `:99` Telemetry Canvas fallback ([`internal/webui`](internal/webui/webui.go)), on-demand FFmpeg streamer ([`internal/stream`](internal/stream/streamer.go)), Tier C approval gate & `ula rollback`, `ula secret` + `SIGHUP` DLP reload, rolling-window `429` quota sleep/resume, Docker `:99` sandbox ([`deploy/docker/`](deploy/docker)), and presentation/demo kit ([`plans/presentation/`](plans/presentation/README.md)).
+  - **MVP Milestone 1 features**: crash-safe atomic task store ([`internal/store`](internal/store/store.go)), Bearer/cookie Web UI operator auth & RFC 8628 device-code OAuth ([`internal/auth`](internal/auth/token.go)), Web UI API + embedded operator dashboard ([`internal/webui`](internal/webui/webui.go); the UI is [ula-dashboard](https://github.com/reDEIfabbri/ula-dashboard) vendored into `internal/webui/dist/` by `make dashboard`, legacy page behind `-tags legacyui`), on-demand FFmpeg streamer ([`internal/stream`](internal/stream/streamer.go)), Tier C approval gate & `ula rollback`, `ula secret` + `SIGHUP` DLP reload, rolling-window `429` quota sleep/resume, Docker `:99` sandbox ([`deploy/docker/`](deploy/docker)), and presentation/demo kit ([`plans/presentation/`](plans/presentation/README.md)).
 - **Next (Phase 2 MVP Milestones 2–5 in [`plans/MVP_PLAN.md`](plans/MVP_PLAN.md))**:
   - **M2**: Remaining 3 Tier C helpers (`ula-pkg-local` + `ula-pkg-local-shim`, `ula-fw-install`, `ula-cert-op`) plus smarter `ula-doc` / `DocProxy` stanza indexer & `[ACTION_LEDGER]` context-retention pipeline (`internal/docindex`, `internal/context`).
   - **M3**: Remaining 14 Tier B helpers across hardware, storage, Bluetooth, input, and RT/RTC domains.
@@ -55,7 +55,7 @@ UserLevelAssistant/
 │   ├── store/              # Crash-safe atomic task & quota checkpoint persistence
 │   ├── stream/             # On-demand FFmpeg x11grab streamer (/stream.ts, /stream.mjpeg)
 │   ├── tierc/              # Tier C broker client, allowlist & env sanitizer
-│   └── webui/              # Embedded HTML/JS dashboard + headless :99 Telemetry Canvas fallback
+│   └── webui/              # Web UI API + go:embed of dist/ (ula-dashboard build, pinned via DASHBOARD_REF; never edit dist/ by hand)
 ├── helpers/
 │   ├── common/             # Shared sandbox & validator library (ula_sandbox.h / ula_sandbox.c)
 │   ├── tier_a/             # Unprivileged helpers (see, gui, launch, doc, slice, hw-probe, fs)
@@ -89,7 +89,7 @@ UserLevelAssistant/
    - `ula-see`, `ula-gui`, and `ula-launch` must accept strictly `:99` or loopback `127.0.0.1:99`—never `:0` or a human Wayland/X11 session.
    - `ula-uinput` must hardcode USB/input ID `ffff:0099` pinned to `ID_SEAT=seat-ula` via [`configs/90-ula.rules.udev`](configs/90-ula.rules.udev).
 5. **Zero-Idle Streaming & O(1) KV-Cache Prompts**:
-   - Keep [`internal/stream/streamer.go`](internal/stream/streamer.go) strictly on-demand (`0%` idle CPU when 0 viewers are connected) and returning HTTP `503` when capture yields 0 bytes so [`internal/webui/webui.go`](internal/webui/webui.go)'s `:99` Telemetry Canvas fallback activates cleanly.
+   - Keep [`internal/stream/streamer.go`](internal/stream/streamer.go) strictly on-demand (`0%` idle CPU when 0 viewers are connected) and returning HTTP `503` when capture yields 0 bytes so the dashboard's live-desktop view (and the legacy UI's Telemetry Canvas) can show its no-signal state cleanly.
    - Keep [`internal/context/prompt.go`](internal/context/prompt.go)'s static-to-dynamic 5-block prefix invariant (Blocks 1–3 stable across turns) and `>30`-line deterministic output slicing.
 
 ---

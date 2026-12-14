@@ -814,8 +814,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	_ = os.WriteFile(metaPath, metaBytes, 0o644)
 	defer os.Remove(metaPath)
 
-	log.Printf("ulad listening: web=http://%s operator_sock=%s worker_sock=%s doc_proxy=%s backend=%s",
-		d.cfg.ListenAddr,
+	log.Printf("ulad listening: web=http://%s ui=%s operator_sock=%s worker_sock=%s doc_proxy=%s backend=%s",
+		d.cfg.ListenAddr, webui.UIName,
 		filepath.Join(d.cfg.RunDir, "operator.sock"),
 		filepath.Join(d.cfg.RunDir, "worker.sock"),
 		filepath.Join(d.cfg.RunDir, "doc-proxy.sock"),

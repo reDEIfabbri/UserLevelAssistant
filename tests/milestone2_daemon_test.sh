@@ -230,9 +230,11 @@ assert r1.status == 200, f"worker health={r1.status}"
 assert r2.status == 403, f"worker secret/list={r2.status}"
 assert r3.status == 403, f"worker approve={r3.status}"
 
-html = urllib.request.urlopen(f"http://{web_addr}/").read().decode()
+idx = urllib.request.urlopen(f"http://{web_addr}/")
+html = idx.read().decode()
+assert idx.headers.get("X-Frame-Options") == "DENY", "Web UI may be framed (clickjacking)"
 api_raw = urllib.request.urlopen(urllib.request.Request(f"http://{web_addr}/api/tasks", headers={"Authorization": f"Bearer {op_tok}"})).read().decode()
-assert "UserLevelAssistant" in html, "Web UI HTML missing title"
+assert "<!doctype html" in html.lower() and ("ULA Operator" in html or "UserLevelAssistant" in html), "Web UI HTML missing"
 assert secret_val not in api_raw, "Secret leaked in Web UI /api/tasks"
 data = json.loads(api_raw)
 assert "wifi_psk" in data.get("secret_names", []), "secret name missing in Web UI"

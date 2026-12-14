@@ -50,6 +50,7 @@ ULA enforces strict privilege separation and data-loss prevention (DLP) across e
 | [`plans/MVP_PLAN.md`](plans/MVP_PLAN.md) | Phase 2 MVP roadmap (Linux + FreeBSD/OpenBSD) |
 | [`cmd/`](cmd/) | Go entrypoints for `ulad`, `ula`, `ula-worker`, and `ula-tierc-broker` |
 | [`internal/`](internal/) | Core Go packages (`auth`, `brain`, `context`, `dlp`, `ipc`, `replay`, `store`, `stream`, `tierc`, `webui`) |
+| [`internal/webui/dist/`](internal/webui/dist/) | Build of the operator dashboard, [ula-dashboard](https://github.com/reDEIfabbri/ula-dashboard), at the commit pinned in the `Makefile`; embedded into `ulad` (`make dashboard` to rebuild, do not edit by hand) |
 | [`helpers/`](helpers/) | 19 compiled C11 helpers (`common/`, `tier_a/`, `tier_b/`, `tier_c/`) |
 | [`.github/`](.github/) | [`SECURITY.md`](.github/SECURITY.md) disclosure policy and GitHub Actions CI workflow |
 | [`configs/`](configs/) | `systemd` units/slices (incl. the Tier C root broker), `polkit`, `udev`, `nftables`, `i3.conf`, and `config.toml` |

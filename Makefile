@@ -6,7 +6,7 @@ GO       ?= go
 BUILD_DIR := build/libexec/ula
 GO_BIN_DIR := build/bin
 GO_BINS  := $(GO_BIN_DIR)/ulad $(GO_BIN_DIR)/ula $(GO_BIN_DIR)/ula-worker $(GO_BIN_DIR)/ula-tierc-broker
-GO_SRCS  := $(shell find cmd internal -type f -name '*.go') go.mod
+GO_SRCS  := $(shell find cmd internal -type f -name '*.go') $(shell find internal/webui/dist -type f 2>/dev/null) go.mod
 SANDBOX_SRC := helpers/common/ula_sandbox.c
 SANDBOX_HDR := helpers/common/ula_sandbox.h
 
@@ -37,7 +37,7 @@ TIER_C_BINS := \
 
 ALL_HELPERS := $(TIER_A_BINS) $(TIER_B_BINS) $(TIER_C_BINS)
 
-.PHONY: all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 sync watch watch-test docker-up docker-watch clean man man-check docs docs-serve
+.PHONY: all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 sync watch watch-test docker-up docker-watch clean man man-check docs docs-serve dashboard dashboard-check
 
 all: build-helpers build-go
 
@@ -133,6 +133,29 @@ docs:
 
 docs-serve:
 	$(MKDOCS) serve
+
+# --- Operator dashboard -------------------------------------------------
+# The Web UI is reDEIfabbri/ula-dashboard, built from a pinned commit and
+# vendored into internal/webui/dist (embedded into ulad). See
+# scripts/build-dashboard.sh. To update: bump DASHBOARD_REF, run
+# `make dashboard`, and commit internal/webui/dist with the Makefile.
+DASHBOARD_REPO ?= https://github.com/reDEIfabbri/ula-dashboard.git
+DASHBOARD_REF  ?= 9b88cb2a50de36d69f5f7dd1214d47ed90ae96e0
+DASHBOARD_DIR  ?=
+DASHBOARD_DIST := internal/webui/dist
+export DASHBOARD_REPO DASHBOARD_REF DASHBOARD_DIR DASHBOARD_DIST
+
+dashboard:
+	sh ./scripts/build-dashboard.sh
+
+# Fails if internal/webui/dist is not exactly the build of DASHBOARD_REF (CI).
+dashboard-check:
+	$(MAKE) dashboard DASHBOARD_DIR=
+	@if [ -n "$$(git status --porcelain -- $(DASHBOARD_DIST))" ]; then \
+		git status --short -- $(DASHBOARD_DIST) | head -20; \
+		echo "$(DASHBOARD_DIST) does not match ula-dashboard $(DASHBOARD_REF): run 'make dashboard' and commit the result"; \
+		exit 1; \
+	fi
 
 clean:
 	rm -rf build site

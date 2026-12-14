@@ -20,7 +20,7 @@ ula secret list        # names only, values are never shown
 ula secret rm wifi_psk
 ```
 
-You can also store secrets from the Web UI dashboard.
+You can also store and remove secrets on the **Vault & DLP** page of the dashboard.
 
 ## Using a secret in a task
 
