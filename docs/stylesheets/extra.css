@@ -1,0 +1,414 @@
+/*
+ * Docs theme derived from the ULA dashboard's "UAC Operations Terminal"
+ * design tokens (reDEIfabbri/ula-dashboard, src/lib/design/tokens.css),
+ * toned down for long-form reading:
+ *   kept    - gunmetal / Mars-facility palettes, Argent orange accent,
+ *             Chakra Petch labels, chamfered panels, Argent title ticks,
+ *             faint tactical grid, yellow focus ring
+ *   dropped - scanlines, header glow, hazard stripes, uppercase body
+ *             headings, HUD colours outside of admonitions
+ * Fonts are self-hosted (SIL OFL 1.1, licences next to the files).
+ */
+
+/* ---- Fonts ---------------------------------------------------------- */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../assets/fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
+}
+@font-face {
+  font-family: "Inter Variable";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../assets/fonts/inter-latin-wght-italic.woff2") format("woff2-variations");
+}
+@font-face {
+  font-family: "Chakra Petch";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../assets/fonts/chakra-petch-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Chakra Petch";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../assets/fonts/chakra-petch-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+}
+
+:root {
+  --ula-font-display: "Chakra Petch", "Bahnschrift", "Arial Narrow", system-ui, sans-serif;
+  --md-text-font: "Inter Variable", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --md-code-font: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
+  --ula-cut: 8px;   /* chamfer of panels (dashboard: 6 / 10 / 16 px) */
+  --ula-tracking-caps: 0.08em;
+}
+
+/* ---- Dark: "Argent ops terminal" ------------------------------------ */
+[data-md-color-scheme="slate"] {
+  color-scheme: dark;
+
+  --ula-bg: #0c0b0a;          /* gun-950 */
+  --ula-surface: #161412;     /* gun-900 */
+  --ula-raised: #1f1c19;      /* gun-850 */
+  --ula-sunken: #080706;      /* gun-1000 */
+  --ula-hover: #28241f;       /* gun-800 */
+  --ula-border: #3a342e;      /* gun-700 */
+  --ula-border-strong: #7a6e62;
+  --ula-fg: #f3eee8;          /* bone-50 */
+  --ula-fg-muted: #d2c8bd;    /* bone-200 */
+  --ula-fg-subtle: #aa9e91;   /* bone-400 */
+  --ula-accent: #ff6b1a;      /* argent-500 */
+  --ula-accent-text: #ff8f4d; /* argent-300 */
+  --ula-success: #5fe39a;
+  --ula-warning: #ffd24d;
+  --ula-danger: #ff7070;
+  --ula-quota: #5ad8ec;       /* praetor cyan */
+  --ula-focus: #ffd23f;
+  --ula-grid: rgb(255 140 60 / 0.03);
+
+  --md-hue: 30;
+  --md-default-bg-color: var(--ula-bg);
+  --md-default-bg-color--light: var(--ula-surface);
+  --md-default-fg-color: var(--ula-fg);
+  --md-default-fg-color--light: var(--ula-fg-subtle);
+  --md-default-fg-color--lighter: #7a6e62;
+  --md-default-fg-color--lightest: var(--ula-border);
+
+  --md-code-fg-color: var(--ula-fg-muted);
+  --md-code-hl-keyword-color: var(--ula-accent-text);
+  --md-code-hl-string-color: var(--ula-success);
+  --md-code-hl-name-color: var(--ula-quota);
+  --md-code-hl-function-color: var(--ula-quota);
+  --md-code-hl-number-color: var(--ula-warning);
+  --md-code-hl-constant-color: var(--ula-warning);
+  --md-code-hl-variable-color: var(--ula-fg);
+  --md-code-hl-comment-color: var(--ula-fg-subtle);
+  --md-code-hl-operator-color: var(--ula-fg-muted);
+  --md-code-hl-punctuation-color: var(--ula-fg-subtle);
+  --md-code-hl-generic-color: var(--ula-fg-subtle);
+}
+
+/* ---- Light: "Mars facility white" ----------------------------------- */
+[data-md-color-scheme="default"] {
+  color-scheme: light;
+
+  --ula-bg: #e8e5e0;          /* fac-150 */
+  --ula-surface: #f8f6f3;     /* fac-50 */
+  --ula-raised: #efebe6;      /* fac-100 */
+  --ula-sunken: #e0dcd5;      /* fac-250 */
+  --ula-hover: #e5e1db;       /* fac-200 */
+  --ula-border: #c4bcb1;      /* fac-400 */
+  --ula-border-strong: #857a6f;
+  --ula-fg: #17130f;          /* fac-950 */
+  --ula-fg-muted: #3b342d;    /* fac-800 */
+  --ula-fg-subtle: #5a5148;   /* fac-700 */
+  --ula-accent: #c2410c;      /* argent-700 */
+  --ula-accent-text: #a83806; /* argent-800 */
+  --ula-success: #146c35;
+  --ula-warning: #8a4a00;
+  --ula-danger: #b4191b;
+  --ula-quota: #0b6378;
+  --ula-focus: #0b0a09;
+  --ula-grid: rgb(60 45 30 / 0.045);
+
+  --md-default-bg-color: var(--ula-bg);
+  --md-default-bg-color--light: var(--ula-surface);
+  --md-default-fg-color: var(--ula-fg);
+  --md-default-fg-color--light: var(--ula-fg-subtle);
+  --md-default-fg-color--lighter: #857a6f;
+  --md-default-fg-color--lightest: var(--ula-border);
+
+  --md-code-fg-color: var(--ula-fg-muted);
+  --md-code-hl-keyword-color: var(--ula-accent-text);
+  --md-code-hl-string-color: var(--ula-success);
+  --md-code-hl-name-color: var(--ula-quota);
+  --md-code-hl-function-color: var(--ula-quota);
+  --md-code-hl-number-color: var(--ula-warning);
+  --md-code-hl-constant-color: var(--ula-warning);
+  --md-code-hl-comment-color: var(--ula-fg-subtle);
+}
+
+/* ---- Shared mapping onto Material ----------------------------------- */
+[data-md-color-scheme] {
+  --md-primary-fg-color: var(--ula-surface);
+  --md-primary-fg-color--light: var(--ula-surface);
+  --md-primary-fg-color--dark: var(--ula-bg);
+  --md-primary-bg-color: var(--ula-fg);
+  --md-primary-bg-color--light: var(--ula-fg-subtle);
+  --md-accent-fg-color: var(--ula-accent-text);
+  --md-accent-fg-color--transparent: color-mix(in srgb, var(--ula-accent) 12%, transparent);
+  --md-accent-bg-color: var(--ula-bg);
+
+  --md-typeset-color: var(--ula-fg);
+  --md-typeset-a-color: var(--ula-accent-text);
+  --md-typeset-mark-color: color-mix(in srgb, var(--ula-accent) 30%, transparent);
+  --md-code-bg-color: var(--ula-sunken);
+  --md-code-hl-color: color-mix(in srgb, var(--ula-accent) 18%, transparent);
+
+  --md-footer-bg-color: var(--ula-surface);
+  --md-footer-bg-color--dark: var(--ula-bg);
+  --md-footer-fg-color: var(--ula-fg);
+  --md-footer-fg-color--light: var(--ula-fg-subtle);
+  --md-footer-fg-color--lighter: var(--ula-fg-subtle);
+
+  --md-shadow-z1: none;
+  --md-shadow-z2: none;
+  --md-shadow-z3: 0 12px 32px rgb(0 0 0 / 0.35);
+}
+
+/* Facility floor: the dashboard's faint 48px tactical grid, no scanlines. */
+body {
+  background:
+    linear-gradient(var(--ula-grid) 1px, transparent 1px) 0 0 / 48px 48px,
+    linear-gradient(90deg, var(--ula-grid) 1px, transparent 1px) 0 0 / 48px 48px,
+    var(--ula-bg);
+  background-attachment: fixed;
+}
+.md-main,
+.md-container {
+  background: transparent;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--ula-accent) 40%, transparent);
+  color: var(--ula-fg);
+}
+
+/* Focus: a real outline, as in the dashboard (WCAG 2.4.7). */
+:focus-visible,
+.md-typeset :focus-visible {
+  outline: 2px solid var(--ula-focus);
+  outline-offset: 2px;
+}
+
+/* ---- Header / tabs / footer: flat surface strips ------------------- */
+.md-header,
+.md-header--shadow,
+.md-tabs {
+  background-color: var(--ula-surface);
+  color: var(--ula-fg);
+  box-shadow: none;
+  border-bottom: 1px solid var(--ula-border);
+}
+.md-header__topic:first-child {
+  font-family: var(--ula-font-display);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: var(--ula-tracking-caps);
+}
+.md-footer {
+  border-top: 1px solid var(--ula-border);
+}
+.md-footer__title,
+.md-footer__direction {
+  font-family: var(--ula-font-display);
+}
+
+.md-search__form {
+  background-color: var(--ula-sunken);
+  border: 1px solid var(--ula-border);
+  border-radius: 3px;
+}
+.md-search__form:hover {
+  background-color: var(--ula-sunken);
+  border-color: var(--ula-border-strong);
+}
+.md-search__input::placeholder {
+  color: var(--ula-fg-subtle);
+}
+
+/* ---- Navigation: HUD micro-labels ---------------------------------- */
+.md-nav__title,
+.md-nav__item--section > .md-nav__link,
+.md-nav__item--section > label.md-nav__link {
+  font-family: var(--ula-font-display);
+  font-size: 0.6rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: var(--ula-tracking-caps);
+  color: var(--ula-fg-subtle);
+}
+.md-nav__link--active,
+.md-nav__item .md-nav__link--active {
+  color: var(--ula-accent-text);
+  font-weight: 600;
+}
+.md-nav__link:is(:hover, :focus-visible) {
+  color: var(--ula-accent-text);
+}
+
+/* ---- Headings ------------------------------------------------------- */
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3,
+.md-typeset h4 {
+  font-family: var(--ula-font-display);
+  color: var(--ula-fg);
+  letter-spacing: 0.01em;
+}
+.md-typeset h1 {
+  font-weight: 700;
+}
+/* Section titles get the Argent tick the dashboard puts before card titles. */
+.md-typeset h2 {
+  position: relative;
+  font-weight: 600;
+  padding-left: 0.6rem;
+}
+.md-typeset h2::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.25em;
+  bottom: 0.25em;
+  width: 3px;
+  background: var(--ula-accent);
+}
+.md-typeset h3 {
+  font-weight: 600;
+  color: var(--ula-fg-muted);
+}
+
+.md-typeset a {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.md-typeset a:hover {
+  text-decoration-color: currentColor;
+}
+/* Heading permalinks and nav stay undecorated. */
+.md-typeset .headerlink,
+.md-typeset h1 a,
+.md-typeset h2 a,
+.md-typeset h3 a {
+  text-decoration: none;
+}
+
+/* ---- Chamfered panels (code, admonitions, tables) ------------------- */
+.md-typeset .highlight,
+.md-typeset pre > code,
+.md-typeset .admonition,
+.md-typeset details,
+.md-typeset .md-typeset__table table:not([class]) {
+  border-radius: 0;
+  clip-path: polygon(
+    var(--ula-cut) 0, 100% 0, 100% calc(100% - var(--ula-cut)),
+    calc(100% - var(--ula-cut)) 100%, 0 100%, 0 var(--ula-cut)
+  );
+}
+
+.md-typeset pre > code {
+  box-shadow: inset 0 0 0 1px var(--ula-border);
+}
+.md-typeset :not(pre) > code {
+  background-color: var(--ula-raised);
+  border: 1px solid var(--ula-border);
+  border-radius: 2px;
+}
+
+/* Tables: surface panel, label-style header row. */
+.md-typeset table:not([class]) {
+  background-color: var(--ula-surface);
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--ula-border);
+  font-size: 0.75rem;
+}
+.md-typeset table:not([class]) th {
+  background-color: var(--ula-raised);
+  font-family: var(--ula-font-display);
+  font-weight: 600;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: var(--ula-tracking-caps);
+  color: var(--ula-fg-muted);
+}
+.md-typeset table:not([class]) th,
+.md-typeset table:not([class]) td {
+  padding: 0.6em 1em;
+}
+.md-typeset table:not([class]) td {
+  border-top: 1px solid var(--ula-border);
+}
+.md-typeset table:not([class]) tbody tr:hover {
+  background-color: var(--ula-hover);
+  box-shadow: none;
+}
+
+/* Admonitions: surface panel, coloured left edge and title wash. */
+.md-typeset .admonition,
+.md-typeset details {
+  --ula-adm: var(--ula-accent-text);
+  background-color: var(--ula-surface);
+  border: 0;
+  border-left: 3px solid var(--ula-adm) !important;  /* beat Material per-type colours */
+  box-shadow: inset 0 0 0 1px var(--ula-border);
+  font-size: 0.7rem;
+}
+.md-typeset .admonition-title,
+.md-typeset summary {
+  font-family: var(--ula-font-display);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: var(--ula-tracking-caps);
+  font-size: 0.68rem;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ula-adm) 12%, transparent), transparent 60%) !important;
+}
+.md-typeset :is(.admonition-title, summary)::before {
+  background-color: var(--ula-adm) !important;
+}
+.md-typeset :is(.admonition, details):is(.warning, .caution, .attention) { --ula-adm: var(--ula-warning); }
+.md-typeset :is(.admonition, details):is(.danger, .error, .failure, .bug) { --ula-adm: var(--ula-danger); }
+.md-typeset :is(.admonition, details):is(.tip, .hint, .success, .check, .done) { --ula-adm: var(--ula-success); }
+.md-typeset :is(.admonition, details):is(.note, .info, .abstract, .question) { --ula-adm: var(--ula-quota); }
+
+/* Man pages: option terms read like HUD readouts. */
+.md-typeset dl dt {
+  margin-top: 1em;
+  color: var(--ula-accent-text);
+}
+.md-typeset dl dt strong {
+  color: inherit;
+}
+
+/* ---- Accessibility -------------------------------------------------- */
+@media (prefers-contrast: more) {
+  [data-md-color-scheme="slate"] {
+    --ula-border: #7a6e62;
+    --ula-fg-muted: #f3eee8;
+    --ula-fg-subtle: #d2c8bd;
+    --ula-grid: transparent;
+  }
+  [data-md-color-scheme="default"] {
+    --ula-border: #857a6f;
+    --ula-fg-muted: #17130f;
+    --ula-fg-subtle: #3b342d;
+    --ula-grid: transparent;
+  }
+}
+@media (forced-colors: active) {
+  .md-typeset .highlight,
+  .md-typeset pre > code,
+  .md-typeset .admonition,
+  .md-typeset details,
+  .md-typeset .md-typeset__table table:not([class]) {
+    clip-path: none;
+    border: 1px solid CanvasText;
+  }
+  body {
+    background: Canvas;
+  }
+}
