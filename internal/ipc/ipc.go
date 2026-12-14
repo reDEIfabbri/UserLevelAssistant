@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -259,7 +260,7 @@ func HandleDocQuery(line string) string {
 		return "ERR expected: WIKI <src> <topic> [section|TOC]\n"
 	}
 	src := strings.ToLower(fields[1])
-	host, ok := allowedDocHosts[src]
+	_, ok := allowedDocHosts[src]
 	if !ok {
 		return fmt.Sprintf("ERR doc source %q rejected by doc-proxy allowlist\n", fields[1])
 	}
@@ -270,17 +271,50 @@ func HandleDocQuery(line string) string {
 	}
 
 	key := src + ":" + topic
-	if entry, found := curatedDocs[key]; found {
-		if strings.EqualFold(section, "TOC") || section == "" {
-			return fmt.Sprintf("OK host=%s url=%s\nTOC:\n- %s\nSummary: %s\n",
-				entry.Host, entry.URL, strings.Join(entry.Sections, "\n- "), entry.Summary)
-		}
-		return fmt.Sprintf("OK host=%s url=%s section=%s\n%s\n",
-			entry.Host, entry.URL, section, entry.Summary)
+	entry, found := curatedDocs[key]
+	if !found {
+		// Only curated outlines exist; never pretend there is more.
+		return fmt.Sprintf("ERR no curated page for %s %q; available: %s\n", src, topic, curatedTopics(src))
 	}
+	if strings.EqualFold(section, "TOC") || section == "" {
+		return fmt.Sprintf("OK host=%s url=%s\nTOC:\n- %s\nSummary: %s\n",
+			entry.Host, entry.URL, strings.Join(entry.Sections, "\n- "), entry.Summary)
+	}
+	name, ok := matchSection(entry.Sections, section)
+	if !ok {
+		return fmt.Sprintf("ERR %s %q has no section %q; sections: %s\n", src, topic, section, strings.Join(entry.Sections, "; "))
+	}
+	// Section text is not cached, only the page summary.
+	return fmt.Sprintf("OK host=%s url=%s section=%q cached=summary-only\n%s\n",
+		entry.Host, entry.URL, name, entry.Summary)
+}
 
-	return fmt.Sprintf("OK host=%s topic=%q section=%s\nCurated allowlist validated (%s). Offline cache has general troubleshooting index for %q.\n",
-		host, topic, section, host, topic)
+// curatedTopics lists the curated topics of one source, for error messages.
+func curatedTopics(src string) string {
+	var topics []string
+	for key := range curatedDocs {
+		if s, t, ok := strings.Cut(key, ":"); ok && s == src {
+			topics = append(topics, t)
+		}
+	}
+	if len(topics) == 0 {
+		return "(none)"
+	}
+	sort.Strings(topics)
+	return strings.Join(topics, ", ")
+}
+
+// matchSection accepts a section number ("3") or a case-insensitive name or
+// full heading ("Configuration", "3 Configuration").
+func matchSection(sections []string, want string) (string, bool) {
+	want = strings.TrimSpace(want)
+	for _, sec := range sections {
+		num, name, _ := strings.Cut(sec, " ")
+		if want == num || strings.EqualFold(want, name) || strings.EqualFold(want, sec) {
+			return sec, true
+		}
+	}
+	return "", false
 }
 
 // UnixHTTPServer binds an HTTP handler onto a dedicated Unix domain socket.

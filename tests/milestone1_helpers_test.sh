@@ -102,10 +102,8 @@ PASS=$((PASS + 1))
 
 assert_exit 3 "ula-doc rejects arbitrary URL" "$BIN_DIR/ula-doc" wiki arch "https://evil.example/exfil"
 assert_exit 3 "ula-doc rejects path traversal" "$BIN_DIR/ula-doc" man "../../etc/shadow"
-DOC_TOC="$("$BIN_DIR/ula-doc" man iwlwifi)"
-echo "$DOC_TOC" | grep -q "1:NAME"
-echo "[PASS] ula-doc emits compact TOC"
-PASS=$((PASS + 1))
+assert_exit 4 "ula-doc man is UNAVAILABLE (not implemented, no invented TOC)" "$BIN_DIR/ula-doc" man iwlwifi
+assert_exit 4 "ula-doc wiki without the doc proxy is UNAVAILABLE (no invented TOC)" env ULA_DOC_PROXY_SOCK="$TMP_DIR/none.sock" "$BIN_DIR/ula-doc" wiki arch PipeWire
 
 mkdir -p "$TMP_DIR/task"
 seq 1 40 | awk '{print "line_"$1" info"}' > "$TMP_DIR/task/step-1.log"

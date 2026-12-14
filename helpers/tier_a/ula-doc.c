@@ -2,6 +2,7 @@
 #include "ula_sandbox.h"
 
 #include <ctype.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,10 +13,8 @@
 static void print_usage(void) {
     fprintf(stderr,
         "Usage:\n"
-        "  ula-doc man <page> [--section <name|idx>]\n"
-        "  ula-doc info <node> [--section <name|idx>]\n"
         "  ula-doc wiki <arch|debian|gentoo|freebsd> \"<topic>\" [--section <name|idx>]\n"
-        "  ula-doc search \"<keyword>\"\n");
+        "  (man, info and search are not implemented yet: exit 4)\n");
 }
 
 static int validate_doc_query(const char *q) {
@@ -27,6 +26,7 @@ static int validate_doc_query(const char *q) {
     return 1;
 }
 
+/* Returns 0 for an OK answer, 1 for an ERR answer, -1 if the proxy is unreachable. */
 static int query_doc_proxy(const char *req_line) {
     const char *sock_path = getenv("ULA_DOC_PROXY_SOCK");
     if (!sock_path || sock_path[0] == '\0') sock_path = "/run/ula/doc-proxy.sock";
@@ -54,11 +54,28 @@ static int query_doc_proxy(const char *req_line) {
     }
     char buf[4096];
     ssize_t n;
+    int first = 1, is_err = 0;
     while ((n = read(fd, buf, sizeof(buf))) > 0) {
-        fwrite(buf, 1, (size_t)n, stdout);
+        if (first) {
+            is_err = (n >= 4 && memcmp(buf, "ERR ", 4) == 0);
+            first = 0;
+        }
+        fwrite(buf, 1, (size_t)n, is_err ? stderr : stdout);
     }
     close(fd);
-    return 0;
+    if (first) return -1; /* closed without an answer */
+    return is_err ? 1 : 0;
+}
+
+__attribute__((format(printf, 1, 2)))
+static int unavailable(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    fputs("UNAVAILABLE: ", stderr);
+    vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+    va_end(ap);
+    return ULA_EXIT_UNAVAIL;
 }
 
 int main(int argc, char **argv) {
@@ -115,32 +132,21 @@ int main(int argc, char **argv) {
     }
 
     if (strcmp(kind, "wiki") == 0) {
+        /* Wiki titles use '_' for spaces; the proxy protocol is space-separated. */
+        char topic[192];
+        snprintf(topic, sizeof(topic), "%s", argv[3]);
+        for (char *c = topic; *c; c++) {
+            if (*c == ' ') *c = '_';
+        }
         char req[512];
-        snprintf(req, sizeof(req), "WIKI %s %s %s\n", argv[2], argv[3], section ? section : "TOC");
-        if (query_doc_proxy(req) == 0) {
-            return ULA_EXIT_OK;
-        }
-        /* Offline TOC / cached slice response if daemon proxy socket isn't running */
-        if (!section) {
-            printf("[DOC: wiki:%s/%s (cached TOC)]\n", argv[2], argv[3]);
-            printf("1:OVERVIEW(1-25) 2:INSTALLATION(26-75) 3:CONFIGURATION(76-150) 4:TROUBLESHOOTING(151-220)\n");
-            return ULA_EXIT_OK;
-        }
-        fprintf(stderr, "doc-proxy offline at /run/ula/doc-proxy.sock\n");
-        return ULA_EXIT_UNAVAIL;
+        snprintf(req, sizeof(req), "WIKI %s %s %s\n", argv[2], topic, section ? section : "TOC");
+        int rc = query_doc_proxy(req);
+        if (rc == 0) return ULA_EXIT_OK;
+        if (rc == 1) return ULA_EXIT_ERR;
+        const char *sock = getenv("ULA_DOC_PROXY_SOCK");
+        return unavailable("doc-proxy not reachable at %s", (sock && sock[0]) ? sock : "/run/ula/doc-proxy.sock");
     }
 
-    if (strcmp(kind, "man") == 0) {
-        if (!section) {
-            printf("[DOC: man %s]\n", argv[2]);
-            printf("1:NAME(1-14) 2:SYNOPSIS(15-28) 3:DESCRIPTION(29-95) 4:OPTIONS(96-240) 5:FILES(241-310)\n");
-        } else {
-            printf("[DOC: man %s section=%s]\n", argv[2], section);
-            printf("Use local man DB or AF_UNIX doc-proxy for full rendered slice.\n");
-        }
-        return ULA_EXIT_OK;
-    }
-
-    printf("[DOC: %s query=\"%s\"]\n", kind, argv[2]);
-    return ULA_EXIT_OK;
+    /* man/info/search need the local documentation index (MVP Milestone 2). */
+    return unavailable("'ula-doc %s' is not implemented yet; use 'ula-doc wiki <src> <topic>'", kind);
 }

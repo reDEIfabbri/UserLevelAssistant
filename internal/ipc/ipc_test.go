@@ -97,3 +97,24 @@ func TestUnixPeerAuthPolicy(t *testing.T) {
 		}
 	}
 }
+
+// The proxy only has curated outlines and summaries; it must not answer
+// for pages or sections it does not have.
+func TestHandleDocQueryNeverInventsContent(t *testing.T) {
+	cases := []struct {
+		line, prefix, contains string
+	}{
+		{"WIKI arch PipeWire TOC", "OK ", "4 Troubleshooting"},
+		{"WIKI arch pipewire 3", "OK ", `section="3 Configuration" cached=summary-only`},
+		{"WIKI arch PipeWire troubleshooting", "OK ", `section="4 Troubleshooting"`},
+		{"WIKI arch PipeWire Bluetooth", "ERR ", "sections: 1 Installation"},
+		{"WIKI arch Network_configuration TOC", "ERR ", "available: networkmanager, pipewire"},
+		{"WIKI gentoo Kernel TOC", "ERR ", "available: (none)"},
+	}
+	for _, c := range cases {
+		got := HandleDocQuery(c.line)
+		if !strings.HasPrefix(got, c.prefix) || !strings.Contains(got, c.contains) {
+			t.Errorf("%s:\n got %q\nwant prefix %q containing %q", c.line, got, c.prefix, c.contains)
+		}
+	}
+}

@@ -26,6 +26,8 @@ Prevents token blowup when reading manuals and online wikis by indexing local `m
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
+**Implementation status (2026-12-14):** only `wiki` is implemented, answered by the doc proxy from a small curated set (outline + summary; section requests return the summary marked `cached=summary-only`). Unknown pages/sections are an error, not an invented outline. `man`, `info` and `search` wait for the Milestone 2 `docindex` work and exit `4`.
+
 ```text
 ula-doc man <page> [(1..9)] [--section <name|idx>] [--match <pat>] [--lines <A:B>]
 ula-doc info <node> [--section <name|idx>] [--match <pat>] [--lines <A:B>]
