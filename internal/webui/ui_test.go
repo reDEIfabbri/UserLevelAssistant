@@ -47,7 +47,7 @@ func TestDashboardRoutes(t *testing.T) {
 		{"/missing.js", 404, "", ""},         // assets never fall back
 		{"/_app", 200, "<!doctype html", ""}, // SPA fallback, never a directory listing
 		{"/_app/immutable/", 200, "<!doctype html", ""},
-		{"/api/capabilities", 404, "", ""}, // unknown API stays 404
+		{"/api/doctor", 404, "", ""}, // unknown (not yet implemented) API stays 404
 		{"/api/no/such/route", 404, "", ""},
 		{"/stream.webm", 404, "", ""},
 	} {

@@ -3,6 +3,8 @@ CFLAGS   := -std=gnu11 -O2 -Wall -Wextra -Werror -Ihelpers/common
 LDFLAGS  := -lm -ldl
 
 GO       ?= go
+# Reported by ulad at /api/capabilities (e.g. v0.1.0-3-g24697ba-dirty).
+ULA_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 BUILD_DIR := build/libexec/ula
 GO_BIN_DIR := build/bin
 GO_BINS  := $(GO_BIN_DIR)/ulad $(GO_BIN_DIR)/ula $(GO_BIN_DIR)/ula-worker $(GO_BIN_DIR)/ula-tierc-broker
@@ -49,7 +51,7 @@ $(GO_BIN_DIR):
 build-go: $(GO_BINS)
 
 $(GO_BIN_DIR)/ulad: $(GO_SRCS) | $(GO_BIN_DIR)
-	CGO_ENABLED=0 $(GO) build -o $@ ./cmd/ulad
+	CGO_ENABLED=0 $(GO) build -ldflags "-X ula/internal/webui.Version=$(ULA_VERSION)" -o $@ ./cmd/ulad
 
 $(GO_BIN_DIR)/ula: $(GO_SRCS) | $(GO_BIN_DIR)
 	CGO_ENABLED=0 $(GO) build -o $@ ./cmd/ula

@@ -770,7 +770,12 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if d.webToken != "" {
 		web.SetAuthToken(d.webToken)
 	}
-	httpSrv := &http.Server{Handler: web.Handler()}
+	httpSrv := &http.Server{
+		Handler:           web.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		// Requests (notably the /api/events SSE stream) end when ulad stops.
+		BaseContext: func(net.Listener) context.Context { return ctx },
+	}
 	go func() {
 		if err := httpSrv.Serve(webLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Printf("web server error: %v", err)

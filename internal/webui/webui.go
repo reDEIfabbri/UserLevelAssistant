@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"ula/internal/auth"
 	"ula/internal/dlp"
@@ -81,6 +82,11 @@ type Server struct {
 	mux       *http.ServeMux
 	mu        sync.RWMutex
 	authToken string
+
+	// extraFeatures are FeatureIds added by optional routes (see capabilities.go).
+	extraFeatures []string
+	// eventInterval is how often /api/events checks for a changed snapshot.
+	eventInterval time.Duration
 }
 
 func NewServer(provider StateProvider, scrubber *dlp.Scrubber, streamer *stream.Streamer) *Server {
@@ -88,10 +94,12 @@ func NewServer(provider StateProvider, scrubber *dlp.Scrubber, streamer *stream.
 		scrubber = dlp.NewScrubber()
 	}
 	s := &Server{
-		provider: provider,
-		scrubber: scrubber,
-		streamer: streamer,
-		mux:      http.NewServeMux(),
+		provider:      provider,
+		scrubber:      scrubber,
+		streamer:      streamer,
+		mux:           http.NewServeMux(),
+		eventInterval: time.Second,
+		extraFeatures: []string{"events_sse"},
 	}
 	s.routes()
 	return s
@@ -165,6 +173,8 @@ func (s *Server) requireStreamAuth(next http.Handler) http.Handler {
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("/", s.handleIndex)
+	s.mux.HandleFunc("/api/capabilities", s.handleCapabilities)
+	s.mux.HandleFunc("/api/events", s.handleEvents)
 	s.mux.HandleFunc("/api/auth/status", s.handleAuthStatus)
 	s.mux.HandleFunc("/api/auth/login", s.handleAuthLogin)
 	s.mux.HandleFunc("/api/auth/logout", s.handleAuthLogout)
@@ -189,6 +199,12 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	if !s.requireOperatorAuth(w, r) {
 		return
 	}
+	writeScrubbedJSON(w, http.StatusOK, s.snapshot(), s.scrubber)
+}
+
+// snapshot is the DaemonSnapshot served by /api/tasks and pushed by
+// /api/events. Callers still scrub the encoded JSON as a whole.
+func (s *Server) snapshot() map[string]any {
 	tasks := s.provider.Tasks()
 	for i := range tasks {
 		tasks[i].Goal = s.scrubber.Scrub(tasks[i].Goal)
@@ -209,7 +225,7 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	if s.streamer != nil {
 		viewers = s.streamer.ActiveViewers()
 	}
-	resp := map[string]any{
+	return map[string]any{
 		"tasks":          tasks,
 		"facts":          facts,
 		"secret_names":   s.provider.SecretNames(),
@@ -217,7 +233,6 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 		"brain":          br,
 		"active_viewers": viewers,
 	}
-	writeScrubbedJSON(w, http.StatusOK, resp, s.scrubber)
 }
 
 func (s *Server) handleTaskDetail(w http.ResponseWriter, r *http.Request) {
