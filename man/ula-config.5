@@ -122,9 +122,19 @@ It must be a loopback address and must match the
 .PP
 An invalid \f[B][fetch]\f[R] section stops \f[B]ulad\f[R] from starting,
 so a typo cannot silently open downloads.
-.SH NOT YET IMPLEMENTED
-The shipped file also contains these keys.
-\f[B]ulad\f[R] currently ignores them; changing them has no effect:
+.SH UNUSED KEYS
+\f[B]ulad\f[R] logs a warning for every key it does not use, naming the
+line, for example:
+.IP
+.EX
+/etc/ula/config.toml: config line 4: [daemon] operator_socket is not used by ulad (see ula\-config(5))
+.EE
+.PP
+The daemon still starts.
+Keys are only read in their own section, so \f[B]display\f[R] under
+\f[B][brain]\f[R] is ignored with a warning.
+Older versions of the shipped file contained keys that never had an
+effect; delete them:
 .IP \(bu 2
 \f[B][daemon]\f[R] \f[B]operator_socket\f[R], \f[B]worker_socket\f[R],
 \f[B]doc_proxy_socket\f[R]: the sockets are always in the
@@ -167,4 +177,5 @@ This file.
 \f[I]/var/lib/ula/prefs.json\f[R]
 Preferences that override \f[B]approval_policy\f[R] and the backend.
 .SH SEE ALSO
-\f[B]ula\f[R](1), \f[B]ulad\f[R](8), \f[B]nft\f[R](8)
+\f[B]ula\f[R](1), \f[B]ulad\f[R](8), \f[B]ula\-tierc\-broker\f[R](8),
+\f[B]nft\f[R](8)

@@ -88,9 +88,15 @@ Both follow the rules below. Only GET and HEAD requests are allowed, plus CONNEC
 
 An invalid **[fetch]** section stops **ulad** from starting, so a typo cannot silently open downloads.
 
-## NOT YET IMPLEMENTED
+## UNUSED KEYS
 
-The shipped file also contains these keys. **ulad** currently ignores them; changing them has no effect:
+**ulad** logs a warning for every key it does not use, naming the line, for example:
+
+```
+/etc/ula/config.toml: config line 4: [daemon] operator_socket is not used by ulad (see ula-config(5))
+```
+
+The daemon still starts. Keys are only read in their own section, so **display** under **[brain]** is ignored with a warning. Older versions of the shipped file contained keys that never had an effect; delete them:
 
 - **[daemon]** **operator_socket**, **worker_socket**, **doc_proxy_socket**: the sockets are always in the **\-\-run-dir** directory.
 - **[brain]** **failover_order**: use **\-\-backend** or **ula pref set backend**.
@@ -127,4 +133,4 @@ allowed_hosts = ["github.com", "objects.githubusercontent.com"]
 
 ## SEE ALSO
 
-**ula**(1), **ulad**(8), **nft**(8)
+**ula**(1), **ulad**(8), **ula-tierc-broker**(8), **nft**(8)
