@@ -1,9 +1,10 @@
 #!/usr/sbin/nft -f
 # /etc/nftables.d/90-ula-egress.nft
 #
-# Layer 4 worker network egress isolation: drops every TCP/UDP packet sent by
-# AI worker processes, while AF_UNIX IPC (operator/worker/doc-proxy sockets)
-# keeps working and two loopback-only exceptions remain (see below).
+# Layer 4 worker network egress isolation: drops every IP packet sent from a
+# socket of an AI worker process (TCP, UDP, but also ICMP, UDP-Lite, SCTP and
+# raw IP), while AF_UNIX IPC (operator/worker/doc-proxy sockets) keeps working
+# and a few exceptions remain (see below).
 #
 # Loaded by ula-worker.service (ExecStartPre=+/usr/sbin/nft -f ...) on every
 # worker start, NOT by nftables.service:
@@ -30,6 +31,16 @@
 #     without this, i3/xterm/x11vnc/ula-gui (UID ula) could not reach Xvfb.
 #     Keep the port in sync with the display number (6000 + N).
 #
+# On-link ICMP only: echo requests etc. with IPv4 TTL / IPv6 hop limit 1 pass,
+# for "ping the gateway" style diagnostics. No router forwards such a packet,
+# so it reaches the local link and the gateway itself, never the internet
+# (plain `ping` works for every user via net.ipv4.ping_group_range, so ICMP
+# must be filtered here, not in ula-net-diag). Packets the kernel sends
+# itself (neighbour discovery, ARP, replies to inbound pings) have no socket
+# owner and are not matched.
+# Not covered: AF_PACKET frames bypass these hooks; they need CAP_NET_RAW,
+# which UID ula only has inside ula-net-diag, and stay on the local link.
+#
 # ulad fetch proxy (127.0.0.1:3142, [fetch] in /etc/ula/config.toml): placed
 # AFTER the skuid "ula" drop, so only non-ula processes in the slice (root
 # package jobs run by ula-tierc-broker) can use it; the AI's own UID cannot.
@@ -47,8 +58,12 @@ table inet ula_egress {
         oifname "lo" tcp sport 5900 ct direction reply accept
         oifname "lo" ip daddr 127.0.0.1 tcp dport 6099 accept
         oifname "lo" tcp sport 6099 ct direction reply accept
-        meta skuid "ula" meta l4proto { tcp, udp } counter drop
+        meta skuid "ula" meta l4proto icmp ip ttl 1 accept
+        meta skuid "ula" meta l4proto ipv6-icmp ip6 hoplimit 1 accept
+        meta skuid "ula" counter drop
         oifname "lo" ip daddr 127.0.0.1 tcp dport 3142 accept
-        socket cgroupv2 level 2 "ula.slice/ula-worker.slice" meta skgid != "ula-net" meta l4proto { tcp, udp } counter drop
+        socket cgroupv2 level 2 "ula.slice/ula-worker.slice" meta skgid != "ula-net" meta l4proto icmp ip ttl 1 accept
+        socket cgroupv2 level 2 "ula.slice/ula-worker.slice" meta skgid != "ula-net" meta l4proto ipv6-icmp ip6 hoplimit 1 accept
+        socket cgroupv2 level 2 "ula.slice/ula-worker.slice" meta skgid != "ula-net" counter drop
     }
 }

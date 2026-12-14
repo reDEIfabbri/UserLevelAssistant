@@ -183,6 +183,16 @@ int main(int argc, char **argv) {
         return ULA_EXIT_USAGE;
     }
 
+    if (target) {
+        /* IPv4 literals only: no DNS (UDP is dropped anyway), and the egress
+         * firewall only lets TTL-1 ICMP out, so targets are on-link hosts. */
+        struct in_addr addr;
+        if (inet_pton(AF_INET, target, &addr) != 1) {
+            fprintf(stderr, "invalid target '%s' (IPv4 literal expected)\n", target);
+            return ULA_EXIT_USAGE;
+        }
+    }
+
     if (!no_iface) {
         if (!ula_validate_iface(iface)) {
             return ULA_EXIT_USAGE;
@@ -248,6 +258,8 @@ int main(int argc, char **argv) {
             sock_mode = (s >= 0) ? "SOCK_DGRAM_ICMP(ready)" : "SYSFS_COUNTER_FALLBACK";
         }
         if (s >= 0) {
+            int ttl = 1; /* on-link only; see 90-ula-egress.nft */
+            (void)setsockopt(s, IPPROTO_IP, IP_TTL, &ttl, sizeof(ttl));
             (void)setsockopt(s, SOL_SOCKET, SO_BINDTODEVICE, iface, (socklen_t)strlen(iface) + 1);
             close(s);
         }

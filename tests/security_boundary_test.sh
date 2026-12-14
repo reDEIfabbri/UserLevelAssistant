@@ -98,7 +98,7 @@ if ! grep -q 'LoadCredential=ula_vault' "$ROOT_DIR/configs/ulad.service" && \
    grep -q 'ExecStartPre=+/usr/sbin/nft -f /etc/nftables.d/90-ula-egress.nft' "$ROOT_DIR/configs/ula-worker.service" && \
    grep -q 'oifname "lo" tcp sport 5900 ct direction reply accept' "$ROOT_DIR/configs/90-ula-egress.nft" && \
    grep -q 'oifname "lo" ip daddr 127.0.0.1 tcp dport 6099 accept' "$ROOT_DIR/configs/90-ula-egress.nft" && \
-   [ "$(grep -n 'tcp dport 3142 accept' "$ROOT_DIR/configs/90-ula-egress.nft" | cut -d: -f1)" -gt "$(grep -n 'meta skuid "ula" meta l4proto' "$ROOT_DIR/configs/90-ula-egress.nft" | cut -d: -f1)" ] && \
+   [ "$(grep -n 'tcp dport 3142 accept' "$ROOT_DIR/configs/90-ula-egress.nft" | cut -d: -f1)" -gt "$(grep -n 'meta skuid "ula" counter drop' "$ROOT_DIR/configs/90-ula-egress.nft" | cut -d: -f1)" ] && \
    grep -q -- '--fetch-proxy http://127.0.0.1:3142' "$ROOT_DIR/configs/ula-tierc-broker.service" && \
    ! grep -Eq '^[[:space:]]*[^#[:space:]].*-pidfile' "$ROOT_DIR/scripts/ula-x11-session" && \
    grep -q -- '-noshm' "$ROOT_DIR/scripts/ula-x11-session" && \
@@ -310,17 +310,32 @@ for port in (3142, 6098, 6099):
         c.connect(("127.0.0.1", port)); print(f"TCP{port}=open")
     except OSError:
         print(f"TCP{port}=blocked")
+# ICMP: only TTL 1 (on-link) may leave; a dropped packet makes sendto fail
+# with EPERM. Protocol 253 (experimental) stands in for UDP-Lite/SCTP/raw IP.
+echo = bytes([8, 0, 0xf7, 0xff, 0, 0, 0, 0])  # type 8, checksum over zero id/seq
+for name, proto, ttl, pkt in (("ICMP_TTL64", socket.IPPROTO_ICMP, 64, echo),
+                              ("ICMP_TTL1", socket.IPPROTO_ICMP, 1, echo),
+                              ("RAW253", 253, 64, b"x")):
+    r = socket.socket(socket.AF_INET, socket.SOCK_RAW, proto)
+    r.setsockopt(socket.IPPROTO_IP, socket.IP_TTL, ttl)
+    try:
+        r.sendto(pkt, ("127.0.0.1", 0)); print(f"{name}=sent")
+    except OSError:
+        print(f"{name}=blocked")
 PYEOF
     NFT_OUT="$(unshare -rn sh -c "ip link set lo up && nft -f '$NFT_TEST' && nft -f '$NFT_TEST' && \
         { timeout 2 bash -c 'echo probe >/dev/udp/127.0.0.1/7777' 2>/dev/null; true; } && \
         python3 '$WORK_DIR/tcp-probe.py' && \
         nft list chain inet ula_egress worker_output" 2>&1)"
-    if printf '%s\n' "$NFT_OUT" | grep -q 'meta skuid 0 meta l4proto { tcp, udp } counter packets [1-9]' && \
+    if printf '%s\n' "$NFT_OUT" | grep -q 'meta skuid 0 counter packets [1-9]' && \
+       printf '%s\n' "$NFT_OUT" | grep -q 'ICMP_TTL64=blocked' && \
+       printf '%s\n' "$NFT_OUT" | grep -q 'ICMP_TTL1=sent' && \
+       printf '%s\n' "$NFT_OUT" | grep -q 'RAW253=blocked' && \
        [ "$(printf '%s\n' "$NFT_OUT" | grep -c 'drop')" -eq 2 ] && \
        printf '%s\n' "$NFT_OUT" | grep -q 'TCP6099=open' && \
        printf '%s\n' "$NFT_OUT" | grep -q 'TCP6098=blocked' && \
        printf '%s\n' "$NFT_OUT" | grep -q 'TCP3142=blocked'; then
-        pass "nftables egress ruleset loads idempotently, drops worker-UID UDP/TCP (incl. fetch proxy :3142), allows only loopback X11 TCP :6099"
+        pass "nftables egress ruleset loads idempotently, drops all worker-UID IP traffic (UDP/TCP incl. fetch proxy :3142, routed ICMP, raw IP), allows only loopback X11 TCP :6099 and on-link (TTL 1) ICMP"
     else
         fail "nftables egress behaviour" "$NFT_OUT"
     fi
@@ -330,7 +345,8 @@ PYEOF
         -e "s#ula.slice/ula-worker.slice#$(cut -d: -f3 /proc/self/cgroup | sed 's#^/##' | cut -d/ -f1-2)#" \
         "$ROOT_DIR/configs/90-ula-egress.nft" > "$WORK_DIR/egress-root.nft"
     ROOT_OUT="$(unshare -rn sh -c "ip link set lo up && nft -f '$WORK_DIR/egress-root.nft' && python3 '$WORK_DIR/tcp-probe.py'" 2>&1)"
-    if printf '%s\n' "$ROOT_OUT" | grep -q 'TCP3142=open' && printf '%s\n' "$ROOT_OUT" | grep -q 'TCP6098=blocked'; then
+    if printf '%s\n' "$ROOT_OUT" | grep -q 'TCP3142=open' && printf '%s\n' "$ROOT_OUT" | grep -q 'TCP6098=blocked' && \
+       printf '%s\n' "$ROOT_OUT" | grep -q 'ICMP_TTL64=blocked' && printf '%s\n' "$ROOT_OUT" | grep -q 'RAW253=blocked'; then
         pass "root job in ula-worker.slice reaches only the fetch proxy :3142 (other TCP dropped by cgroup rule)"
     else
         fail "nftables fetch proxy for root jobs" "$ROOT_OUT"

@@ -77,7 +77,7 @@ UserLevelAssistant/
 
 1. **Multi-UID & IPC Isolation**:
    - `ulad` (`UID ulad`, `GID ula-net`) owns LLM network egress, vault/DLP scrubbing, task store, documentation proxy, Web UI, and video streaming.
-   - `ula-worker` (`UID ula`, `ula-worker.slice`) runs `:99` X11 and C helpers with zero outbound TCP/UDP egress.
+   - `ula-worker` (`UID ula`, `ula-worker.slice`) runs `:99` X11 and C helpers with zero outbound IP egress (on-link TTL-1 ICMP excepted).
    - Human operators (`GID ula-operator`) connect to `/run/ula/operator.sock` verified via kernel `SO_PEERCRED`. **Never** allow `UID ula` to access `operator.sock`, join `ula-net`, or `ptrace` / inspect `ulad` memory.
 2. **Zero-Root-First 3-Tier Ladder**:
    - **Never** add raw package managers (`apt`, `apt-get`, `dpkg`, `pacman`), raw block tools (`dd`, `mkfs`), shells, or monolithic root wrappers to the Tier C set in [`internal/tierc/tierc.go`](internal/tierc/tierc.go) or to [`configs/90-ula.rules.polkit`](configs/90-ula.rules.polkit), and **never** give `UID ula` any `sudo`/`doas` rights (Tier C runs only via `ula-tierc-broker` for `UID ulad`).

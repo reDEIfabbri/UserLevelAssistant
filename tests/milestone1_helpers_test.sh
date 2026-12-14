@@ -179,6 +179,7 @@ assert_exit 2 "ula-pci-diag rejects invalid BDF" "$BIN_DIR/ula-pci-diag" --devic
 assert_exit 3 "ula-net-diag blocks loopback arp" "$BIN_DIR/ula-net-diag" arp lo 127.0.0.1
 assert_exit 3 "ula-net-diag blocks loopback lldp" "$BIN_DIR/ula-net-diag" lldp lo
 assert_ok "ula-net-diag dry-run works on lo ping" "$BIN_DIR/ula-net-diag" ping -I lo --dry-run 127.0.0.1
+assert_exit 2 "ula-net-diag rejects non-IPv4 ping target (no DNS, on-link only)" "$BIN_DIR/ula-net-diag" ping -I lo --dry-run example.com
 
 assert_exit 3 "ula-net-ctl blocks netfilter action" "$BIN_DIR/ula-net-ctl" nft-flush eth0
 assert_exit 3 "ula-net-ctl blocks non-whitelisted sysctl" "$BIN_DIR/ula-net-ctl" sysctl-test kernel.dmesg_restrict 0

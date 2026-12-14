@@ -9,7 +9,7 @@
 | **Owner : Group** | `root:ula` |
 | **Mode & POSIX ACL** | `0750` |
 | **Cgroup Slice** | `ula-worker.slice` |
-| **Network Egress Policy** | Subject to Layer 4 `ula-worker.slice` firewall (local link/ICMP/ARP/DHCP/LLDP probes only; no arbitrary TCP/UDP) |
+| **Network Egress Policy** | Subject to Layer 4 `ula-worker.slice` firewall: ICMP only with TTL/hop limit 1 (on-link hosts and the gateway), ARP/DHCP/LLDP on the local link; no TCP/UDP |
 
 ## 2. Purpose & Single Responsibility
 
@@ -25,9 +25,9 @@ Performs interface-bound network diagnostics without `UID 0`: ICMP echo (`ping -
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
 ```text
-ula-net-diag ping -I <iface> [-c <1..10>] [-W <1..5>] <ip-or-host>
+ula-net-diag ping -I <iface> [-c <1..10>] [-W <1..5>] <ipv4-literal>
 ula-net-diag arp <iface> <target-ipv4>
-ula-net-diag pmtud -I <iface> <target-ip>
+ula-net-diag pmtud -I <iface> <ipv4-literal>
 ula-net-diag dhcp-probe <iface> [--timeout <1..10>]
 ula-net-diag lldp <iface> [--timeout <5..65>]
 ```
@@ -40,10 +40,12 @@ ula-net-diag lldp <iface> [--timeout <5..65>]
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
 - **Output**:
-  - `PING iface=wlan0 target=1.1.1.1 tx=3 rx=3 rtt_ms=14.2`
-  - `PMTUD iface=eth0 target=10.8.0.1 max_mtu=1420 (DF blackhole above 1420)`
+  - `PING iface=wlan0 target=192.168.1.1 tx=3 rx=3 rtt_ms=1.2`
+  - `PMTUD iface=eth0 target=192.168.1.1 max_mtu=1420 (DF blackhole above 1420)`
   - `DHCP_OFFER iface=eth0 ip=192.168.1.50 gw=192.168.1.1 mtu=1500`
 - **Exit Codes**: `0` OK, `1` probe timeout/unreachable, `2` invalid flags/interface, `3` blocked sniffing/loopback attempt, `4` missing `cap_net_raw` or `cap_net_bind_service`.
+
+- **On-Link Only (ICMP side channel)**: Targets must be IPv4 literals (no DNS; exit `2` otherwise). Probes are sent with TTL / hop limit 1, and the egress firewall drops every other ICMP packet from the worker, so a probe reaches hosts on the local link and the gateway itself but is never forwarded. Otherwise ICMP payloads would be an exfiltration channel to any internet host. "Is the internet reachable?" is answered from `ulad`'s side (LLM backend and fetch proxy status), not by pinging remote hosts.
 
 ## 7. Cross-Platform PAL Mapping
 

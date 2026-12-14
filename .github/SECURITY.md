@@ -12,7 +12,7 @@
 - **Allowlisted `ula-etc-patch` & Default `tier_c_all` Approval**: Writes only to 10 allowlisted target patterns with per-target line validators, restricts `--mode` to `0600`/`0644` (forcing `0600` when secrets are injected), and validates template paths via opened file descriptors.
 - **Fail-Closed Landlock & `seccomp-bpf`**: Privileged helpers (capabilities, `euid == 0`, or setuid/setgid) refuse to run when Landlock is unavailable (`ENOSYS`/`EOPNOTSUPP`) or capability dropping fails.
 - **`:99` Display & Web UI Hardening**: `Xvfb` uses a per-boot `MIT-MAGIC-COOKIE` (`-auth`) instead of `-ac`; `x11vnc` uses a random per-boot password (`-passwdfile`); all Web UI API and stream routes require the operator token and reject non-loopback DNS-rebinding `Host` headers.
-- **Layer 4 Worker Egress Drop**: `configs/90-ula-egress.nft` loads fail-closed via `ExecStartPre` on `ula-worker.service` and drops worker TCP/UDP egress (permitting only `:5900` VNC replies and `127.0.0.1:6099` X11 fallback).
+- **Layer 4 Worker Egress Drop**: `configs/90-ula-egress.nft` loads fail-closed via `ExecStartPre` on `ula-worker.service` and drops all worker IP egress, including ICMP and raw IP (permitting only `:5900` VNC replies, `127.0.0.1:6099` X11 fallback and on-link TTL-1 ICMP).
 
 ## Known Open Limitations (Tracked for Phase 2 MVP)
 
