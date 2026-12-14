@@ -35,7 +35,8 @@ RULES:
 - ula-hw-probe: (--kv | --kernel-advisor | --pci | --summary)
 - ula-etc-snapshot: commit --reason <slug> | list | diff <hash> [--file f] | rollback <hash> --file f
 - ula-etc-patch: --target <path> --template <file> [--mode 0644|0600]
-- ula-pkg-install: update [--dry-run] | install [--dry-run] -- <pkg...>`
+- ula-pkg-install: update [--dry-run] | install [--dry-run] -- <pkg...>
+- ula-fetch: <http(s)-url> [--out <name>] (downloads via ulad under the operator's [fetch] policy into $ULA_FS_WRITE_ROOT/downloads; you have no direct network access)`
 )
 
 var canonicalFactOrder = []string{

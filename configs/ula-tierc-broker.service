@@ -14,7 +14,9 @@ Group=root
 # Same slice as the worker: the egress firewall's cgroupv2 match also drops
 # network traffic from root helpers and package install scripts.
 Slice=ula-worker.slice
-ExecStart=/usr/local/sbin/ula-tierc-broker --sock /run/ula/tierc.sock --libexec-dir /usr/local/libexec/ula --allowed-user ulad
+# Package downloads go through ulad's [fetch] proxy (see /etc/ula/config.toml);
+# keep the port in sync with [fetch] proxy_listen and 90-ula-egress.nft.
+ExecStart=/usr/local/sbin/ula-tierc-broker --sock /run/ula/tierc.sock --libexec-dir /usr/local/libexec/ula --allowed-user ulad --fetch-proxy http://127.0.0.1:3142
 Restart=on-failure
 RestartSec=2
 

@@ -98,6 +98,8 @@ if ! grep -q 'LoadCredential=ula_vault' "$ROOT_DIR/configs/ulad.service" && \
    grep -q 'ExecStartPre=+/usr/sbin/nft -f /etc/nftables.d/90-ula-egress.nft' "$ROOT_DIR/configs/ula-worker.service" && \
    grep -q 'oifname "lo" tcp sport 5900 ct direction reply accept' "$ROOT_DIR/configs/90-ula-egress.nft" && \
    grep -q 'oifname "lo" ip daddr 127.0.0.1 tcp dport 6099 accept' "$ROOT_DIR/configs/90-ula-egress.nft" && \
+   [ "$(grep -n 'tcp dport 3142 accept' "$ROOT_DIR/configs/90-ula-egress.nft" | cut -d: -f1)" -gt "$(grep -n 'meta skuid "ula" meta l4proto' "$ROOT_DIR/configs/90-ula-egress.nft" | cut -d: -f1)" ] && \
+   grep -q -- '--fetch-proxy http://127.0.0.1:3142' "$ROOT_DIR/configs/ula-tierc-broker.service" && \
    ! grep -Eq '^[[:space:]]*[^#[:space:]].*-pidfile' "$ROOT_DIR/scripts/ula-x11-session" && \
    grep -q -- '-noshm' "$ROOT_DIR/scripts/ula-x11-session" && \
    grep -q -- '-u WAYLAND_DISPLAY' "$ROOT_DIR/scripts/ula-x11-session" && \
@@ -299,10 +301,10 @@ if command -v nft >/dev/null 2>&1 && command -v unshare >/dev/null 2>&1 && unsha
 import socket, sys
 # Listeners are created before the probe; the ruleset only filters output.
 ls = {}
-for port in (6098, 6099):
+for port in (3142, 6098, 6099):
     l = socket.socket(); l.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     l.bind(("127.0.0.1", port)); l.listen(1); ls[port] = l
-for port in (6098, 6099):
+for port in (3142, 6098, 6099):
     c = socket.socket(); c.settimeout(1.0)
     try:
         c.connect(("127.0.0.1", port)); print(f"TCP{port}=open")
@@ -316,10 +318,22 @@ PYEOF
     if printf '%s\n' "$NFT_OUT" | grep -q 'meta skuid 0 meta l4proto { tcp, udp } counter packets [1-9]' && \
        [ "$(printf '%s\n' "$NFT_OUT" | grep -c 'drop')" -eq 2 ] && \
        printf '%s\n' "$NFT_OUT" | grep -q 'TCP6099=open' && \
-       printf '%s\n' "$NFT_OUT" | grep -q 'TCP6098=blocked'; then
-        pass "nftables egress ruleset loads idempotently, drops worker-UID UDP/TCP, allows only loopback X11 TCP :6099"
+       printf '%s\n' "$NFT_OUT" | grep -q 'TCP6098=blocked' && \
+       printf '%s\n' "$NFT_OUT" | grep -q 'TCP3142=blocked'; then
+        pass "nftables egress ruleset loads idempotently, drops worker-UID UDP/TCP (incl. fetch proxy :3142), allows only loopback X11 TCP :6099"
     else
         fail "nftables egress behaviour" "$NFT_OUT"
+    fi
+    # Scenario 2: a root job in the worker slice (UID != ula, matched only by
+    # the cgroup rule) may reach the fetch proxy but nothing else.
+    sed -e 's#meta skuid "ula"#meta skuid 65534#' -e 's#"ula-net"#65534#' \
+        -e "s#ula.slice/ula-worker.slice#$(cut -d: -f3 /proc/self/cgroup | sed 's#^/##' | cut -d/ -f1-2)#" \
+        "$ROOT_DIR/configs/90-ula-egress.nft" > "$WORK_DIR/egress-root.nft"
+    ROOT_OUT="$(unshare -rn sh -c "ip link set lo up && nft -f '$WORK_DIR/egress-root.nft' && python3 '$WORK_DIR/tcp-probe.py'" 2>&1)"
+    if printf '%s\n' "$ROOT_OUT" | grep -q 'TCP3142=open' && printf '%s\n' "$ROOT_OUT" | grep -q 'TCP6098=blocked'; then
+        pass "root job in ula-worker.slice reaches only the fetch proxy :3142 (other TCP dropped by cgroup rule)"
+    else
+        fail "nftables fetch proxy for root jobs" "$ROOT_OUT"
     fi
 else
     echo "SKIP: nftables behavioural egress test (needs nft + user/network namespaces)"

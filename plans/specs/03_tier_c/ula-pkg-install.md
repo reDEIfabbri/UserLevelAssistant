@@ -9,7 +9,7 @@
 | **Owner : Group** | `root:ula` |
 | **Mode & POSIX ACL** | `0700 root:root` *(executed only by `ula-tierc-broker` on behalf of `ulad`; not executable by `UID ula`)* |
 | **Cgroup Slice** | Inherits caller's `ula-worker.slice` |
-| **Network Egress Policy** | Zero direct TCP/UDP egress inside `ula-worker.slice` (package fetches route via `ulad` `GID ula-net` whitelisted mirror proxy; `postinst`/hooks stay egress-blocked) |
+| **Network Egress Policy** | Zero direct TCP/UDP egress inside `ula-worker.slice` (package fetches go through `ulad`'s `[fetch]` proxy on `127.0.0.1:3142`, exported as `http_proxy`/`https_proxy` by `ula-tierc-broker --fetch-proxy`; all other egress stays blocked) |
 
 ## 2. Purpose & Single Responsibility
 
@@ -19,7 +19,7 @@ Performs passwordless, zero-prompt repository package installation and synchroni
 
 - **Privilege**: Runs with `euid == 0` via `ula-tierc-broker` (root service that accepts jobs only from `UID ulad`, after `ulad`'s approval gate).
 - **Non-Interactive Environment Enforcement**: Unconditionally sets `DEBIAN_FRONTEND=noninteractive`, `APT_LISTCHANGES_FRONTEND=none`, `NEEDRESTART_MODE=a`, and strips `LD_PRELOAD` / arbitrary `APT_CONFIG`.
-- **Egress Preservation**: Remains attached to `ula-worker.slice` so post-install scripts (`postinst` / `.INSTALL`) cannot open arbitrary internet connections; package fetches route via configured OS mirror rules or `ulad`'s whitelisted mirror proxy.
+- **Egress Preservation**: Remains attached to `ula-worker.slice` so post-install scripts (`postinst` / `.INSTALL`) cannot open arbitrary internet connections; package fetches go through `ulad`'s `[fetch]` proxy, which allows only the hosts permitted by the operator's `[fetch] mode` (`off` / `allowlist` / `sources` / `any`) and `allowed_hosts`. Note: scriptlets inherit the proxy variables, so a malicious `postinst` can still reach the *allowed* mirror hosts (GET/HEAD only); use `mode = "allowlist"` with internal mirrors where that matters.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 

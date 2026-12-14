@@ -41,11 +41,18 @@
 - **Policy**: Attached to `output` hook (`type filter hook output priority 0`):
   - Permits loopback (`oifname "lo"`) reply packets from `tcp sport 5900 ct direction reply accept` so `x11vnc` inside `ula-worker.slice` can answer local VNC client connections without opening worker-initiated egress.
   - Permits loopback X11 over TCP for display `:99` only (`oifname "lo" ip daddr 127.0.0.1 tcp dport 6099 accept` + `tcp sport 6099` replies), used by `ula-x11-session`'s `127.0.0.1:99` fallback when another user owns a stale `/tmp/.X11-unix/X99`; Xvfb requires the MIT-MAGIC-COOKIE. All other localhost TCP stays dropped.
+  - Accepts `127.0.0.1:3142` (`ulad` fetch proxy) **after** the `meta skuid "ula"` drop, so only root package jobs in the slice reach it; `tests/security_boundary_test.sh` proves both sides in network namespaces.
   - Drops all outbound IPv4/IPv6 TCP/UDP (including `127.0.0.1` TCP) from two independent matches, while leaving `AF_UNIX` IPC sockets (`/run/ula/doc-proxy.sock`, `/run/ula/worker.sock`) unaffected:
     - `meta skuid "ula"` → every socket owned by the worker user, in any cgroup (no boot-order dependency).
     - `socket cgroupv2 level 2 "ula.slice/ula-worker.slice"` AND `meta skgid != ula-net` → also catches UID 0 children started through `sudo` (Tier C helpers, package scriptlets). systemd treats `-` as slice hierarchy, so `ula-worker.slice` lives under `ula.slice`, never under `system.slice` (`systemd.slice(5)`).
   - **Loading**: `ula-worker.service` runs `ExecStartPre=+/usr/sbin/nft -f /etc/nftables.d/90-ula-egress.nft` on every start. `nft` resolves `socket cgroupv2` paths to a cgroup inode at load time, so the rules must be (re)loaded once the slice exists; distro default `/etc/nftables.conf` files do not include `nftables.d/` either. The file is idempotent (`table` + `delete table` + redefine), and the worker refuses to start if loading fails.
   - Equivalent `pf` rules on FreeBSD/OpenBSD (`group != ula-net`), PF/SocketFilter on macOS, and Windows Filtering Platform (WFP) rules on Windows.
+
+## 6a. Fetch Policy (`[fetch]` in `/etc/ula/config.toml`)
+- **Modes**: `off` (no downloads), `allowlist` (only `allowed_hosts`), `sources` (default: hosts named in `/etc/apt/sources.list{,.d/*.list,.d/*.sources}`, `/etc/pacman.d/mirrorlist`, `/etc/pacman.conf`, re-read every 30 s, plus `allowed_hosts`), `any` (any public host).
+- **Keys**: `allowed_hosts` (exact names, `*.domain` for subdomains, IP literals; listing a host also permits it to resolve to a private address), `allowed_ports` (default `[80, 443]`), `allow_plain_http` (default `true`; apt/pacman verify signatures), `max_bytes` (default 512 MiB per request), `proxy_listen` (default `127.0.0.1:3142`, loopback only).
+- **Enforcement** (in `ulad`, `internal/fetch`): GET/HEAD and CONNECT only; every redirect re-checked; DLP check on the full URL; internal addresses refused at connect time unless explicitly allowed; every decision logged (destination only).
+- **Consumers**: `ula-tierc-broker --fetch-proxy http://127.0.0.1:3142` (proxy variables for Tier C helpers) and the `ula-fetch` tool (saves to `/var/lib/ula/workspace/downloads/`). Changing the port requires editing `proxy_listen`, `90-ula-egress.nft` and `ula-tierc-broker.service` together.
 
 ## 7. `systemd` Units (`ulad.service`, `ula-worker.service`, `ula-worker.slice` & `ula.tmpfiles`)
 - **`ula-worker.slice`**: Enforces `CPUQuota=75%`, `MemoryHigh=512M`, `TasksMax=256` (tunable for older hardware) and isolates all `UID ula` shells, `:99` GUI apps, Tier B helpers, and Tier C child subprocesses under one `cgroupv2` tree.

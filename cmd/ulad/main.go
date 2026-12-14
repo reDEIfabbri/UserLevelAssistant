@@ -27,6 +27,7 @@ import (
 	"ula/internal/brain"
 	ulactx "ula/internal/context"
 	"ula/internal/dlp"
+	"ula/internal/fetch"
 	"ula/internal/ipc"
 	"ula/internal/replay"
 	"ula/internal/store"
@@ -77,6 +78,7 @@ var allowedHelpers = map[string]bool{
 	"ula-etc-snapshot": true,
 	"ula-etc-patch":    true,
 	"ula-pkg-install":  true,
+	"ula-fetch":        true, // executed by ulad itself (internal/fetch), not a binary
 }
 
 type taskRecord struct {
@@ -125,6 +127,7 @@ type Daemon struct {
 	factsPath string
 	prefsPath string
 	webToken  string
+	fetchPol  *fetch.Policy
 	facts     *ulactx.FactSheet
 	brain     brain.Backend
 	brainCfg  webui.BrainConfig
@@ -408,8 +411,24 @@ func newDaemon(cfg DaemonConfig) (*Daemon, error) {
 	}
 	resumableQuota := store.RecoverState(st, time.Now())
 
+	fetchCfg := fetch.DefaultConfig()
+	if cfg.ConfigFile != "" {
+		parsed, err := fetch.ParseConfigFile(cfg.ConfigFile, fetchCfg)
+		if err != nil {
+			return nil, fmt.Errorf("config: %w", err)
+		}
+		fetchCfg = parsed
+	}
+	if cfg.EtcRoot != "" {
+		fetchCfg.EtcRoot = cfg.EtcRoot
+	}
+	if v, ok := os.LookupEnv("ULA_FETCH_PROXY_LISTEN"); ok {
+		fetchCfg.ProxyListen = v // "" disables the proxy (tests, multiple instances)
+	}
+
 	d := &Daemon{
 		cfg:            cfg,
+		fetchPol:       fetch.NewPolicy(fetchCfg, scrubber),
 		scrubber:       scrubber,
 		store:          stMgr,
 		vaultPath:      vaultPath,
@@ -691,6 +710,19 @@ func (d *Daemon) Run(ctx context.Context) error {
 	resumable := append([]string(nil), d.resumableQuota...)
 	d.resumableQuota = nil
 	d.mu.Unlock()
+
+	// Package-manager proxy for root jobs in ula-worker.slice (apt/pacman via
+	// ula-tierc-broker). The egress firewall only lets non-ula processes in
+	// the slice reach it.
+	if d.fetchPol != nil && d.fetchPol.Enabled() && d.fetchPol.Config().ProxyListen != "" {
+		px := fetch.NewProxy(d.fetchPol)
+		px.Logf = func(format string, args ...any) { log.Print(d.scrubber.Scrub(fmt.Sprintf(format, args...))) }
+		if addr, err := px.ListenAndServe(ctx, d.fetchPol.Config().ProxyListen); err != nil {
+			log.Printf("fetch proxy disabled: %v", err)
+		} else {
+			log.Printf("fetch proxy listening on %s (mode=%s)", addr, d.fetchPol.Config().Mode)
+		}
+	}
 
 	docProxy, err := ipc.StartDocProxyWithAuth(ctx, filepath.Join(d.cfg.RunDir, "doc-proxy.sock"), ipc.PeerAuthPolicy{
 		AllowSelf:     true,
@@ -2102,6 +2134,9 @@ func (d *Daemon) tierCBrokerSock() string {
 }
 
 func (d *Daemon) runHelper(toolBase string, args []string, taskDir string) (string, int) {
+	if toolBase == "ula-fetch" {
+		return d.runFetchTool(args)
+	}
 	x11Dir := d.resolveX11RunDir()
 	env := []string{
 		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -2549,4 +2584,40 @@ func writeScrubbedJSON(w http.ResponseWriter, code int, v any, scrubber *dlp.Scr
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_, _ = w.Write(scrubber.ScrubBytes(b))
+}
+
+// runFetchTool implements `ula-fetch <url> [--out <name>]`. ulad performs the
+// download itself (the worker has no egress) under the [fetch] policy and
+// stores the file in the worker workspace's downloads/ directory.
+func (d *Daemon) runFetchTool(args []string) (string, int) {
+	if d.fetchPol == nil || !d.fetchPol.Enabled() {
+		return "FETCH_DENY: downloads are disabled ([fetch] mode = off)", 3
+	}
+	rawURL, name := "", ""
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--out" && i+1 < len(args):
+			name = args[i+1]
+			i++
+		case rawURL == "" && !strings.HasPrefix(args[i], "-"):
+			rawURL = args[i]
+		default:
+			return "usage: ula-fetch <http(s)-url> [--out <name>]", 2
+		}
+	}
+	if rawURL == "" {
+		return "usage: ula-fetch <http(s)-url> [--out <name>]", 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	destDir := filepath.Join(d.cfg.StateDir, "workspace", "downloads")
+	res, err := d.fetchPol.Download(ctx, rawURL, destDir, name)
+	if err != nil {
+		if errors.Is(err, fetch.ErrDenied) {
+			return d.scrubber.Scrub(err.Error()), 3
+		}
+		return d.scrubber.Scrub("FETCH_ERROR: " + err.Error()), 1
+	}
+	log.Print(d.scrubber.Scrub(fmt.Sprintf("ula-fetch OK %s -> %s (%d bytes)", res.URL, res.Path, res.Size)))
+	return d.scrubber.Scrub(fmt.Sprintf("FETCH_OK path=%s size=%d sha256=%s url=%s", res.Path, res.Size, res.SHA256, res.URL)), 0
 }

@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -66,6 +68,24 @@ func SanitizeEnv(in []string) []string {
 		}
 	}
 	return out
+}
+
+// ProxyEnv returns the proxy variables that point apt, pacman (libcurl),
+// git and curl at ulad's fetch proxy. proxyURL must be http://<loopback>:<port>;
+// anything else yields no variables (package jobs then stay offline).
+func ProxyEnv(proxyURL string) []string {
+	u, err := url.Parse(strings.TrimSpace(proxyURL))
+	if err != nil || u.Scheme != "http" || u.Port() == "" || u.Path != "" && u.Path != "/" || u.User != nil {
+		return nil
+	}
+	if ip := net.ParseIP(u.Hostname()); ip == nil || !ip.IsLoopback() {
+		return nil
+	}
+	p := "http://" + u.Host
+	return []string{
+		"http_proxy=" + p, "https_proxy=" + p, "HTTP_PROXY=" + p, "HTTPS_PROXY=" + p,
+		"no_proxy=", "NO_PROXY=",
+	}
 }
 
 // Client talks to ula-tierc-broker over its Unix socket.

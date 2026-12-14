@@ -37,9 +37,13 @@ func main() {
 	sockPath := flag.String("sock", "/run/ula/tierc.sock", "Unix socket to listen on")
 	libexecDir := flag.String("libexec-dir", "/usr/local/libexec/ula", "Directory containing Tier C helpers")
 	allowedUser := flag.String("allowed-user", "ulad", "Only this user (plus root) may submit jobs")
+	fetchProxy := flag.String("fetch-proxy", "", "ulad fetch proxy (http://127.0.0.1:<port>) exported to Tier C helpers; empty = offline")
 	flag.Parse()
 
-	handler := &broker{libexecDir: *libexecDir}
+	handler := &broker{libexecDir: *libexecDir, proxyEnv: tierc.ProxyEnv(*fetchProxy)}
+	if *fetchProxy != "" && handler.proxyEnv == nil {
+		log.Fatalf("ula-tierc-broker: --fetch-proxy must be http://<loopback-ip>:<port>, got %q", *fetchProxy)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/exec", handler.handleExec)
 
@@ -61,6 +65,7 @@ func main() {
 
 type broker struct {
 	libexecDir string
+	proxyEnv   []string
 }
 
 func (b *broker) handleExec(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +97,7 @@ func (b *broker) run(ctx context.Context, req tierc.Request) tierc.Result {
 
 	binPath := filepath.Join(b.libexecDir, tool)
 	cmd := exec.CommandContext(callCtx, binPath, req.Args...)
-	cmd.Env = tierc.SanitizeEnv(req.Env)
+	cmd.Env = append(tierc.SanitizeEnv(req.Env), b.proxyEnv...)
 	cmd.Dir = "/"
 	out, err := cmd.CombinedOutput()
 	rc := 0

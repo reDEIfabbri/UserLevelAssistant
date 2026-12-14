@@ -24,3 +24,28 @@ pointer_kinematics = "bezier_fitts_minjerk"
 [doc_proxy]
 whitelist_domains = ["wiki.archlinux.org", "wiki.debian.org", "wiki.gentoo.org", "docs.freebsd.org"]
 max_response_bytes = 524288
+
+[fetch]
+# Downloads for the AI worker, which has no network access of its own. ulad
+# fetches on its behalf: package managers run by ula-tierc-broker use the
+# loopback proxy below, and the `ula-fetch <url>` tool saves files to
+# /var/lib/ula/workspace/downloads. Only GET/HEAD (and CONNECT for https)
+# are allowed; URLs containing vault secrets are refused.
+#
+# mode:
+#   "off"       no downloads at all
+#   "allowlist" only allowed_hosts (e.g. a company's own mirrors)
+#   "sources"   hosts of the configured apt/pacman sources + allowed_hosts (default)
+#   "any"       any public host (loopback/private addresses still need allowed_hosts)
+mode = "sources"
+# Exact names, "*.example.com" for subdomains, or IP literals. Listing a host
+# here also allows it to resolve to a private/LAN address (internal mirrors).
+# Redirect targets must be allowed too (e.g. CDN hosts of a mirror).
+allowed_hosts = []
+allowed_ports = [80, 443]
+# apt/pacman verify package signatures, so plain http mirrors are common.
+# Set to false to require TLS everywhere.
+allow_plain_http = true
+max_bytes = 536870912
+# Must match 90-ula-egress.nft and ula-tierc-broker.service --fetch-proxy.
+proxy_listen = "127.0.0.1:3142"
