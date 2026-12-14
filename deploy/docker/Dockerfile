@@ -41,7 +41,7 @@ COPY --from=builder /src/build/bin/ula /usr/local/bin/ula
 COPY --from=builder /src/build/libexec/ula/ /usr/local/libexec/ula/
 COPY man/ula.1 /usr/local/share/man/man1/ula.1
 COPY man/ula-config.5 /usr/local/share/man/man5/ula-config.5
-COPY man/ulad.8 /usr/local/share/man/man8/ulad.8
+COPY man/ulad.8 man/ula-worker.8 man/ula-tierc-broker.8 /usr/local/share/man/man8/
 COPY scripts/ula-x11-session /usr/local/libexec/ula/ula-x11-session
 COPY scripts/ula-x11-panel.py /usr/local/libexec/ula/ula-x11-panel.py
 COPY configs/config.toml /etc/ula/config.toml
@@ -56,7 +56,7 @@ COPY configs/ula-worker.slice /etc/systemd/system/ula-worker.slice
 COPY configs/ula.tmpfiles /etc/tmpfiles.d/ula.conf
 
 RUN chmod 0755 /usr/local/sbin/ulad /usr/local/sbin/ula-worker /usr/local/sbin/ula-tierc-broker /usr/local/bin/ula /usr/local/libexec/ula/ula-x11-session \
-    && chmod 0644 /usr/local/share/man/man1/ula.1 /usr/local/share/man/man5/ula-config.5 /usr/local/share/man/man8/ulad.8 \
+    && chmod 0644 /usr/local/share/man/man1/ula.1 /usr/local/share/man/man5/ula-config.5 /usr/local/share/man/man8/ulad.8 /usr/local/share/man/man8/ula-worker.8 /usr/local/share/man/man8/ula-tierc-broker.8 \
     && chown -R root:ula /usr/local/libexec/ula \
     && chmod 0750 /usr/local/libexec/ula/ula-* \
     && chown root:root /usr/local/libexec/ula/ula-etc-snapshot /usr/local/libexec/ula/ula-etc-patch /usr/local/libexec/ula/ula-pkg-install \

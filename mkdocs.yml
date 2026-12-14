@@ -61,6 +61,8 @@ nav:
   - Manual pages:
       - ula(1): man/ula.1.md
       - ulad(8): man/ulad.8.md
+      - ula-worker(8): man/ula-worker.8.md
+      - ula-tierc-broker(8): man/ula-tierc-broker.8.md
       - ula-config(5): man/ula-config.5.md
   - Security model: security.md
   - Troubleshooting: troubleshooting.md

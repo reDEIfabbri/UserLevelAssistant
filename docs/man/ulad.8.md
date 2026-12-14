@@ -151,6 +151,6 @@ Besides the variables listed under **OPTIONS**:
 
 ## SEE ALSO
 
-**ula**(1), **ula-config**(5), **systemctl**(1), **nft**(8)
+**ula**(1), **ula-config**(5), **ula-worker**(8), **ula-tierc-broker**(8), **systemctl**(1), **nft**(8)
 
 Online documentation: *https://redeifabbri.github.io/UserLevelAssistant/*

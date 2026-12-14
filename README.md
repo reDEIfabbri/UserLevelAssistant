@@ -56,7 +56,7 @@ ULA enforces strict privilege separation and data-loss prevention (DLP) across e
 | [`configs/`](configs/) | `systemd` units/slices (incl. the Tier C root broker), `polkit`, `udev`, `nftables`, `i3.conf`, and `config.toml` |
 | [`scripts/`](scripts/) | Idempotent installer (`install.sh`), X11 session supervisor (`ula-x11-session`), and HUD panel |
 | [`docs/`](docs/) | User documentation, published at <https://redeifabbri.github.io/UserLevelAssistant/>; `docs/man/` holds the manual page sources |
-| [`man/`](man/) | `ula(1)`, `ulad(8)` and `ula-config(5)`, generated from `docs/man/` with `make man` (do not edit by hand) |
+| [`man/`](man/) | `ula(1)`, `ulad(8)`, `ula-worker(8)`, `ula-tierc-broker(8)` and `ula-config(5)`, generated from `docs/man/` with `make man` (do not edit by hand) |
 | [`tests/`](tests/) | Automated helper, daemon, control-plane, and security-boundary verification suites |
 
 ---

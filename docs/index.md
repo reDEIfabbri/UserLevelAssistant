@@ -17,4 +17,4 @@ UserLevelAssistant (ULA) is an AI assistant that troubleshoots and configures a 
 
 1. [Install ULA](getting-started/installation.md) in a virtual machine.
 2. [Run your first task](getting-started/first-task.md).
-3. Look up commands in the manual pages: [`ula(1)`](man/ula.1.md), [`ulad(8)`](man/ulad.8.md), [`ula-config(5)`](man/ula-config.5.md).
+3. Look up commands in the manual pages: [`ula(1)`](man/ula.1.md), [`ulad(8)`](man/ulad.8.md), [`ula-config(5)`](man/ula-config.5.md); for the two helper services, [`ula-worker(8)`](man/ula-worker.8.md) and [`ula-tierc-broker(8)`](man/ula-tierc-broker.8.md).
