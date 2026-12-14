@@ -9,7 +9,7 @@
 | **Owner : Group** | `root:root` |
 | **Mode & POSIX ACL** | `0755` *(access gated at `/run/ula/operator.sock` `0660 root:ula-operator`)* |
 | **Cgroup Slice** | Caller's human user session slice *(never `ula-worker.slice`)* |
-| **Network Egress Policy** | Local Unix socket IPC only (`ask`/`status`/`logs`/`approve`/`export`/`pref`); OAuth device-code HTTPS flow only during explicit `sudo ula auth login` |
+| **Network Egress Policy** | Local Unix socket IPC only (`ask`/`status`/`logs`/`approve`/`export`/`pref`); OAuth device-code HTTPS flow only during an explicit `ula auth login` (operator group, no `sudo` needed) |
 
 ## 2. Purpose & Single Responsibility
 
@@ -24,25 +24,26 @@
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
 ```text
-ula ask "<task-prompt>" [--wait] [--no-stream]
+ula ask "<task-prompt>" [--wait]
 ula status [<task-id>] [--json]
 ula logs [-f] <task-id>
 ula approve <task-id> [--deny]
 ula rollback <task-id>
-ula export <task-id> [--out <path.tar.gz>]
+ula export <task-id> [--out <path.tar.gz> | --out -]
 ula pref <list|set> [<key> <value>]
 ula token
 ula secret <set|list|rm> <name> [value|--stdin] [--vault-file <path>] [--pid <ulad-pid>]
 ula auth login <provider> [--device-url <url>] [--token-url <url>] [--client-id <id>] [--scope <s>] [--vault-file <path>] [--pid <ulad-pid>]
 ```
 
+- **Option Placement**: global (`--json`, `--sock`) and command options may appear anywhere; `--` ends option parsing; unknown options exit `2` instead of becoming goal text.
 - **Secret Name Validation & Live Reload**: Secret identifiers match `[A-Za-z0-9_.-]{1,64}` strictly; `ula secret set --stdin --vault-file ...` writes mode `0600` atomically without echoing values into argv or stdout and signals `ulad` via `SIGHUP` to rebuild the DLP scrubber immediately. `ula auth login` runs RFC 8628 device-code flow and stores issued tokens directly into vault without printing token bytes.
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
-- **`ula secret list` Output**: Prints **only** `<name>`, `<description>`, and creation timestamp—never decrypts or prints secret values to stdout even when run as root.
+- **`ula secret list` Output**: Prints **only** secret names—never secret values, even when run as root. (The vault stores no descriptions or timestamps.)
 - **No Self-Approval**: Returns exit code `3` if invoked by `UID ula` (even if an attacker copies the binary).
-- **Safe Export**: `ula export` validates that `reproduce.sh` / `reproduce.ps1` contains only `{{ULA_SECRET:<name>}}` handles and no resolved secret bytes.
+- **Safe Export**: the bundle is built and DLP-scrubbed by `ulad` (`reproduce.sh` keeps only `{{ULA_SECRET:<name>}}` handles) and streamed over `operator.sock`; the CLI writes it as the operator (mode `0600`, never overwriting). `ulad` never writes a bundle to a caller-chosen path.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
@@ -62,4 +63,4 @@ ula auth login <provider> [--device-url <url>] [--token-url <url>] [--client-id 
 
 1. **Operator Separation Test**: Run `sudo -u ula ula approve task-001`; verify connection to `/run/ula/operator.sock` is denied (`EACCES`) and exits `3`.
 2. **Blind Secret Storage Test**: Run `sudo ula secret set wifi_psk`, type `SuperSecret123!`, then run `ula secret list` and `sudo ula secret list`; confirm `SuperSecret123!` never appears in stdout, shell history, or `ulad` logs.
-3. **Export Determinism Test**: Run `ula export task-001 > out.sh && sh -n out.sh`; confirm valid POSIX shell syntax containing `{{ULA_SECRET:wifi_psk}}`.
+3. **Export Determinism Test**: Run `ula export task-001 --out - | tar xOzf - task-001/reproduce.sh > out.sh && sh -n out.sh`; confirm valid POSIX shell syntax containing `{{ULA_SECRET:wifi_psk}}`.

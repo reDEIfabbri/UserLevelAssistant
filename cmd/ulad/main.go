@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -2444,34 +2445,29 @@ func (d *Daemon) handleOpApprove(w http.ResponseWriter, r *http.Request) {
 	writeScrubbedJSON(w, http.StatusOK, map[string]any{"ok": true}, d.scrubber)
 }
 
+// handleOpExport streams a task's sanitized support bundle (.tar.gz) to the
+// operator CLI, which writes it on the operator's side. ulad never writes the
+// bundle to a caller-chosen path: it runs sandboxed (PrivateTmp, ProtectHome),
+// and a path chosen by the caller could overwrite ulad's own state.
 func (d *Daemon) handleOpExport(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed (GET /v1/export?task_id=…)", http.StatusMethodNotAllowed)
 		return
 	}
-	var req struct {
-		TaskID  string `json:"task_id"`
-		OutPath string `json:"out_path"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid json", http.StatusBadRequest)
+	taskID := filepath.Base(strings.TrimSpace(r.URL.Query().Get("task_id")))
+	if taskID == "" || taskID == "." || taskID == "/" {
+		http.Error(w, "task_id is required", http.StatusBadRequest)
 		return
 	}
-	taskID := filepath.Base(req.TaskID)
-	taskDir := filepath.Join(d.cfg.LogDir, "tasks", taskID)
-	if _, err := os.Stat(taskDir); err != nil {
-		http.Error(w, "task not found", http.StatusNotFound)
+	data, err := d.ExportTaskBytes(taskID)
+	if err != nil {
+		http.Error(w, d.scrubber.Scrub(err.Error()), http.StatusNotFound)
 		return
 	}
-	outPath := req.OutPath
-	if outPath == "" {
-		outPath = filepath.Join(os.TempDir(), taskID+"-bundle.tar.gz")
-	}
-	if err := replay.ExportTarGz(taskDir, outPath, d.scrubber); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeScrubbedJSON(w, http.StatusOK, map[string]any{"task_id": taskID, "out_path": outPath}, d.scrubber)
+	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 func (d *Daemon) handleOpPref(w http.ResponseWriter, r *http.Request) {

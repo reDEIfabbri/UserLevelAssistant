@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"flag"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,37 +32,52 @@ func main() {
 		defaultSock = filepath.Join(runDir, "operator.sock")
 	}
 
-	var sockPath string
-	var jsonOut bool
-	fs := flag.NewFlagSet("ula", flag.ExitOnError)
-	fs.StringVar(&sockPath, "sock", defaultSock, "Operator Unix domain socket path")
-	fs.BoolVar(&jsonOut, "json", false, "Emit raw JSON output")
-	fs.Usage = printUsage
-	_ = fs.Parse(os.Args[1:])
-
-	args := fs.Args()
-	if len(args) == 0 {
+	specs := map[string]cmdSpec{
+		"ask":      {"wait": false},
+		"status":   {},
+		"logs":     {"f": false, "follow": false},
+		"approve":  {"deny": false},
+		"rollback": {},
+		"export":   {"out": true},
+		"pref":     {},
+		"token":    {},
+		// secret and auth parse their own options (see cmdSecret, cmdAuth).
+	}
+	pa, err := parseArgs(os.Args[1:], specs)
+	if err == errHelp {
+		printUsage()
+		os.Exit(0)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ula: %v\n", err)
 		printUsage()
 		os.Exit(2)
 	}
-
+	if pa.cmd == "" {
+		printUsage()
+		os.Exit(2)
+	}
+	sockPath := defaultSock
+	if pa.global.sockSet {
+		sockPath = pa.global.sock
+	}
+	jsonOut := pa.global.json
 	client := ipc.NewUnixClient(sockPath)
-	cmd := args[0]
-	rest := args[1:]
+	rest := pa.pos
 
-	switch cmd {
+	switch pa.cmd {
 	case "ask":
-		cmdAsk(client, rest, jsonOut)
+		cmdAsk(client, rest, pa.has("wait"), jsonOut)
 	case "status":
-		cmdStatus(client, jsonOut)
+		cmdStatus(client, rest, jsonOut)
 	case "logs":
-		cmdLogs(client, rest, jsonOut)
+		cmdLogs(client, rest, pa.has("f") || pa.has("follow"), jsonOut)
 	case "approve":
-		cmdApprove(client, rest, jsonOut)
+		cmdApprove(client, rest, pa.has("deny"), jsonOut)
 	case "rollback":
 		cmdRollback(client, rest, jsonOut)
 	case "export":
-		cmdExport(client, rest, jsonOut)
+		cmdExport(client, rest, pa.flags["out"], jsonOut)
 	case "pref":
 		cmdPref(client, rest, jsonOut)
 	case "secret":
@@ -71,6 +87,7 @@ func main() {
 	case "token":
 		cmdToken(client, jsonOut)
 	default:
+		fmt.Fprintf(os.Stderr, "ula: unknown command %q\n", pa.cmd)
 		printUsage()
 		os.Exit(2)
 	}
@@ -80,31 +97,30 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, `Usage: ula [--sock <operator.sock>] [--json] <command> [args]
 Commands:
   ask [--wait] "<goal>"              Submit task to ulad
-  status                             Show daemon status and tasks
-  logs <task-id>                     Show scrubbed session log
+  status [<task-id>]                 Show daemon status and tasks, or one task
+  logs [-f] <task-id>                Show scrubbed session log (-f: follow until done)
   approve [--deny] <task-id>         Approve or deny pending Tier C action
   rollback <task-id>                 Roll back patched /etc files via pre-task snapshot
-  export <task-id> [--out file.tgz]  Export sanitized support bundle (.tar.gz)
+  export <task-id> [--out file|-]    Save sanitized support bundle (default ./<id>-bundle.tar.gz)
   pref (list | set <k> <v>)          Inspect or update daemon preferences
   token                              Print Web UI operator token from ulad
   secret (set <name> [val|--stdin]|list|rm) [--vault-file <p>] [--pid <n>]
                                      Manage DLP secret vault (never displays values)
   auth login <provider> [...]        RFC 8628 headless OAuth device-code login
+
+Options may appear before or after the command and its arguments. Use --
+to end option parsing, e.g.: ula ask -- "explain the --json flag"
 `)
 }
 
-func cmdAsk(client *http.Client, args []string, jsonOut bool) {
-	askFS := flag.NewFlagSet("ask", flag.ExitOnError)
-	wait := askFS.Bool("wait", false, "Wait until task finishes or awaits approval")
-	_ = askFS.Parse(args)
-	rem := askFS.Args()
+func cmdAsk(client *http.Client, rem []string, wait bool, jsonOut bool) {
 	if len(rem) == 0 {
-		fatalf("usage: ula ask [--wait] \"<goal>\"")
+		usagef("usage: ula ask [--wait] \"<goal>\"")
 	}
 	goal := strings.Join(rem, " ")
 	respBytes := doJSON(client, http.MethodPost, "http://unix/v1/ask", map[string]any{
 		"goal": goal,
-		"wait": *wait,
+		"wait": wait,
 	})
 	if jsonOut {
 		fmt.Println(string(respBytes))
@@ -115,52 +131,123 @@ func cmdAsk(client *http.Client, args []string, jsonOut bool) {
 	fmt.Printf("TASK_ID=%s STATE=%s STEP=%d SUMMARY=%s\n", snap.ID, snap.State, snap.Step, snap.Summary)
 }
 
-func cmdStatus(client *http.Client, jsonOut bool) {
-	respBytes := doJSON(client, http.MethodGet, "http://unix/v1/status", nil)
-	if jsonOut {
-		fmt.Println(string(respBytes))
+type statusResp struct {
+	PID     int                  `json:"pid"`
+	Backend string               `json:"backend"`
+	WebAddr string               `json:"web_addr"`
+	Tasks   []webui.TaskSnapshot `json:"tasks"`
+	Facts   map[string]string    `json:"facts"`
+}
+
+func fetchStatus(client *http.Client) ([]byte, statusResp) {
+	raw := doJSON(client, http.MethodGet, "http://unix/v1/status", nil)
+	var st statusResp
+	_ = json.Unmarshal(raw, &st)
+	return raw, st
+}
+
+func findTask(st statusResp, id string) (webui.TaskSnapshot, bool) {
+	for _, t := range st.Tasks {
+		if t.ID == id {
+			return t, true
+		}
+	}
+	return webui.TaskSnapshot{}, false
+}
+
+func printTaskLine(t webui.TaskSnapshot) {
+	fmt.Printf("- %s state=%s step=%d last=%s summary=%s\n", t.ID, t.State, t.Step, t.LastTool, t.Summary)
+}
+
+// cmdStatus prints the daemon and all tasks, or a single task.
+func cmdStatus(client *http.Client, args []string, jsonOut bool) {
+	if len(args) > 1 {
+		usagef("usage: ula status [<task-id>]")
+	}
+	raw, st := fetchStatus(client)
+	if len(args) == 1 {
+		t, ok := findTask(st, args[0])
+		if !ok {
+			fatalf("task %q not found", args[0])
+		}
+		if jsonOut {
+			b, _ := json.Marshal(t)
+			fmt.Println(string(b))
+			return
+		}
+		printTaskLine(t)
 		return
 	}
-	var st struct {
-		PID     int                    `json:"pid"`
-		Backend string                 `json:"backend"`
-		WebAddr string                 `json:"web_addr"`
-		Tasks   []webui.TaskSnapshot   `json:"tasks"`
-		Facts   map[string]string      `json:"facts"`
+	if jsonOut {
+		fmt.Println(string(raw))
+		return
 	}
-	_ = json.Unmarshal(respBytes, &st)
 	fmt.Printf("ULAD pid=%d backend=%s web=http://%s tasks=%d\n", st.PID, st.Backend, st.WebAddr, len(st.Tasks))
 	for _, t := range st.Tasks {
-		fmt.Printf("- %s state=%s step=%d last=%s summary=%s\n", t.ID, t.State, t.Step, t.LastTool, t.Summary)
+		printTaskLine(t)
 	}
 }
 
-func cmdLogs(client *http.Client, args []string, jsonOut bool) {
-	if len(args) < 1 {
-		fatalf("usage: ula logs <task-id>")
+func fetchLog(client *http.Client, id string) []byte {
+	return doJSON(client, http.MethodGet, "http://unix/v1/logs?task_id="+url.QueryEscape(id), nil)
+}
+
+// taskFinished reports states in which a task's log no longer grows.
+func taskFinished(state string) bool {
+	switch state {
+	case "done", "failed", "denied", "rolled_back", "interrupted":
+		return true
 	}
-	respBytes := doJSON(client, http.MethodGet, "http://unix/v1/logs?task_id="+args[0], nil)
+	return false
+}
+
+// cmdLogs prints a task's scrubbed session log; with --follow it keeps
+// printing new lines until the task finishes (also through approval gates
+// and quota pauses, which another terminal or the Web UI may resolve).
+func cmdLogs(client *http.Client, args []string, follow, jsonOut bool) {
+	if len(args) != 1 {
+		usagef("usage: ula logs [-f] <task-id>")
+	}
+	if follow && jsonOut {
+		usagef("ula logs: --follow and --json cannot be combined")
+	}
+	id := args[0]
+	logText := func() string {
+		var out struct {
+			Log string `json:"log"`
+		}
+		_ = json.Unmarshal(fetchLog(client, id), &out)
+		return out.Log
+	}
 	if jsonOut {
-		fmt.Println(string(respBytes))
+		fmt.Println(string(fetchLog(client, id)))
 		return
 	}
-	var out struct {
-		TaskID string `json:"task_id"`
-		Log    string `json:"log"`
+	printed := logText()
+	fmt.Print(printed)
+	for follow {
+		_, st := fetchStatus(client)
+		t, ok := findTask(st, id)
+		done := !ok || taskFinished(t.State)
+		cur := logText()
+		if strings.HasPrefix(cur, printed) {
+			fmt.Print(cur[len(printed):])
+		} else {
+			fmt.Print(cur) // log was rewritten (e.g. re-scrubbed): show it again
+		}
+		printed = cur
+		if done {
+			return
+		}
+		time.Sleep(time.Second)
 	}
-	_ = json.Unmarshal(respBytes, &out)
-	fmt.Print(out.Log)
 }
 
-func cmdApprove(client *http.Client, args []string, jsonOut bool) {
-	appFS := flag.NewFlagSet("approve", flag.ExitOnError)
-	deny := appFS.Bool("deny", false, "Deny pending action instead of approving")
-	_ = appFS.Parse(args)
-	rem := appFS.Args()
-	if len(rem) < 1 {
-		fatalf("usage: ula approve [--deny] <task-id>")
+func cmdApprove(client *http.Client, rem []string, deny bool, jsonOut bool) {
+	if len(rem) < 1 || len(rem) > 2 || (len(rem) == 2 && !strings.EqualFold(rem[1], "deny")) {
+		usagef("usage: ula approve [--deny] <task-id>")
 	}
-	allow := !*deny
+	allow := !deny
 	if len(rem) >= 2 && strings.EqualFold(rem[1], "deny") {
 		allow = false
 	}
@@ -177,36 +264,52 @@ func cmdApprove(client *http.Client, args []string, jsonOut bool) {
 	fmt.Printf("TASK_ID=%s STATE=%s SUMMARY=%s\n", snap.ID, snap.State, snap.Summary)
 }
 
-func cmdExport(client *http.Client, args []string, jsonOut bool) {
-	if len(args) < 1 {
-		fatalf("usage: ula export <task-id> [--out <path.tar.gz>]")
+// cmdExport downloads a task's sanitized bundle and writes it here, as the
+// operator: to --out, to ./<task-id>-bundle.tar.gz by default, or to standard
+// output with --out -. Existing files are never overwritten.
+func cmdExport(client *http.Client, args []string, outPath string, jsonOut bool) {
+	if len(args) != 1 {
+		usagef("usage: ula export <task-id> [--out <path.tar.gz> | --out -]")
 	}
-	var taskID string
-	var outPath string
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--out" && i+1 < len(args) {
-			outPath = args[i+1]
-			i++
-		} else if strings.HasPrefix(args[i], "--out=") {
-			outPath = strings.TrimPrefix(args[i], "--out=")
-		} else if !strings.HasPrefix(args[i], "-") && taskID == "" {
-			taskID = args[i]
+	taskID := args[0]
+	if outPath == "" {
+		outPath = filepath.Base(taskID) + "-bundle.tar.gz"
+	}
+
+	resp, err := client.Get("http://unix/v1/export?task_id=" + url.QueryEscape(taskID))
+	if err != nil {
+		connFatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		httpFatal(resp.StatusCode, msg)
+	}
+
+	if outPath == "-" {
+		if _, err := io.Copy(os.Stdout, resp.Body); err != nil {
+			fatalf("write bundle: %v", err)
 		}
-	}
-	if taskID == "" {
-		fatalf("usage: ula export <task-id> [--out <path.tar.gz>]")
-	}
-	respBytes := doJSON(client, http.MethodPost, "http://unix/v1/export", map[string]any{
-		"task_id":  taskID,
-		"out_path": outPath,
-	})
-	if jsonOut {
-		fmt.Println(string(respBytes))
 		return
 	}
-	var out map[string]any
-	_ = json.Unmarshal(respBytes, &out)
-	fmt.Printf("EXPORTED task=%v path=%v\n", out["task_id"], out["out_path"])
+	f, err := os.OpenFile(outPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		fatalf("create %s: %v", outPath, err)
+	}
+	n, err := io.Copy(f, resp.Body)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(outPath)
+		fatalf("write %s: %v", outPath, err)
+	}
+	if jsonOut {
+		b, _ := json.Marshal(map[string]any{"task_id": taskID, "out_path": outPath, "bytes": n})
+		fmt.Println(string(b))
+		return
+	}
+	fmt.Printf("EXPORTED task=%s path=%s bytes=%d\n", taskID, outPath, n)
 }
 
 func cmdPref(client *http.Client, args []string, jsonOut bool) {
@@ -227,12 +330,12 @@ func cmdPref(client *http.Client, args []string, jsonOut bool) {
 		fmt.Printf("PREF_SET %s=%s\n", args[1], args[2])
 		return
 	}
-	fatalf("usage: ula pref (list | set <key> <value>)")
+	usagef("usage: ula pref (list | set <key> <value>)")
 }
 
 func cmdRollback(client *http.Client, args []string, jsonOut bool) {
-	if len(args) < 1 {
-		fatalf("usage: ula rollback <task-id>")
+	if len(args) != 1 {
+		usagef("usage: ula rollback <task-id>")
 	}
 	respBytes := doJSON(client, http.MethodPost, "http://unix/v1/rollback", map[string]string{
 		"task_id": args[0],
@@ -318,7 +421,7 @@ func writeVaultEntry(vaultPath, name, value string) error {
 
 func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool) {
 	if len(args) == 0 {
-		fatalf("usage: ula secret (set <name> [val|--stdin] | list | rm <name>) [--vault-file <path>] [--pid <n>]")
+		usagef("usage: ula secret (set <name> [val|--stdin] | list | rm <name>) [--vault-file <path>] [--pid <n>]")
 	}
 	sub := args[0]
 	vaultFile, pid, stdinMode, pos := parseVaultFlags(args[1:])
@@ -355,7 +458,7 @@ func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool
 		}
 	case "set":
 		if len(pos) < 1 {
-			fatalf("usage: ula secret set <name> [value|--stdin] [--vault-file <path>] [--pid <n>]")
+			usagef("usage: ula secret set <name> [value|--stdin] [--vault-file <path>] [--pid <n>]")
 		}
 		name := pos[0]
 		val := ""
@@ -400,7 +503,7 @@ func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool
 		fmt.Printf("SECRET_SET name=%s\n", name)
 	case "rm":
 		if len(pos) < 1 {
-			fatalf("usage: ula secret rm <name> [--vault-file <path>] [--pid <n>]")
+			usagef("usage: ula secret rm <name> [--vault-file <path>] [--pid <n>]")
 		}
 		name := pos[0]
 		if vaultFile != "" {
@@ -437,13 +540,13 @@ func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool
 		}
 		fmt.Printf("SECRET_REMOVED name=%s\n", name)
 	default:
-		fatalf("usage: ula secret (set <name> [val|--stdin] | list | rm <name>) [--vault-file <path>] [--pid <n>]")
+		usagef("usage: ula secret (set <name> [val|--stdin] | list | rm <name>) [--vault-file <path>] [--pid <n>]")
 	}
 }
 
 func cmdAuth(client *http.Client, sockPath string, args []string, jsonOut bool) {
 	if len(args) < 2 || args[0] != "login" {
-		fatalf("usage: ula auth login <provider> [--device-url <url>] [--token-url <url>] [--client-id <id>] [--scope <s>] [--vault-file <path>] [--pid <n>]")
+		usagef("usage: ula auth login <provider> [--device-url <url>] [--token-url <url>] [--client-id <id>] [--scope <s>] [--vault-file <path>] [--pid <n>]")
 	}
 	var provider, deviceURL, tokenURL, clientID, scope, vaultFile string
 	var pid int
@@ -452,17 +555,23 @@ func cmdAuth(client *http.Client, sockPath string, args []string, jsonOut bool) 
 		a := rem[i]
 		switch {
 		case a == "--device-url" && i+1 < len(rem):
-			deviceURL = rem[i+1]; i++
+			deviceURL = rem[i+1]
+			i++
 		case a == "--token-url" && i+1 < len(rem):
-			tokenURL = rem[i+1]; i++
+			tokenURL = rem[i+1]
+			i++
 		case a == "--client-id" && i+1 < len(rem):
-			clientID = rem[i+1]; i++
+			clientID = rem[i+1]
+			i++
 		case a == "--scope" && i+1 < len(rem):
-			scope = rem[i+1]; i++
+			scope = rem[i+1]
+			i++
 		case a == "--vault-file" && i+1 < len(rem):
-			vaultFile = rem[i+1]; i++
+			vaultFile = rem[i+1]
+			i++
 		case a == "--pid" && i+1 < len(rem):
-			pid, _ = strconv.Atoi(rem[i+1]); i++
+			pid, _ = strconv.Atoi(rem[i+1])
+			i++
 		case !strings.HasPrefix(a, "-") && provider == "":
 			provider = a
 		}
@@ -577,7 +686,7 @@ func doJSON(client *http.Client, method, url string, body any) []byte {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		fatalf("connect to ulad operator.sock failed: %v", err)
+		connFatal(err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
@@ -585,9 +694,47 @@ func doJSON(client *http.Client, method, url string, body any) []byte {
 		fatalf("read response failed: %v", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		fatalf("ulad error (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		httpFatal(resp.StatusCode, raw)
 	}
 	return raw
+}
+
+// Exit codes (ula(1) EXIT STATUS): 0 success, 1 error, 2 usage,
+// 3 not allowed to use the operator socket, 4 ulad not running.
+const (
+	exitError        = 1
+	exitUnauthorized = 3
+	exitOffline      = 4
+)
+
+// connFatal exits for a failed connection to operator.sock: 4 if ulad is not
+// running (socket missing or refusing), 3 if the caller may not connect
+// (not in ula-operator), 1 otherwise.
+func connFatal(err error) {
+	switch {
+	case errors.Is(err, syscall.ENOENT), errors.Is(err, syscall.ECONNREFUSED):
+		fmt.Fprintf(os.Stderr, "ulad is not running (operator socket unavailable): %v\n", err)
+		os.Exit(exitOffline)
+	case errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
+		fmt.Fprintf(os.Stderr, "permission denied on the operator socket; is this user in the ula-operator group? (%v)\n", err)
+		os.Exit(exitUnauthorized)
+	}
+	fatalf("connect to ulad operator.sock failed: %v", err)
+}
+
+// httpFatal exits for an error response from ulad (401/403 -> 3).
+func httpFatal(code int, body []byte) {
+	fmt.Fprintf(os.Stderr, "ulad error (HTTP %d): %s\n", code, strings.TrimSpace(string(body)))
+	if code == http.StatusUnauthorized || code == http.StatusForbidden {
+		os.Exit(exitUnauthorized)
+	}
+	os.Exit(exitError)
+}
+
+// usagef reports a usage error (exit status 2).
+func usagef(format string, a ...any) {
+	fmt.Fprintf(os.Stderr, format+"\n", a...)
+	os.Exit(2)
 }
 
 func fatalf(format string, a ...any) {

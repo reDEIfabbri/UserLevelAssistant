@@ -9,16 +9,16 @@ ula \- operator command\-line client for the UserLevelAssistant daemon
 .PP
 \f[B]ula ask\f[R] [\f[B]\-\-wait\f[R]] \f[I]goal\f[R]
 .PP
-\f[B]ula status\f[R]
+\f[B]ula status\f[R] [\f[I]task\-id\f[R]]
 .PP
-\f[B]ula logs\f[R] \f[I]task\-id\f[R]
+\f[B]ula logs\f[R] [\f[B]\-f\f[R]] \f[I]task\-id\f[R]
 .PP
 \f[B]ula approve\f[R] [\f[B]\-\-deny\f[R]] \f[I]task\-id\f[R]
 .PP
 \f[B]ula rollback\f[R] \f[I]task\-id\f[R]
 .PP
 \f[B]ula export\f[R] \f[I]task\-id\f[R] [\f[B]\-\-out\f[R]
-\f[I]file.tar.gz\f[R]]
+\f[I]file.tar.gz\f[R] | \f[B]\-\-out \-\f[R]]
 .PP
 \f[B]ula pref\f[R] [\f[B]list\f[R] | \f[B]set\f[R] \f[I]key value\f[R]]
 .PP
@@ -63,10 +63,12 @@ with \f[B]\-\-wait\f[R]).
 Progress can then be followed with \f[B]ula status\f[R], \f[B]ula
 logs\f[R], or live in the Web UI.
 .SH GLOBAL OPTIONS
-Global options must appear \f[I]before\f[R] the command name.
-Anything after the command is passed to that command.
-For example, use \f[B]ula \-\-json status\f[R] and not \f[B]ula status
-\-\-json\f[R].
+Global options and a command\(aqs own options may appear anywhere on the
+command line, before or after the command and its arguments: \f[B]ula
+status \-\-json\f[R] and \f[B]ula \-\-json status\f[R] are the same.
+An unknown option is an error.
+\f[B]\-\-\f[R] ends option parsing, so text after it is used literally,
+for example \f[B]ula ask \-\- \(dqexplain the \-\-json flag\(dq\f[R].
 .TP
 \f[B]\-\-sock\f[R] \f[I]path\f[R]
 Path of the \f[B]ulad\f[R] operator socket.
@@ -92,21 +94,25 @@ With \f[B]\-\-wait\f[R], block until the task finishes or stops at an
 approval gate, for at most 30 seconds.
 After that, the current state is printed and the task continues in the
 background.
-\f[B]\-\-wait\f[R] must come before the goal text; otherwise it is
-treated as part of the goal.
 .RE
 .TP
-\f[B]status\f[R]
-Show the daemon PID, active LLM backend, Web UI address, and one line
-per known task with its state, step counter, last tool used, and
-summary.
+\f[B]status\f[R] [\f[I]task\-id\f[R]]
+With a \f[I]task\-id\f[R], show only that task (with \f[B]\-\-json\f[R],
+as a JSON object).
+Otherwise show the daemon PID, active LLM backend, Web UI address, and
+one line per known task with its state, step counter, last tool used,
+and summary.
 With \f[B]\-\-json\f[R], it also includes the system fact cache, the
 preferences, whether a worker is connected, and the number of
 live\-stream viewers.
 .TP
-\f[B]logs\f[R] \f[I]task\-id\f[R]
+\f[B]logs\f[R] [\f[B]\-f\f[R] | \f[B]\-\-follow\f[R]] \f[I]task\-id\f[R]
 Print the DLP\-scrubbed session log of a task
 (\f[I]/var/log/ula/tasks/TASK\-ID/session.log\f[R] on the daemon side).
+With \f[B]\-f\f[R], keep printing new lines until the task finishes;
+this continues through approval gates and quota pauses, which can be
+resolved from another terminal or the Web UI.
+\f[B]\-f\f[R] cannot be combined with \f[B]\-\-json\f[R].
 .TP
 \f[B]approve\f[R] [\f[B]\-\-deny\f[R]] \f[I]task\-id\f[R]
 Resolve a pending approval gate for a task in state
@@ -127,20 +133,20 @@ write.
 The task state becomes \f[B]rolled_back\f[R].
 Package installations are not undone.
 .TP
-\f[B]export\f[R] \f[I]task\-id\f[R] [\f[B]\-\-out\f[R] \f[I]file.tar.gz\f[R]]
-Write a sanitized support bundle (session log, audit trail, and the
+\f[B]export\f[R] \f[I]task\-id\f[R] [\f[B]\-\-out\f[R] \f[I]file.tar.gz\f[R] | \f[B]\-\-out \-\f[R]]
+Save a sanitized support bundle (session log, audit trail, and the
 generated \f[I]reproduce.sh\f[R] replay script, with secrets kept as
 \f[B]{{ULA_SECRET:\f[R]_name_\f[B]}}\f[R] handles) as a gzip\-compressed
 tar archive.
+Files in the archive are under a \f[I]TASK\-ID/\f[R] directory.
 .RS
-The archive is written by the \f[B]ulad\f[R] process, not by
-\f[B]ula\f[R].
-The path must therefore be absolute and writable by the \f[B]ulad\f[R]
-service user, for example a path under \f[I]/var/log/ula\f[R].
-Without \f[B]\-\-out\f[R], the bundle goes to
-\f[I]$TMPDIR/TASK\-ID\-bundle.tar.gz\f[R] of the daemon.
-When \f[B]ulad\f[R] runs under systemd with \f[B]PrivateTmp=yes\f[R],
-that location is not visible to other users.
+\f[B]ulad\f[R] builds and scrubs the bundle and sends it over the
+operator socket; \f[B]ula\f[R] writes it as the calling user, with mode
+0600.
+Without \f[B]\-\-out\f[R] the file is
+\f[I]./TASK\-ID\-bundle.tar.gz\f[R] in the current directory.
+An existing file is never overwritten.
+\f[B]\-\-out \-\f[R] writes the archive to standard output.
 .RE
 .SS Configuration
 .TP
@@ -336,12 +342,21 @@ Per\-task session log, audit trail, and \f[I]reproduce.sh\f[R].
 Success.
 .TP
 \f[B]1\f[R]
-Error: the daemon is unreachable, the daemon returned an error (the HTTP
-status and message are printed), a subcommand was missing a required
-argument, or a vault file could not be read or written.
+Error: the daemon returned an error (the HTTP status and message are
+printed), a task was not found, a file could not be written, or a vault
+file could not be read or written.
 .TP
 \f[B]2\f[R]
-No command or an unknown command was given, or an option was invalid.
+Usage error: no command, an unknown command or option, or missing or
+extra arguments.
+.TP
+\f[B]3\f[R]
+Not allowed: the operator socket refused the connection (the user is not
+in \f[B]ula\-operator\f[R]), or \f[B]ulad\f[R] answered 401 or 403.
+.TP
+\f[B]4\f[R]
+\f[B]ulad\f[R] is not running: the operator socket does not exist or
+refuses connections.
 .SH EXAMPLES
 Give your user access to the daemon (log in again afterwards):
 .IP
@@ -366,7 +381,7 @@ Submit tasks from the command line:
 .IP
 .EX
 ula ask \-\-wait \(dqdiagnose hardware and summarize PCI devices\(dq
-ula ask \(dqconnect wlan0 to MyNetwork using {{ULA_SECRET:wifi_psk}}\(dq
+ula ask \(dqconnect wlan0 to MyNetwork using {{ULA_SECRET:wifi_psk}}\(dq \-\-wait
 .EE
 .PP
 Capture the task ID for later commands:
@@ -379,9 +394,8 @@ Check tasks by ID:
 .IP
 .EX
 ula status                                  # all tasks, one per line
-ula \-\-json status | jq \(aq.tasks[] | select(.id == \(dq\(aq\(dq$id\(dq\(aq\(dq)\(aq
-ula logs \(dq$id\(dq                              # scrubbed session log
-watch \-n 2 ula status                       # poll progress
+ula status \(dq$id\(dq \-\-json | jq .state         # one task
+ula logs \-f \(dq$id\(dq                           # follow the scrubbed log until done
 .EE
 .PP
 Handle an approval gate:
@@ -403,7 +417,8 @@ Undo a task\(aqs configuration changes and export a support bundle:
 .IP
 .EX
 ula rollback \(dq$id\(dq
-ula export \(dq$id\(dq \-\-out /var/log/ula/\(dq$id\(dq\-bundle.tar.gz
+ula export \(dq$id\(dq                            # ./<id>\-bundle.tar.gz
+ula export \(dq$id\(dq \-\-out \- | tar tzf \-        # list the bundle\(aqs files
 .EE
 .PP
 Log in to a provider from a headless server:

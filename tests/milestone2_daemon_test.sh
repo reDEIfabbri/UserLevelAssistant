@@ -196,10 +196,48 @@ else
     fail "Tier C approval pause" "expected awaiting_approval, got $APP_STATE"
 fi
 
+# 8b. CLI: status <id>, logs -f on a finished task, exit codes 4 (offline) / 3 (no permission).
+ONE_LINE="$($ULA_CMD status "$PATCH_ID" 2>/dev/null | grep -c "^- $PATCH_ID " || true)"
+ONE_JSON="$($ULA_CMD status "$PATCH_ID" --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' 2>/dev/null || true)"
+FOLLOW_RC=0; timeout 20 $ULA_CMD logs -f "$PATCH_ID" >/dev/null 2>&1 || FOLLOW_RC=$?
+OFFLINE_RC=0; "$ROOT_DIR/build/bin/ula" --sock "$WORK_DIR/no-such.sock" status >/dev/null 2>&1 || OFFLINE_RC=$?
+python3 -c 'import socket,sys,os,time; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); os.chmod(sys.argv[1],0); time.sleep(5)' "$WORK_DIR/locked.sock" &
+LOCK_PID=$!; sleep 0.5
+DENIED_RC=0; "$ROOT_DIR/build/bin/ula" --sock "$WORK_DIR/locked.sock" status >/dev/null 2>&1 || DENIED_RC=$?
+kill "$LOCK_PID" 2>/dev/null || true
+if [ "$(id -u)" = "0" ]; then DENIED_RC=3; fi  # root ignores socket permissions
+if [ "$ONE_LINE" = "1" ] && [ "$ONE_JSON" = "$PATCH_ID" ] && [ "$FOLLOW_RC" = "0" ] && [ "$OFFLINE_RC" = "4" ] && [ "$DENIED_RC" = "3" ]; then
+    pass "ula status <id>, logs -f (finished task), exit codes 4 offline / 3 unauthorized"
+else
+    fail "ula CLI status/logs/exit codes" "line=$ONE_LINE json=$ONE_JSON follow_rc=$FOLLOW_RC offline_rc=$OFFLINE_RC denied_rc=$DENIED_RC"
+fi
+
 # 9. Verify worker.sock privilege separation + Web UI HTTP dashboard + bundle export + prefs.
 WEB_ADDR="$(python3 -c 'import json; print(json.load(open("'"$RUN_DIR/ulad.json"'"))["web_addr"])')"
 EXPORT_TGZ="$WORK_DIR/support-bundle.tar.gz"
 $ULA_CMD export "$PATCH_ID" --out "$EXPORT_TGZ" >/dev/null
+
+# 9a. ula export writes client-side: 0600, never overwrites, --out - streams,
+#     default ./<id>-bundle.tar.gz; ulad refuses the old server-side write form.
+EXPORT_MODE="$(stat -c %a "$EXPORT_TGZ" 2>/dev/null || echo missing)"
+if $ULA_CMD export "$PATCH_ID" --out "$EXPORT_TGZ" >/dev/null 2>&1; then OVERWRITE=allowed; else OVERWRITE=refused; fi
+STDOUT_LIST="$($ULA_CMD export "$PATCH_ID" --out - | tar tzf - 2>/dev/null | grep -c 'reproduce.sh' || true)"
+DEFAULT_NAME="$( (cd "$WORK_DIR" && $ULA_CMD export "$PATCH_ID" >/dev/null && ls "$PATCH_ID-bundle.tar.gz") 2>/dev/null || echo missing)"
+POST_CODE="$(python3 - "$RUN_DIR/operator.sock" <<'PYEOF'
+import http.client, socket, sys
+class U(http.client.HTTPConnection):
+    def __init__(self, p): super().__init__("localhost"); self.p = p
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); self.sock.connect(self.p)
+c = U(sys.argv[1]); c.request("POST", "/v1/export", '{"task_id":"x","out_path":"/tmp/ula-should-not-exist.tgz"}', {"Content-Type": "application/json"})
+print(c.getresponse().status)
+PYEOF
+)"
+if [ "$EXPORT_MODE" = "600" ] && [ "$OVERWRITE" = "refused" ] && [ "$STDOUT_LIST" = "1" ] && [ "$DEFAULT_NAME" = "$PATCH_ID-bundle.tar.gz" ] && [ "$POST_CODE" = "405" ]; then
+    pass "ula export writes client-side (0600, no overwrite, --out -, default name); POST server-side write refused"
+else
+    fail "ula export client-side" "mode=$EXPORT_MODE overwrite=$OVERWRITE stdout=$STDOUT_LIST default=$DEFAULT_NAME post=$POST_CODE"
+fi
 PREF_OUT="$($ULA_CMD pref set ui_theme dark)"
 
 OP_TOK="$($ULA_CMD token 2>/dev/null || true)"

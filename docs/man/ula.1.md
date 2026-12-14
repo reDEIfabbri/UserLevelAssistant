@@ -18,15 +18,15 @@ ula - operator command-line client for the UserLevelAssistant daemon
 
 **ula ask** \[**\-\-wait**\] *goal*
 
-**ula status**
+**ula status** \[*task-id*\]
 
-**ula logs** *task-id*
+**ula logs** \[**-f**\] *task-id*
 
 **ula approve** \[**\-\-deny**\] *task-id*
 
 **ula rollback** *task-id*
 
-**ula export** *task-id* \[**\-\-out** *file.tar.gz*\]
+**ula export** *task-id* \[**\-\-out** *file.tar.gz* | **\-\-out -**\]
 
 **ula pref** \[**list** | **set** *key value*\]
 
@@ -50,7 +50,7 @@ Tasks run asynchronously. **ula ask** returns a task ID immediately (or after a 
 
 ## GLOBAL OPTIONS
 
-Global options must appear *before* the command name. Anything after the command is passed to that command. For example, use **ula \-\-json status** and not **ula status \-\-json**.
+Global options and a command's own options may appear anywhere on the command line, before or after the command and its arguments: **ula status \-\-json** and **ula \-\-json status** are the same. An unknown option is an error. **\-\-** ends option parsing, so text after it is used literally, for example **ula ask \-\- "explain the \-\-json flag"**.
 
 **\-\-sock** *path*
 :   Path of the **ulad** operator socket. Overrides **ULA_OPERATOR_SOCK** and **ULA_RUN_DIR**.
@@ -65,13 +65,13 @@ Global options must appear *before* the command name. Anything after the command
 **ask** \[**\-\-wait**\] *goal*
 :   Submit a new task described in natural language. All remaining arguments are joined with spaces to form the goal, so quoting is optional but recommended. Prints *TASK_ID=... STATE=... STEP=... SUMMARY=...*.
 
-    With **\-\-wait**, block until the task finishes or stops at an approval gate, for at most 30 seconds. After that, the current state is printed and the task continues in the background. **\-\-wait** must come before the goal text; otherwise it is treated as part of the goal.
+    With **\-\-wait**, block until the task finishes or stops at an approval gate, for at most 30 seconds. After that, the current state is printed and the task continues in the background.
 
-**status**
-:   Show the daemon PID, active LLM backend, Web UI address, and one line per known task with its state, step counter, last tool used, and summary. With **\-\-json**, it also includes the system fact cache, the preferences, whether a worker is connected, and the number of live-stream viewers.
+**status** \[*task-id*\]
+:   With a *task-id*, show only that task (with **\-\-json**, as a JSON object). Otherwise show the daemon PID, active LLM backend, Web UI address, and one line per known task with its state, step counter, last tool used, and summary. With **\-\-json**, it also includes the system fact cache, the preferences, whether a worker is connected, and the number of live-stream viewers.
 
-**logs** *task-id*
-:   Print the DLP-scrubbed session log of a task (*/var/log/ula/tasks/TASK-ID/session.log* on the daemon side).
+**logs** \[**-f** | **\-\-follow**\] *task-id*
+:   Print the DLP-scrubbed session log of a task (*/var/log/ula/tasks/TASK-ID/session.log* on the daemon side). With **-f**, keep printing new lines until the task finishes; this continues through approval gates and quota pauses, which can be resolved from another terminal or the Web UI. **-f** cannot be combined with **\-\-json**.
 
 **approve** \[**\-\-deny**\] *task-id*
 :   Resolve a pending approval gate for a task in state **awaiting_approval**. Without **\-\-deny** the pending action is allowed. With it, the action is refused. Writing the word **deny** after the task ID has the same effect as **\-\-deny**. Waits up to 20 seconds for the task to react, then prints its new state. Which actions need approval is set by the **approval_policy** preference (see **APPROVAL POLICY**).
@@ -79,10 +79,10 @@ Global options must appear *before* the command name. Anything after the command
 **rollback** *task-id*
 :   Revert the */etc* changes a task made. **ulad** restores the pre-task snapshot taken by **ula-etc-snapshot** before the task's first privileged write. The task state becomes **rolled_back**. Package installations are not undone.
 
-**export** *task-id* \[**\-\-out** *file.tar.gz*\]
-:   Write a sanitized support bundle (session log, audit trail, and the generated *reproduce.sh* replay script, with secrets kept as **{{ULA_SECRET:**_name_**}}** handles) as a gzip-compressed tar archive.
+**export** *task-id* \[**\-\-out** *file.tar.gz* | **\-\-out -**\]
+:   Save a sanitized support bundle (session log, audit trail, and the generated *reproduce.sh* replay script, with secrets kept as **{{ULA_SECRET:**_name_**}}** handles) as a gzip-compressed tar archive. Files in the archive are under a *TASK-ID/* directory.
 
-    The archive is written by the **ulad** process, not by **ula**. The path must therefore be absolute and writable by the **ulad** service user, for example a path under */var/log/ula*. Without **\-\-out**, the bundle goes to *$TMPDIR/TASK-ID-bundle.tar.gz* of the daemon. When **ulad** runs under systemd with **PrivateTmp=yes**, that location is not visible to other users.
+    **ulad** builds and scrubs the bundle and sends it over the operator socket; **ula** writes it as the calling user, with mode 0600. Without **\-\-out** the file is *./TASK-ID-bundle.tar.gz* in the current directory. An existing file is never overwritten. **\-\-out -** writes the archive to standard output.
 
 ### Configuration
 
@@ -219,10 +219,16 @@ The **approval_policy** preference (initial value taken from **ula-config**(5)) 
 :   Success.
 
 **1**
-:   Error: the daemon is unreachable, the daemon returned an error (the HTTP status and message are printed), a subcommand was missing a required argument, or a vault file could not be read or written.
+:   Error: the daemon returned an error (the HTTP status and message are printed), a task was not found, a file could not be written, or a vault file could not be read or written.
 
 **2**
-:   No command or an unknown command was given, or an option was invalid.
+:   Usage error: no command, an unknown command or option, or missing or extra arguments.
+
+**3**
+:   Not allowed: the operator socket refused the connection (the user is not in **ula-operator**), or **ulad** answered 401 or 403.
+
+**4**
+:   **ulad** is not running: the operator socket does not exist or refuses connections.
 
 ## EXAMPLES
 
@@ -249,7 +255,7 @@ Submit tasks from the command line:
 
 ```
 ula ask --wait "diagnose hardware and summarize PCI devices"
-ula ask "connect wlan0 to MyNetwork using {{ULA_SECRET:wifi_psk}}"
+ula ask "connect wlan0 to MyNetwork using {{ULA_SECRET:wifi_psk}}" --wait
 ```
 
 Capture the task ID for later commands:
@@ -262,9 +268,8 @@ Check tasks by ID:
 
 ```
 ula status                                  # all tasks, one per line
-ula --json status | jq '.tasks[] | select(.id == "'"$id"'")'
-ula logs "$id"                              # scrubbed session log
-watch -n 2 ula status                       # poll progress
+ula status "$id" --json | jq .state         # one task
+ula logs -f "$id"                           # follow the scrubbed log until done
 ```
 
 Handle an approval gate:
@@ -286,7 +291,8 @@ Undo a task's configuration changes and export a support bundle:
 
 ```
 ula rollback "$id"
-ula export "$id" --out /var/log/ula/"$id"-bundle.tar.gz
+ula export "$id"                            # ./<id>-bundle.tar.gz
+ula export "$id" --out - | tar tzf -        # list the bundle's files
 ```
 
 Log in to a provider from a headless server:
