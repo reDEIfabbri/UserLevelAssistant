@@ -1,7 +1,3 @@
----
-title: UserLevelAssistant
----
-
 # UserLevelAssistant
 
 UserLevelAssistant (ULA) is an AI assistant that troubleshoots and configures a Linux machine for you. You describe the problem in plain language, for example *"connect wlan0 to MyNetwork"* or *"why is the audio device missing?"*, and ULA works through it step by step. You can watch every step live.
