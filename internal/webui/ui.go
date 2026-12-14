@@ -1,10 +1,7 @@
-//go:build !legacyui
-
 package webui
 
 // The operator Web UI is the ula-dashboard SvelteKit app, vendored into
 // dist/ by `make dashboard` (scripts/build-dashboard.sh) and embedded here.
-// Build with -tags legacyui for the previous single-page UI (legacy_ui.go).
 
 import (
 	"embed"
@@ -13,9 +10,6 @@ import (
 	"path"
 	"strings"
 )
-
-// UIName identifies which Web UI this binary serves.
-const UIName = "dashboard"
 
 //go:embed all:dist
 var distFS embed.FS

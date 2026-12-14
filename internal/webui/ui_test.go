@@ -1,5 +1,3 @@
-//go:build !legacyui
-
 package webui
 
 import (

@@ -106,7 +106,7 @@ func TestWebUIScrubsSecretsAndExtendedAPIs(t *testing.T) {
 	fp := newFakeProvider()
 	srv := NewServer(fp, scrubber, nil)
 
-	// Index HTML (contents are checked in ui_test.go / legacy_ui_test.go)
+	// Index HTML (contents are checked in ui_test.go)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newReq(http.MethodGet, "/", nil))
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {

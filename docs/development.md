@@ -16,7 +16,7 @@ make dashboard                                  # rebuild the pinned commit (DAS
 make dashboard DASHBOARD_DIR=../ula-dashboard   # build a local checkout while developing it
 ```
 
-To update it, change `DASHBOARD_REF`, run `make dashboard`, and commit the Makefile together with `internal/webui/dist/`; CI rebuilds the pinned commit and fails if the two differ. The previous single-page UI is still available with `go build -tags legacyui`.
+To update it, change `DASHBOARD_REF`, run `make dashboard`, and commit the Makefile together with `internal/webui/dist/`; CI rebuilds the pinned commit and fails if the two differ.
 
 ## Editing this documentation
 

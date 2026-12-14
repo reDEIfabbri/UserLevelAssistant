@@ -192,7 +192,7 @@ else
             >"$WORK_DIR/x11.log" 2>&1; then
             X_STARTED=1
         else
-            printf '  Note: ula-x11-session could not start (%s); Web UI falls back to :99 Telemetry Canvas.\n' "$(head -n 1 "$WORK_DIR/x11.log" 2>/dev/null || echo 'see log')"
+            printf '  Note: ula-x11-session could not start (%s); the dashboard live view shows no signal.\n' "$(head -n 1 "$WORK_DIR/x11.log" 2>/dev/null || echo 'see log')"
         fi
     fi
 
@@ -243,7 +243,7 @@ finally:
     if [[ "$X_STARTED" -eq 1 ]]; then
         printf '  Display :99: Live Xvfb :99 active (VLC: http://%s/stream.ts?token=%s)\n' "$WEB_ADDR" "$(run_ula token 2>/dev/null || true)"
     else
-        printf '  Display :99: Xvfb not installed on host — Web UI uses live :99 Telemetry Canvas\n'
+        printf '  Display :99: Xvfb not installed on host — dashboard live view shows no signal\n'
         printf '               (install xorg-server-xvfb or use --docker for raw X11/VLC video)\n'
     fi
 fi
