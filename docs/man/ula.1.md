@@ -38,6 +38,10 @@ ula - operator command-line client for the UserLevelAssistant daemon
 
 **ula secret rm** *name* \[**\-\-vault-file** *path*\] \[**\-\-pid** *n*\]
 
+**ula secret bind** *name* *target* **\-\-ssid** *ssid* \[**\-\-vault-file** *path*\]
+
+**ula secret unbind** *name* \[*target*\] \[**\-\-vault-file** *path*\]
+
 **ula auth login** *provider* \[**\-\-device-url** *url*\] \[**\-\-token-url** *url*\] \[**\-\-client-id** *id*\] \[**\-\-scope** *scope*\] \[**\-\-vault-file** *path*\] \[**\-\-pid** *n*\]
 
 ## DESCRIPTION
@@ -110,7 +114,13 @@ Secrets are stored in the vault (*/var/lib/ula/secrets.vault*, mode 0600, owned 
 :   List the names of stored secrets. Values are never printed. With **\-\-vault-file**, the names are read from that file instead of asking **ulad**.
 
 **secret rm** *name*
-:   Remove a secret, using the same daemon and vault-file logic as **secret set**.
+:   Remove a secret, using the same daemon and vault-file logic as **secret set**. Its bindings are removed too.
+
+**secret bind** *name* *target* **\-\-ssid** *ssid*
+:   Allow **ula-etc-patch** to place secret *name* only into an */etc* file matching *target* (a path or **fnmatch**(3) glob relative to */etc*, for example *NetworkManager/system-connections/Home.nmconnection*) and only into a Wi-Fi profile whose SSID is exactly *ssid* (for wpa_supplicant, the SSID of the **network={...}** block that holds the secret). A secret can have several bindings. **ula-etc-patch** refuses a secret that has no matching binding, so the assistant cannot put a stored password into a profile for a network it chose. **secret list** shows the bindings as **BIND** lines.
+
+**secret unbind** *name* \[*target*\]
+:   Remove the binding of *name* for *target*, or all of its bindings when *target* is omitted.
 
 **\-\-vault-file** *path*
 :   Vault file to edit directly, for offline use while **ulad** is stopped (normally */var/lib/ula/secrets.vault*; run as **ulad** or root).
@@ -207,6 +217,9 @@ The **approval_policy** preference (initial value taken from **ula-config**(5)) 
 */var/lib/ula/secrets.vault*
 :   The only secret and credential vault (mode 0600, owner **ulad**). Plaintext, protected by file mode and user separation; not encrypted.
 
+*/var/lib/ula/secrets.bind*
+:   Secret bindings set with **ula secret bind** (mode 0600, owner **ulad**; one *name*, *target* and *SSID* per line, tab-separated). **ula-etc-patch** refuses the file if it is group- or world-writable or not owned by the vault owner or root.
+
 */var/lib/ula/prefs.json*
 :   Persisted preferences.
 
@@ -249,6 +262,7 @@ Store a Wi-Fi passphrase without it appearing in shell history:
 ```
 read -rs PSK && printf '%s' "$PSK" | ula secret set --stdin wifi_psk
 unset PSK
+ula secret bind wifi_psk NetworkManager/system-connections/Home.nmconnection --ssid 'Home Net'
 ```
 
 Submit tasks from the command line:

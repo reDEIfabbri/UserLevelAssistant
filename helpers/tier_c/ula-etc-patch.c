@@ -524,6 +524,209 @@ static int check_no_symlink_escape(const char *target, const char *allowed_root)
     return 1;
 }
 
+/* ---- Per-secret bindings ----------------------------------------------
+ * The operator binds each secret to /etc target globs and a Wi-Fi SSID
+ * (`ula secret bind`, file "secrets.bind" next to the vault: one
+ * "name<TAB>glob<TAB>ssid" per line). A secret is injected only when the
+ * target matches a binding's glob and the profile's SSID equals that
+ * binding's SSID, so the AI cannot place a stored password into a profile
+ * for a network it chose. No binding = refused (fail closed). */
+
+#define MAX_PLACEHOLDERS 16
+
+/* Bounded copy that always NUL-terminates (truncates silently). */
+static void copy_str(char *dst, size_t dst_sz, const char *src) {
+    size_t n = strnlen(src, dst_sz - 1);
+    memcpy(dst, src, n);
+    dst[n] = '\0';
+}
+
+struct placeholder_ctx {
+    char name[48];
+    char ssid[64]; /* SSID of the profile/network block it sits in ("" = none) */
+};
+
+/* If line is "ssid=<value>" (exact key), copy the value (quotes stripped
+ * when quoted) into out and return 1. */
+static int ssid_of_line(const char *line, char *out, size_t out_sz) {
+    const char *p = skip_ws(line);
+    if (strncmp(p, "ssid=", 5) != 0) return 0;
+    char v[256];
+    copy_str(v, sizeof(v), p + 5);
+    size_t vl = strlen(v);
+    while (vl > 0 && (v[vl - 1] == ' ' || v[vl - 1] == '\t')) v[--vl] = '\0';
+    if (vl >= 2 && v[0] == '"' && v[vl - 1] == '"') {
+        v[vl - 1] = '\0';
+        copy_str(out, out_sz, v + 1);
+    } else {
+        copy_str(out, out_sz, v);
+    }
+    return 1;
+}
+
+/* Collect every {{ULA_SECRET:name}} in the template with the SSID it
+ * belongs to. NetworkManager keyfiles hold one profile: the single ssid= in
+ * [wifi]. wpa_supplicant: the single ssid= in the same network={...} block.
+ * Returns the count, or -1 (why set) when an SSID is ambiguous. */
+static int collect_placeholders(const struct etc_target *t, const char *tmpl,
+                                struct placeholder_ctx *ph, char *why, size_t why_sz) {
+    int is_nm = (t->validate == v_nmconnection);
+    int n = 0;
+    char file_ssid[64] = "";
+    int file_ssid_count = 0;
+    char block_ssid[64] = "";
+    int block_ssid_count = 0, in_block = 0, block_first = 0;
+    char section[64] = "";
+
+    const char *p = tmpl;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        char line[1024];
+        if (len >= sizeof(line)) len = sizeof(line) - 1;
+        memcpy(line, p, len);
+        line[len] = '\0';
+        if (len > 0 && line[len - 1] == '\r') line[len - 1] = '\0';
+        const char *s = skip_ws(line);
+        char val[64];
+
+        if (is_nm) {
+            if (s[0] == '[') {
+                copy_str(section, sizeof(section), s);
+            } else if (strcmp(section, "[wifi]") == 0 && ssid_of_line(s, val, sizeof(val))) {
+                copy_str(file_ssid, sizeof(file_ssid), val);
+                file_ssid_count++;
+            }
+        } else {
+            if (strncmp(s, "network={", 9) == 0) {
+                in_block = 1;
+                block_first = n;
+                block_ssid[0] = '\0';
+                block_ssid_count = 0;
+            } else if (in_block && strcmp(s, "}") == 0) {
+                for (int i = block_first; i < n; i++) {
+                    if (block_ssid_count != 1) {
+                        snprintf(why, why_sz, "network block with secret '%s' must have exactly one ssid=", ph[i].name);
+                        return -1;
+                    }
+                    copy_str(ph[i].ssid, sizeof(ph[i].ssid), block_ssid);
+                }
+                in_block = 0;
+            } else if (in_block && ssid_of_line(s, val, sizeof(val))) {
+                copy_str(block_ssid, sizeof(block_ssid), val);
+                block_ssid_count++;
+            }
+        }
+
+        const char *q = line;
+        while ((q = strstr(q, "{{ULA_SECRET:")) != NULL) {
+            const char *end = strstr(q + 13, "}}");
+            if (!end) break;
+            size_t nl2 = (size_t)(end - (q + 13));
+            if (n >= MAX_PLACEHOLDERS || nl2 == 0 || nl2 >= sizeof(ph[n].name)) {
+                snprintf(why, why_sz, "too many or malformed secret placeholders");
+                return -1;
+            }
+            memcpy(ph[n].name, q + 13, nl2);
+            ph[n].name[nl2] = '\0';
+            ph[n].ssid[0] = '\0';
+            if (!is_nm && !in_block) {
+                snprintf(why, why_sz, "secret '%s' outside a network={...} block", ph[n].name);
+                return -1;
+            }
+            n++;
+            q = end + 2;
+        }
+        if (!nl) break;
+        p = nl + 1;
+    }
+    if (!is_nm && in_block) {
+        snprintf(why, why_sz, "unterminated network={ block");
+        return -1;
+    }
+    if (is_nm && n > 0) {
+        if (file_ssid_count != 1) {
+            snprintf(why, why_sz, "profile with a secret must have exactly one ssid= in [wifi]");
+            return -1;
+        }
+        for (int i = 0; i < n; i++) copy_str(ph[i].ssid, sizeof(ph[i].ssid), file_ssid);
+    }
+    return n;
+}
+
+/* Returns 1 if every placeholder has a binding matching rel and its SSID. */
+static int check_bindings(const char *vault_path, const char *rel, const struct etc_target *t,
+                          const char *tmpl, char *why, size_t why_sz) {
+    struct placeholder_ctx ph[MAX_PLACEHOLDERS];
+    int n = collect_placeholders(t, tmpl, ph, why, why_sz);
+    if (n < 0) return 0;
+    if (n == 0) return 1;
+
+    char vdir[1024];
+    copy_str(vdir, sizeof(vdir), vault_path);
+    char bind_path[1100];
+    snprintf(bind_path, sizeof(bind_path), "%s/secrets.bind", dirname(vdir));
+
+    int fd = open(bind_path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    struct stat st;
+    FILE *f = NULL;
+    if (fd >= 0) {
+        /* Only the operator (via ulad) may write it: same owner as the vault
+         * (ulad) or root, and not group/world-writable. */
+        struct stat vst;
+        if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || (st.st_mode & 022) ||
+            stat(vault_path, &vst) != 0 || (st.st_uid != 0 && st.st_uid != vst.st_uid)) {
+            close(fd);
+            snprintf(why, why_sz, "secrets.bind is not a private regular file owned by the vault owner");
+            return 0;
+        }
+        f = fdopen(fd, "r");
+        if (!f) close(fd);
+    }
+
+    for (int i = 0; i < n; i++) {
+        int bound = 0, ok = 0;
+        if (f) {
+            rewind(f);
+            char line[512];
+            while (fgets(line, sizeof(line), f)) {
+                size_t l = strlen(line);
+                while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r')) line[--l] = '\0';
+                if (line[0] == '#' || line[0] == '\0') continue;
+                char *t1 = strchr(line, '\t');
+                if (!t1) continue;
+                *t1 = '\0';
+                char *t2 = strchr(t1 + 1, '\t');
+                if (!t2) continue;
+                *t2 = '\0';
+                const char *glob = t1 + 1, *ssid = t2 + 1;
+                if (strcmp(line, ph[i].name) != 0) continue;
+                bound = 1;
+                if (fnmatch(glob, rel, FNM_PATHNAME | FNM_PERIOD) == 0 && ssid[0] != '\0' &&
+                    strcmp(ssid, ph[i].ssid) == 0) {
+                    ok = 1;
+                    break;
+                }
+            }
+        }
+        if (!ok) {
+            if (f) fclose(f);
+            if (!bound) {
+                snprintf(why, why_sz,
+                         "secret '%s' is not bound to any target; the operator must run: "
+                         "ula secret bind %s <etc-target-glob> --ssid <ssid>",
+                         ph[i].name, ph[i].name);
+            } else {
+                snprintf(why, why_sz,
+                         "secret '%s' is not bound to /etc/%s with this profile's SSID", ph[i].name, rel);
+            }
+            return 0;
+        }
+    }
+    if (f) fclose(f);
+    return 1;
+}
+
 static int lookup_vault_secret(const char *vault_path, const char *name, char *out, size_t out_sz) {
     FILE *f = fopen(vault_path, "r");
     if (!f) return 0;
@@ -650,6 +853,10 @@ int main(int argc, char **argv) {
     char why[256] = "";
     if (!validate_content(etc_target, tmpl_buf, tlen, why, sizeof(why))) {
         fprintf(stderr, "SECURITY_DENY: content rejected for %s (%s)\n", rel, why);
+        return ULA_EXIT_POLICY;
+    }
+    if (!check_bindings(vault_path, rel, etc_target, tmpl_buf, why, sizeof(why))) {
+        fprintf(stderr, "SECURITY_DENY: %s\n", why);
         return ULA_EXIT_POLICY;
     }
 

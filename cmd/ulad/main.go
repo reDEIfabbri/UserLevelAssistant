@@ -1129,6 +1129,7 @@ func (d *Daemon) RemoveSecret(name string) bool {
 	removed := d.scrubber.RemoveSecret(name)
 	if removed {
 		_ = d.scrubber.SaveVault(d.vaultPath)
+		_, _ = dlp.RemoveBindings(dlp.BindingsPath(d.vaultPath), name, "")
 		d.rebuildBrainFromVault()
 		d.refreshContextFiles()
 	}
@@ -2303,6 +2304,8 @@ func (d *Daemon) operatorHandler() http.Handler {
 	mux.HandleFunc("/v1/secret/set", d.handleOpSecretSet)
 	mux.HandleFunc("/v1/secret/list", d.handleOpSecretList)
 	mux.HandleFunc("/v1/secret/rm", d.handleOpSecretRm)
+	mux.HandleFunc("/v1/secret/bind", d.handleOpSecretBind)
+	mux.HandleFunc("/v1/secret/unbind", d.handleOpSecretUnbind)
 	return mux
 }
 
@@ -2560,7 +2563,56 @@ func (d *Daemon) handleOpSecretSet(w http.ResponseWriter, r *http.Request) {
 func (d *Daemon) handleOpSecretList(w http.ResponseWriter, r *http.Request) {
 	names := d.scrubber.ListNames()
 	sort.Strings(names)
-	writeScrubbedJSON(w, http.StatusOK, map[string]any{"names": names}, d.scrubber)
+	bindings, _ := dlp.LoadBindings(dlp.BindingsPath(d.vaultPath))
+	if bindings == nil {
+		bindings = []dlp.Binding{}
+	}
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{"names": names, "bindings": bindings}, d.scrubber)
+}
+
+// handleOpSecretBind lets the operator bind a secret to an /etc target glob
+// and Wi-Fi SSID. ula-etc-patch refuses secrets without a matching binding.
+func (d *Daemon) handleOpSecretBind(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req dlp.Binding
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8*1024)).Decode(&req); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	if !hasVaultSecret(d.scrubber, req.Name) || req.Name == internalWebTokenSecretName {
+		http.Error(w, fmt.Sprintf("no secret named %q (set it first with: ula secret set %s --stdin)", req.Name, req.Name), http.StatusNotFound)
+		return
+	}
+	b, err := dlp.AddBinding(dlp.BindingsPath(d.vaultPath), req)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{"ok": true, "binding": b}, d.scrubber)
+}
+
+func (d *Daemon) handleOpSecretUnbind(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name   string `json:"name"`
+		Target string `json:"target"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8*1024)).Decode(&req); err != nil || req.Name == "" {
+		http.Error(w, "name required", http.StatusBadRequest)
+		return
+	}
+	n, err := dlp.RemoveBindings(dlp.BindingsPath(d.vaultPath), req.Name, req.Target)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{"removed": n, "name": req.Name}, d.scrubber)
 }
 
 func (d *Daemon) handleOpSecretRm(w http.ResponseWriter, r *http.Request) {

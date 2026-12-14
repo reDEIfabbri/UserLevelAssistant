@@ -421,7 +421,7 @@ func writeVaultEntry(vaultPath, name, value string) error {
 
 func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool) {
 	if len(args) == 0 {
-		usagef("usage: ula secret (set <name> [val|--stdin] | list | rm <name>) [--vault-file <path>] [--pid <n>]")
+		usagef("usage: ula secret (set <name> [val|--stdin] | list | rm <name> | bind <name> <etc-target-glob> --ssid <ssid> | unbind <name> [<etc-target-glob>]) [--vault-file <path>] [--pid <n>]")
 	}
 	sub := args[0]
 	vaultFile, pid, stdinMode, pos := parseVaultFlags(args[1:])
@@ -434,14 +434,19 @@ func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool
 				fatalf("load vault %s: %v", vaultFile, err)
 			}
 			names := sc.ListNames()
+			bindings, _ := dlp.LoadBindings(dlp.BindingsPath(vaultFile))
 			if jsonOut {
-				b, _ := json.Marshal(map[string]any{"names": names})
+				if bindings == nil {
+					bindings = []dlp.Binding{}
+				}
+				b, _ := json.Marshal(map[string]any{"names": names, "bindings": bindings})
 				fmt.Println(string(b))
 				return
 			}
 			for _, n := range names {
 				fmt.Println(n)
 			}
+			printBindings(bindings)
 			return
 		}
 		respBytes := doJSON(client, http.MethodGet, "http://unix/v1/secret/list", nil)
@@ -450,12 +455,14 @@ func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool
 			return
 		}
 		var out struct {
-			Names []string `json:"names"`
+			Names    []string      `json:"names"`
+			Bindings []dlp.Binding `json:"bindings"`
 		}
 		_ = json.Unmarshal(respBytes, &out)
 		for _, n := range out.Names {
 			fmt.Println(n)
 		}
+		printBindings(out.Bindings)
 	case "set":
 		if len(pos) < 1 {
 			usagef("usage: ula secret set <name> [value|--stdin] [--vault-file <path>] [--pid <n>]")
@@ -516,6 +523,7 @@ func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool
 				if err := sc.SaveVault(vaultFile); err != nil {
 					fatalf("save vault %s: %v", vaultFile, err)
 				}
+				_, _ = dlp.RemoveBindings(dlp.BindingsPath(vaultFile), name, "")
 			}
 			synced := tryDoJSON(client, http.MethodPost, "http://unix/v1/secret/rm", map[string]string{
 				"name": name,
@@ -539,8 +547,81 @@ func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool
 			return
 		}
 		fmt.Printf("SECRET_REMOVED name=%s\n", name)
+	case "bind":
+		var ssid string
+		var rest []string
+		for i := 0; i < len(pos); i++ {
+			switch {
+			case pos[i] == "--ssid" && i+1 < len(pos):
+				ssid = pos[i+1]
+				i++
+			case strings.HasPrefix(pos[i], "--ssid="):
+				ssid = strings.TrimPrefix(pos[i], "--ssid=")
+			default:
+				rest = append(rest, pos[i])
+			}
+		}
+		if len(rest) != 2 || ssid == "" {
+			usagef("usage: ula secret bind <name> <etc-target-glob> --ssid <ssid> [--vault-file <path>]")
+		}
+		req := dlp.Binding{Name: rest[0], Target: rest[1], SSID: ssid}
+		if vaultFile != "" {
+			sc := dlp.NewScrubber()
+			if err := sc.LoadVault(vaultFile); err != nil {
+				fatalf("load vault %s: %v", vaultFile, err)
+			}
+			if !containsString(sc.ListNames(), req.Name) {
+				fatalf("no secret named %q in %s", req.Name, vaultFile)
+			}
+			b, err := dlp.AddBinding(dlp.BindingsPath(vaultFile), req)
+			if err != nil {
+				usagef("ula secret bind: %v", err)
+			}
+			req = b
+		} else {
+			respBytes := doJSON(client, http.MethodPost, "http://unix/v1/secret/bind", req)
+			var out struct {
+				Binding dlp.Binding `json:"binding"`
+			}
+			_ = json.Unmarshal(respBytes, &out)
+			req = out.Binding
+		}
+		if jsonOut {
+			b, _ := json.Marshal(map[string]any{"ok": true, "binding": req})
+			fmt.Println(string(b))
+			return
+		}
+		fmt.Printf("SECRET_BOUND name=%s target=/etc/%s ssid=%q\n", req.Name, req.Target, req.SSID)
+	case "unbind":
+		if len(pos) < 1 || len(pos) > 2 {
+			usagef("usage: ula secret unbind <name> [<etc-target-glob>] [--vault-file <path>]")
+		}
+		target := ""
+		if len(pos) == 2 {
+			target = pos[1]
+		}
+		n := 0
+		if vaultFile != "" {
+			var err error
+			if n, err = dlp.RemoveBindings(dlp.BindingsPath(vaultFile), pos[0], target); err != nil {
+				fatalf("unbind: %v", err)
+			}
+		} else {
+			respBytes := doJSON(client, http.MethodPost, "http://unix/v1/secret/unbind", map[string]string{"name": pos[0], "target": target})
+			var out struct {
+				Removed int `json:"removed"`
+			}
+			_ = json.Unmarshal(respBytes, &out)
+			n = out.Removed
+		}
+		if jsonOut {
+			b, _ := json.Marshal(map[string]any{"removed": n, "name": pos[0]})
+			fmt.Println(string(b))
+			return
+		}
+		fmt.Printf("SECRET_UNBOUND name=%s removed=%d\n", pos[0], n)
 	default:
-		usagef("usage: ula secret (set <name> [val|--stdin] | list | rm <name>) [--vault-file <path>] [--pid <n>]")
+		usagef("usage: ula secret (set <name> [val|--stdin] | list | rm <name> | bind <name> <etc-target-glob> --ssid <ssid> | unbind <name> [<etc-target-glob>]) [--vault-file <path>] [--pid <n>]")
 	}
 }
 
@@ -740,4 +821,19 @@ func usagef(format string, a ...any) {
 func fatalf(format string, a ...any) {
 	fmt.Fprintf(os.Stderr, format+"\n", a...)
 	os.Exit(1)
+}
+
+func printBindings(bs []dlp.Binding) {
+	for _, b := range bs {
+		fmt.Printf("BIND %s target=/etc/%s ssid=%q\n", b.Name, b.Target, b.SSID)
+	}
+}
+
+func containsString(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

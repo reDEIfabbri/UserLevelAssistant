@@ -13,10 +13,22 @@ unset PSK
 
 Names may contain letters, digits, `_`, `.` and `-`.
 
+## Binding a secret to a network
+
+Before the assistant can use a secret, bind it to the configuration file and the Wi-Fi network (SSID) it belongs to:
+
+```bash
+ula secret bind wifi_psk NetworkManager/system-connections/Home.nmconnection --ssid 'Home Net'
+```
+
+The target is a path under `/etc`, and may be a glob such as `NetworkManager/system-connections/*.nmconnection`. The SSID must match exactly. A secret can have several bindings; remove them with `ula secret unbind wifi_psk [target]`.
+
+Without a binding the secret is never written anywhere. This stops the assistant (or a prompt-injected web page) from putting your Wi-Fi password into a profile for a network it chose, where a rogue access point could capture it.
+
 List and remove secrets with:
 
 ```bash
-ula secret list        # names only, values are never shown
+ula secret list        # names and bindings; values are never shown
 ula secret rm wifi_psk
 ```
 
@@ -32,7 +44,7 @@ ula ask "connect wlan0 to MyNetwork using {{ULA_SECRET:wifi_psk}}"
 
 The AI plans with the handle. When the assistant writes the Wi-Fi configuration, the root helper `ula-etc-patch` replaces the handle with the real value in memory and writes the file with mode 0600. The value never passes through the AI, the logs, or the replay script.
 
-Secrets can only be placed as the password value of Wi-Fi configurations (NetworkManager connections and wpa_supplicant). A request to put a secret anywhere else is refused.
+Secrets can only be placed as the password value of Wi-Fi configurations (NetworkManager connections and wpa_supplicant), and only into a file and network you bound the secret to. A request to put a secret anywhere else is refused.
 
 ## What is protected
 

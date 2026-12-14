@@ -187,6 +187,7 @@ fi
 printf 'baseline_ssid="ORIGINAL-BASELINE"\n' > "$ETC_ROOT/wpa_supplicant.conf"
 chmod 0644 "$ETC_ROOT/wpa_supplicant.conf"
 $ULA_CMD secret set wifi_psk "PatchedSecret88!" >/dev/null
+$ULA_CMD secret bind wifi_psk wpa_supplicant.conf --ssid ULA-POC >/dev/null
 PATCH_RES="$($ULA_CMD --json ask --wait "patch wifi config using secret")"
 PATCH_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$PATCH_RES")"
 
@@ -311,7 +312,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if pc == 1:
                 dec = {"thought": "snapshot first", "tool": "ula-etc-snapshot", "args": ["commit", "--reason", "Before patching ula-test-wifi.conf"]}
             elif pc == 2:
-                dec = {"thought": "write template", "tool": "ula-fs", "args": ["write", tmpl, "psk={{ULA_SECRET:api_live_key}}"]}
+                dec = {"thought": "write template", "tool": "ula-fs", "args": ["write", tmpl, "network={\nssid=\"LIVE\"\npsk={{ULA_SECRET:api_live_key}}\n}\n"]}
             elif pc == 3:
                 # Simulate premature done=true before running ula-etc-patch
                 dec = {"thought": "premature done", "done": True, "summary": "Claimed patched before calling ula-etc-patch"}
@@ -386,6 +387,7 @@ LIVE_TARGET="$ETC_ROOT/wpa_supplicant/ula-test-wifi.conf"
 mkdir -p "$ETC_ROOT/wpa_supplicant"
 printf 'ssid="LIVE-BASELINE"\n' > "$LIVE_TARGET"
 chmod 0644 "$LIVE_TARGET"
+$ULA_CMD secret bind api_live_key wpa_supplicant/ula-test-wifi.conf --ssid LIVE >/dev/null
 LIVE_PATCH_RES="$($ULA_CMD --json ask --wait "take an /etc snapshot, then patch /etc/ula-test-wifi.conf with a template containing psk={{ULA_SECRET:api_live_key}}")"
 LIVE_PATCH_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$LIVE_PATCH_RES")"
 LIVE_PATCHED=0

@@ -107,6 +107,8 @@ SECRET_VAL="TopSecretWifiPassphrase99!"
 
 # 3. Vault management + zero exposure check.
 SET_OUT="$($ULA_CMD secret set wifi_psk "$SECRET_VAL" 2>&1)"
+# ula-etc-patch injects only secrets the operator bound to a target + SSID.
+$ULA_CMD secret bind wifi_psk wpa_supplicant.conf --ssid ULA-POC >/dev/null
 LIST_OUT="$($ULA_CMD secret list 2>&1)"
 VAULT_MODE="$(stat -c '%a' "$STATE_DIR/secrets.vault")"
 if [[ "$SET_OUT" != *"$SECRET_VAL"* && "$LIST_OUT" == *"wifi_psk"* && "$LIST_OUT" != *"$SECRET_VAL"* && "$VAULT_MODE" == "600" ]] && \
@@ -114,6 +116,13 @@ if [[ "$SET_OUT" != *"$SECRET_VAL"* && "$LIST_OUT" == *"wifi_psk"* && "$LIST_OUT
     pass "ula secret set/list keeps plaintext hidden, vault mode 0600, runtime Web UI token not persisted"
 else
     fail "ula secret management" "mode=$VAULT_MODE set=$SET_OUT list=$LIST_OUT"
+fi
+BIND_RC=0; $ULA_CMD secret bind no_such_secret wpa_supplicant.conf --ssid X >/dev/null 2>&1 || BIND_RC=$?
+BIND_MODE="$(stat -c '%a' "$STATE_DIR/secrets.bind" 2>/dev/null || true)"
+if [[ "$LIST_OUT" == *'BIND wifi_psk target=/etc/wpa_supplicant.conf ssid="ULA-POC"'* && "$BIND_RC" -ne 0 && "$BIND_MODE" == "600" ]]; then
+    pass "ula secret bind records target + SSID (0600 secrets.bind), refuses unknown secrets"
+else
+    fail "ula secret bind" "rc=$BIND_RC mode=$BIND_MODE list=$LIST_OUT"
 fi
 
 # 4. Run WiFi / Tier C template patch workflow and inspect artifacts for secret leaks.
@@ -306,8 +315,9 @@ fi
 # 10. Status + secret removal checks.
 ST_OUT="$($ULA_CMD status)"
 RM_OUT="$($ULA_CMD secret rm wifi_psk)"
-if [[ "$ST_OUT" == *"ULAD pid="* && "$RM_OUT" == *"SECRET_REMOVED name=wifi_psk"* ]]; then
-    pass "ula status and ula secret rm verified"
+if [[ "$ST_OUT" == *"ULAD pid="* && "$RM_OUT" == *"SECRET_REMOVED name=wifi_psk"* ]] && \
+   ! grep -q '^wifi_psk' "$STATE_DIR/secrets.bind"; then
+    pass "ula status and ula secret rm verified (bindings dropped with the secret)"
 else
     fail "ula status/rm" "st=$ST_OUT rm=$RM_OUT"
 fi

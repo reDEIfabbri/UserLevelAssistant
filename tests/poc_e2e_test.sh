@@ -117,7 +117,8 @@ fi
 
 # 3. Provision the single ulad vault (<state-dir>/secrets.vault, 0600) cleanly
 SECRET_VAL="UltraSecretLivePOC99!"
-( umask 077; printf "demo_psk=%s\n" "$SECRET_VAL" > "$STATE_DIR/secrets.vault" )
+( umask 077; printf "demo_psk=%s\n" "$SECRET_VAL" > "$STATE_DIR/secrets.vault"
+  printf 'demo_psk\twpa_supplicant.conf\tULA-POC\n' > "$STATE_DIR/secrets.bind" )
 
 # 4. Start local OpenAI-compatible mock LLM on 127.0.0.1 testing 429 retry + KV hash invariance + DLP
 LLM_PORT_FILE="$WORK_DIR/llm.port"

@@ -273,6 +273,8 @@ echo "wifi_psk=MyUltraSecretPassphrase99" > "$TMP_DIR/vault"
 cat > "$TMP_DIR/nm.tmpl" <<'EOF'
 [connection]
 id=WorkshopNet
+[wifi]
+ssid=WorkshopNet
 [wifi-security]
 key-mgmt=wpa-psk
 psk={{ULA_SECRET:wifi_psk}}
@@ -286,29 +288,52 @@ assert_exit 3 "ula-etc-patch blocks /etc/shadow" "$BIN_DIR/ula-etc-patch" --targ
 ln -s "$TMP_DIR/vault" "$TMP_DIR/etc/evil_link"
 assert_exit 3 "ula-etc-patch blocks symlink target" "$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/evil_link" --template "$TMP_DIR/nm.tmpl"
 
+# Per-secret binding: the operator binds wifi_psk to one profile and SSID.
+NM_TARGET="$TMP_DIR/etc/NetworkManager/system-connections/WorkshopNet.nmconnection"
+assert_exit 3 "ula-etc-patch refuses a secret with no operator binding" "$BIN_DIR/ula-etc-patch" --target "$NM_TARGET" --template "$TMP_DIR/nm.tmpl"
+printf 'wifi_psk\tNetworkManager/system-connections/WorkshopNet.nmconnection\tWorkshopNet\n' > "$TMP_DIR/secrets.bind"
+chmod 0660 "$TMP_DIR/secrets.bind"
+assert_exit 3 "ula-etc-patch refuses a group-writable secrets.bind" "$BIN_DIR/ula-etc-patch" --target "$NM_TARGET" --template "$TMP_DIR/nm.tmpl"
+chmod 0600 "$TMP_DIR/secrets.bind"
+sed 's/^ssid=WorkshopNet$/ssid=AttackerNet/' "$TMP_DIR/nm.tmpl" > "$TMP_DIR/nm-evil-ssid.tmpl"
+assert_exit 3 "ula-etc-patch refuses a bound secret in a profile for another SSID" "$BIN_DIR/ula-etc-patch" --target "$NM_TARGET" --template "$TMP_DIR/nm-evil-ssid.tmpl"
+assert_exit 3 "ula-etc-patch refuses a bound secret in another profile file" "$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/NetworkManager/system-connections/Other.nmconnection" --template "$TMP_DIR/nm.tmpl"
+printf '[wifi]\nssid=WorkshopNet\nssid=AttackerNet\n[wifi-security]\npsk={{ULA_SECRET:wifi_psk}}\n' > "$TMP_DIR/nm-two-ssid.tmpl"
+assert_exit 3 "ula-etc-patch refuses a profile with two ssid= lines" "$BIN_DIR/ula-etc-patch" --target "$NM_TARGET" --template "$TMP_DIR/nm-two-ssid.tmpl"
+printf 'wifi_psk\twpa_supplicant.conf\tWorkshopNet\n' >> "$TMP_DIR/secrets.bind"
+printf 'network={\nssid="WorkshopNet"\npsk={{ULA_SECRET:wifi_psk}}\n}\nnetwork={\nssid="AttackerNet"\npsk={{ULA_SECRET:wifi_psk}}\n}\n' > "$TMP_DIR/wpa-evil.tmpl"
+assert_exit 3 "ula-etc-patch checks the SSID of each wpa_supplicant network block" "$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/wpa_supplicant.conf" --template "$TMP_DIR/wpa-evil.tmpl"
+head -4 "$TMP_DIR/wpa-evil.tmpl" > "$TMP_DIR/wpa-ok.tmpl"
+assert_ok "ula-etc-patch injects a bound secret into its wpa_supplicant network" "$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/wpa_supplicant.conf" --template "$TMP_DIR/wpa-ok.tmpl"
 POUT="$("$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/NetworkManager/system-connections/WorkshopNet.nmconnection" --template "$TMP_DIR/nm.tmpl")"
-echo "$POUT" | grep -q "mode=0600 secrets_injected=\[wifi_psk\]"
 if echo "$POUT" | grep -q "MyUltraSecretPassphrase99"; then
     echo "[FAIL] Secret leaked in ula-etc-patch stdout!"
     exit 1
 fi
-grep -q "psk=MyUltraSecretPassphrase99" "$TMP_DIR/etc/NetworkManager/system-connections/WorkshopNet.nmconnection"
-grep -q 'psk={{ULA_SECRET:wifi_psk}}' "$TMP_DIR/sanitized.patch"
-echo "[PASS] ula-etc-patch blind secret injection + sanitized patch verified"
-PASS=$((PASS + 1))
+if echo "$POUT" | grep -q "mode=0600 secrets_injected=\[wifi_psk\]" && \
+   grep -q "psk=MyUltraSecretPassphrase99" "$TMP_DIR/etc/NetworkManager/system-connections/WorkshopNet.nmconnection" && \
+   grep -q 'psk={{ULA_SECRET:wifi_psk}}' "$TMP_DIR/sanitized.patch"; then
+    echo "[PASS] ula-etc-patch blind secret injection + sanitized patch verified"; PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-etc-patch blind secret injection + sanitized patch verified"; FAIL=$((FAIL + 1))
+fi
 
 export ULA_GIT_DIR="$TMP_DIR/git"
 export ULA_ETC_ROOT="$TMP_DIR/etc"
 echo "safe_setting=1" > "$TMP_DIR/etc/ula-safe.conf"
 assert_ok "ula-etc-snapshot commits non-secret /etc" "$BIN_DIR/ula-etc-snapshot" commit --reason init_test
-git --git-dir "$TMP_DIR/git" ls-files | grep -q "ula-safe.conf"
-! git --git-dir "$TMP_DIR/git" ls-files | grep -q "NetworkManager/system-connections"
-echo "[PASS] ula-etc-snapshot tracks ula-safe.conf and Layer 5 excludes NM secrets"
-PASS=$((PASS + 1))
+if git --git-dir "$TMP_DIR/git" ls-files | grep -q "ula-safe.conf" && \
+   ! git --git-dir "$TMP_DIR/git" ls-files | grep -q "NetworkManager/system-connections"; then
+    echo "[PASS] ula-etc-snapshot tracks ula-safe.conf and Layer 5 excludes NM secrets"; PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-etc-snapshot tracks ula-safe.conf and Layer 5 excludes NM secrets"; FAIL=$((FAIL + 1))
+fi
 
-"$BIN_DIR/ula-pkg-install" update --dry-run | grep -q "action=update dry_run=true"
-echo "[PASS] ula-pkg-install update --dry-run works"
-PASS=$((PASS + 1))
+if "$BIN_DIR/ula-pkg-install" update --dry-run | grep -q "action=update dry_run=true"; then
+    echo "[PASS] ula-pkg-install update --dry-run works"; PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-pkg-install update --dry-run works"; FAIL=$((FAIL + 1))
+fi
 assert_exit 3 "ula-pkg-install blocks Pre-Invoke injection" "$BIN_DIR/ula-pkg-install" install -- -oAPT::Update::Pre-Invoke=/bin/sh
 assert_exit 3 "ula-pkg-install aborts on essential systemd removal" env ULA_MOCK_DRYRUN_OUTPUT="Remv systemd [255]" "$BIN_DIR/ula-pkg-install" install -- foo-pkg
 assert_ok "ula-pkg-install passes safe dry-run" env ULA_MOCK_DRYRUN_OUTPUT="Inst jq [1.7]" "$BIN_DIR/ula-pkg-install" install -- jq

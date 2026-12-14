@@ -33,6 +33,13 @@ ula \- operator command\-line client for the UserLevelAssistant daemon
 \f[B]ula secret rm\f[R] \f[I]name\f[R] [\f[B]\-\-vault\-file\f[R]
 \f[I]path\f[R]] [\f[B]\-\-pid\f[R] \f[I]n\f[R]]
 .PP
+\f[B]ula secret bind\f[R] \f[I]name\f[R] \f[I]target\f[R]
+\f[B]\-\-ssid\f[R] \f[I]ssid\f[R] [\f[B]\-\-vault\-file\f[R]
+\f[I]path\f[R]]
+.PP
+\f[B]ula secret unbind\f[R] \f[I]name\f[R] [\f[I]target\f[R]]
+[\f[B]\-\-vault\-file\f[R] \f[I]path\f[R]]
+.PP
 \f[B]ula auth login\f[R] \f[I]provider\f[R] [\f[B]\-\-device\-url\f[R]
 \f[I]url\f[R]] [\f[B]\-\-token\-url\f[R] \f[I]url\f[R]]
 [\f[B]\-\-client\-id\f[R] \f[I]id\f[R]] [\f[B]\-\-scope\f[R]
@@ -207,6 +214,25 @@ instead of asking \f[B]ulad\f[R].
 \f[B]secret rm\f[R] \f[I]name\f[R]
 Remove a secret, using the same daemon and vault\-file logic as
 \f[B]secret set\f[R].
+Its bindings are removed too.
+.TP
+\f[B]secret bind\f[R] \f[I]name\f[R] \f[I]target\f[R] \f[B]\-\-ssid\f[R] \f[I]ssid\f[R]
+Allow \f[B]ula\-etc\-patch\f[R] to place secret \f[I]name\f[R] only into
+an \f[I]/etc\f[R] file matching \f[I]target\f[R] (a path or
+\f[B]fnmatch\f[R](3) glob relative to \f[I]/etc\f[R], for example
+\f[I]NetworkManager/system\-connections/Home.nmconnection\f[R]) and only
+into a Wi\-Fi profile whose SSID is exactly \f[I]ssid\f[R] (for
+wpa_supplicant, the SSID of the \f[B]network={...}\f[R] block that holds
+the secret).
+A secret can have several bindings.
+\f[B]ula\-etc\-patch\f[R] refuses a secret that has no matching binding,
+so the assistant cannot put a stored password into a profile for a
+network it chose.
+\f[B]secret list\f[R] shows the bindings as \f[B]BIND\f[R] lines.
+.TP
+\f[B]secret unbind\f[R] \f[I]name\f[R] [\f[I]target\f[R]]
+Remove the binding of \f[I]name\f[R] for \f[I]target\f[R], or all of its
+bindings when \f[I]target\f[R] is omitted.
 .TP
 \f[B]\-\-vault\-file\f[R] \f[I]path\f[R]
 Vault file to edit directly, for offline use while \f[B]ulad\f[R] is
@@ -331,6 +357,13 @@ Daemon configuration, including what the assistant may download; see
 The only secret and credential vault (mode 0600, owner \f[B]ulad\f[R]).
 Plaintext, protected by file mode and user separation; not encrypted.
 .TP
+\f[I]/var/lib/ula/secrets.bind\f[R]
+Secret bindings set with \f[B]ula secret bind\f[R] (mode 0600, owner
+\f[B]ulad\f[R]; one \f[I]name\f[R], \f[I]target\f[R] and \f[I]SSID\f[R]
+per line, tab\-separated).
+\f[B]ula\-etc\-patch\f[R] refuses the file if it is group\- or
+world\-writable or not owned by the vault owner or root.
+.TP
 \f[I]/var/lib/ula/prefs.json\f[R]
 Persisted preferences.
 .TP
@@ -375,6 +408,7 @@ Store a Wi\-Fi passphrase without it appearing in shell history:
 .EX
 read \-rs PSK && printf \(aq%s\(aq \(dq$PSK\(dq | ula secret set \-\-stdin wifi_psk
 unset PSK
+ula secret bind wifi_psk NetworkManager/system\-connections/Home.nmconnection \-\-ssid \(aqHome Net\(aq
 .EE
 .PP
 Submit tasks from the command line:
