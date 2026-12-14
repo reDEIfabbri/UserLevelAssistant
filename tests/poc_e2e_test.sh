@@ -73,7 +73,9 @@ fi
 
 # 2. Launch headless virtual display :99 (Xvfb + xsetroot cursor + tmux + i3 + x11vnc)
 VNC_PORT=5991
-if ULA_ENABLE_VNC=1 ULA_VNC_PORT="$VNC_PORT" sh "$ROOT_DIR/scripts/ula-x11-session" start --display :99 --run-dir "$RUN_DIR" --i3-config "$ROOT_DIR/configs/i3.conf" >"$WORK_DIR/x11.log" 2>&1; then
+# ULA_LAUNCH_DEMO_TERM=1 also starts the demo control panel, which publishes
+# its real widget positions; ula-see/ula-gui have no built-in widgets.
+if ULA_ENABLE_VNC=1 ULA_LAUNCH_DEMO_TERM=1 ULA_VNC_PORT="$VNC_PORT" sh "$ROOT_DIR/scripts/ula-x11-session" start --display :99 --run-dir "$RUN_DIR" --i3-config "$ROOT_DIR/configs/i3.conf" >"$WORK_DIR/x11.log" 2>&1; then
     X_STARTED=1
     if sh "$ROOT_DIR/scripts/ula-x11-session" status --display :99 --run-dir "$RUN_DIR" --vnc-port "$VNC_PORT" >/dev/null 2>&1; then
         pass "Xvfb ($TEST_DISPLAY) + cursor + tmux + i3 session started cleanly"
@@ -83,6 +85,15 @@ if ULA_ENABLE_VNC=1 ULA_VNC_PORT="$VNC_PORT" sh "$ROOT_DIR/scripts/ula-x11-sessi
 else
     fail "ula-x11-session start" "$(cat "$WORK_DIR/x11.log")"
     exit 1
+fi
+for _ in $(seq 1 50); do
+    grep -q '^WIDGET 1 ' "$RUN_DIR/ula-see-cache.json" 2>/dev/null && break
+    sleep 0.2
+done
+if grep -q '^WIDGET 1 ' "$RUN_DIR/ula-see-cache.json" 2>/dev/null; then
+    pass "demo control panel published its widget list"
+else
+    fail "demo control panel widget list" "$(cat "$RUN_DIR/panel.log" 2>/dev/null || echo 'no panel.log')"
 fi
 
 if command -v x11vnc >/dev/null 2>&1; then
