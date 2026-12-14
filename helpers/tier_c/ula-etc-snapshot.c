@@ -2,7 +2,10 @@
 #include "ula_sandbox.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,11 +22,16 @@ static void print_usage(void) {
         "  ula-etc-snapshot rollback <commit-hash> [--file <path>]\n");
 }
 
-static int is_layer5_excluded_file(const char *path) {
-    if (!path) return 0;
+/* --file arguments are relative to /etc; patterns are matched against
+ * "/<path>" so "/NetworkManager/..." also catches "NetworkManager/...". */
+static int is_layer5_excluded_file(const char *rel) {
+    if (!rel) return 0;
+    char path[1024];
+    snprintf(path, sizeof(path), "%s%s", rel[0] == '/' ? "" : "/", rel);
     static const char *const patterns[] = {
         "/shadow", "/gshadow", "/sudoers", "/polkit-1/", "/ula/",
         "/ssl/private/", "/NetworkManager/system-connections/",
+        "/wpa_supplicant", "/iwd/",
         "/wireguard/", "ssh_host_", ".key", ".psk",
         ".pwd.lock", ".lock", "/pacman.d/gnupg/", "/credstore",
         "/cryptsetup-keys.d/", "/libvirt/secrets/", "/refind.d/keys/",
@@ -34,6 +42,151 @@ static int is_layer5_excluded_file(const char *path) {
         if (strstr(path, patterns[i]) != NULL) return 1;
     }
     return 0;
+}
+
+/* ---- Wi-Fi profile backups ---------------------------------------------
+ * Wi-Fi profiles hold secrets resolved by ula-etc-patch, so they are never
+ * committed to git (every rotation would stay in history forever). To keep
+ * task rollback working, each commit copies them into
+ * <git_dir>/ula-profile-backups/<full-hash>/ (inside the 0700 root git dir);
+ * only the newest PROFILE_BACKUPS_KEPT snapshots keep a copy. */
+
+#define PROFILE_BACKUPS_KEPT 10
+
+static const char *const profile_dirs[] = {
+    "wpa_supplicant", "NetworkManager/system-connections", "iwd", NULL
+};
+
+static int is_wifi_profile(const char *rel) {
+    if (strcmp(rel, "wpa_supplicant.conf") == 0) return 1;
+    for (size_t i = 0; profile_dirs[i]; i++) {
+        size_t n = strlen(profile_dirs[i]);
+        if (strncmp(rel, profile_dirs[i], n) == 0 && rel[n] == '/' && rel[n + 1] != '\0' &&
+            strchr(rel + n + 1, '/') == NULL) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int copy_regular(const char *src, const char *dst) {
+    int in = open(src, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (in < 0) return -1;
+    struct stat st;
+    if (fstat(in, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(in);
+        return -1;
+    }
+    char tmp[1200];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", dst);
+    int out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (out < 0) {
+        close(in);
+        return -1;
+    }
+    char buf[8192];
+    ssize_t n;
+    int rc = 0;
+    while ((n = read(in, buf, sizeof(buf))) > 0) {
+        if (write(out, buf, (size_t)n) != n) {
+            rc = -1;
+            break;
+        }
+    }
+    if (n < 0) rc = -1;
+    if (fchmod(out, 0600) != 0) rc = -1;
+    if (close(out) != 0) rc = -1;
+    close(in);
+    if (rc == 0 && rename(tmp, dst) != 0) rc = -1;
+    if (rc != 0) unlink(tmp);
+    return rc;
+}
+
+static int rm_entry(const char *path, const struct stat *sb, int flag, struct FTW *ftw) {
+    (void)sb; (void)flag; (void)ftw;
+    return remove(path);
+}
+
+static void prune_profile_backups(const char *root) {
+    char names[64][48];
+    struct timespec mtimes[64];
+    int n = 0;
+    DIR *d = opendir(root);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && n < 64) {
+        if (e->d_name[0] == '.' || strlen(e->d_name) >= sizeof(names[0])) continue;
+        char p[1024];
+        struct stat st;
+        snprintf(p, sizeof(p), "%s/%s", root, e->d_name);
+        if (lstat(p, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+        snprintf(names[n], sizeof(names[n]), "%s", e->d_name);
+        mtimes[n++] = st.st_mtim;
+    }
+    closedir(d);
+    while (n > PROFILE_BACKUPS_KEPT) {
+        int oldest = 0;
+        for (int i = 1; i < n; i++) {
+            if (mtimes[i].tv_sec < mtimes[oldest].tv_sec ||
+                (mtimes[i].tv_sec == mtimes[oldest].tv_sec && mtimes[i].tv_nsec < mtimes[oldest].tv_nsec)) {
+                oldest = i;
+            }
+        }
+        char p[1024];
+        snprintf(p, sizeof(p), "%s/%s", root, names[oldest]);
+        (void)nftw(p, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+        names[oldest][0] = '\0';
+        mtimes[oldest] = mtimes[n - 1];
+        memcpy(names[oldest], names[n - 1], sizeof(names[0]));
+        n--;
+    }
+}
+
+/* Copies the current Wi-Fi profiles into <git_dir>/ula-profile-backups/<hash>/.
+ * A file missing from the backup did not exist at that snapshot. */
+static int backup_profiles(const char *git_dir, const char *work_tree, const char *hash) {
+    char root[600], dir[700], sub[900], src[1100], dst[1400];
+    snprintf(root, sizeof(root), "%s/ula-profile-backups", git_dir);
+    (void)mkdir(root, 0700);
+    snprintf(dir, sizeof(dir), "%s/%s", root, hash);
+    if (mkdir(dir, 0700) != 0 && errno != EEXIST) return -1;
+    int rc = 0;
+    snprintf(src, sizeof(src), "%s/wpa_supplicant.conf", work_tree);
+    snprintf(dst, sizeof(dst), "%s/wpa_supplicant.conf", dir);
+    if (access(src, F_OK) == 0 && copy_regular(src, dst) != 0) rc = -1;
+    for (size_t i = 0; profile_dirs[i]; i++) {
+        snprintf(src, sizeof(src), "%s/%s", work_tree, profile_dirs[i]);
+        DIR *d = opendir(src);
+        if (!d) continue;
+        snprintf(sub, sizeof(sub), "%s/%s", dir, profile_dirs[i]);
+        /* NetworkManager/system-connections needs its parent first. */
+        char parent[900];
+        snprintf(parent, sizeof(parent), "%s", sub);
+        char *slash = strrchr(parent, '/');
+        if (slash && strchr(profile_dirs[i], '/')) {
+            *slash = '\0';
+            (void)mkdir(parent, 0700);
+        }
+        (void)mkdir(sub, 0700);
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            if (e->d_name[0] == '.') continue;
+            char f[1400];
+            struct stat st;
+            int fl = snprintf(f, sizeof(f), "%s/%s", src, e->d_name);
+            if (fl < 0 || (size_t)fl >= sizeof(f)) continue;
+            if (lstat(f, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+            int dl = snprintf(dst, sizeof(dst), "%s/%s", sub, e->d_name);
+            if (dl < 0 || (size_t)dl >= sizeof(dst)) {
+                rc = -1;
+                continue;
+            }
+            if (copy_regular(f, dst) != 0) rc = -1;
+        }
+        closedir(d);
+    }
+    prune_profile_backups(root);
+    return rc;
 }
 
 static int valid_hash(const char *h) {
@@ -149,11 +302,41 @@ static void ensure_layer5_exclude(const char *git_dir) {
         "shadow*\ngshadow*\nsecurity/opasswd\nsudoers*\npolkit-1/*\n"
         "ula/*\nssl/private/*\nletsencrypt/\nssh/ssh_host_*_key*\n"
         "wireguard/*.key\nNetworkManager/system-connections/*\n*.key\n*.psk\n"
+        "wpa_supplicant.conf\nwpa_supplicant/\niwd/\n"
         ".pwd.lock\n*.lock\nld.so.cache\nudev/hwdb.bin\n"
         "pacman.d/gnupg/*\ncredstore*\ncryptsetup-keys.d/*\nlibvirt/secrets/*\n"
         "refind.d/keys/*\nsamba/private/*\ndavfs2/certs/private/*\ncups/ssl/*\n"
         "audit/*\ncni/net.d/*\nmultipath/*\n");
     fclose(f);
+}
+
+/* Restores a Wi-Fi profile from the backup of snapshot <hash>: copies it
+ * back (mode 0600) or, if it did not exist then, removes it. */
+static int rollback_profile(const char *git_dir, const char *work_tree, const char *hash, const char *rel) {
+    char spec[80], full[64] = {0};
+    snprintf(spec, sizeof(spec), "%s^{commit}", hash);
+    char *args[] = { "rev-parse", "--verify", "-q", spec, NULL };
+    if (run_git_capture(git_dir, NULL, args, full, sizeof(full)) != 0 || !valid_hash(full)) {
+        fprintf(stderr, "ula-etc-snapshot: unknown snapshot %s\n", hash);
+        return ULA_EXIT_ERR;
+    }
+    char dir[700], src[1100], dst[1100];
+    snprintf(dir, sizeof(dir), "%s/ula-profile-backups/%s", git_dir, full);
+    struct stat st;
+    if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        fprintf(stderr, "ula-etc-snapshot: no Wi-Fi profile backup for %s (only the newest %d snapshots keep one); "
+                        "re-apply an earlier sanitized template with ula-etc-patch instead\n", hash, PROFILE_BACKUPS_KEPT);
+        return ULA_EXIT_ERR;
+    }
+    snprintf(src, sizeof(src), "%s/%s", dir, rel);
+    snprintf(dst, sizeof(dst), "%s/%s", work_tree, rel);
+    if (lstat(src, &st) == 0) {
+        if (!S_ISREG(st.st_mode) || copy_regular(src, dst) != 0) return ULA_EXIT_ERR;
+    } else if (unlink(dst) != 0 && errno != ENOENT) {
+        return ULA_EXIT_ERR;
+    }
+    printf("SNAPSHOT_OK action=rollback hash=%s file=%s source=profile_backup\n", hash, rel);
+    return ULA_EXIT_OK;
 }
 
 int main(int argc, char **argv) {
@@ -204,6 +387,15 @@ int main(int argc, char **argv) {
             (void)run_git(git_dir, NULL, cfg3);
         }
         ensure_layer5_exclude(git_dir);
+        /* Wi-Fi profiles hold resolved secrets (ula-etc-patch injects them).
+         * Excludes do not untrack files an older snapshot already added, so
+         * drop them from the index explicitly; otherwise each secret rotation
+         * would leave the old value in history. Their sanitized templates
+         * stay in the task's patches/ directory for re-applying. */
+        char *untrack_args[] = { "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--",
+                                 "wpa_supplicant.conf", "wpa_supplicant", "iwd",
+                                 "NetworkManager/system-connections", NULL };
+        (void)run_git(git_dir, work_tree, untrack_args);
 
         char *add_args[] = { "add", "-A", "--ignore-errors", NULL };
         (void)run_git(git_dir, work_tree, add_args);
@@ -212,6 +404,13 @@ int main(int argc, char **argv) {
         snprintf(msg, sizeof(msg), "ula-snapshot: %s", reason);
         char *commit_args[] = { "commit", "--allow-empty", "-q", "-m", msg, NULL };
         if (run_git(git_dir, work_tree, commit_args) != 0) {
+            return ULA_EXIT_ERR;
+        }
+        char full_hash[64] = {0};
+        char *full_args[] = { "rev-parse", "HEAD", NULL };
+        if (run_git_capture(git_dir, NULL, full_args, full_hash, sizeof(full_hash)) != 0 ||
+            !valid_hash(full_hash) || backup_profiles(git_dir, work_tree, full_hash) != 0) {
+            fprintf(stderr, "ula-etc-snapshot: could not back up Wi-Fi profiles\n");
             return ULA_EXIT_ERR;
         }
         char hash_buf[64] = {0};
@@ -246,7 +445,14 @@ int main(int argc, char **argv) {
         const char *file = NULL;
         if (argc >= 5 && strcmp(argv[3], "--file") == 0) {
             file = argv[4];
-            if (ula_has_path_traversal(file) || is_layer5_excluded_file(file)) {
+            if (ula_has_path_traversal(file)) {
+                fprintf(stderr, "SECURITY_DENY: path traversal in '%s'\n", file);
+                return ULA_EXIT_POLICY;
+            }
+            if (strcmp(sub, "rollback") == 0 && is_wifi_profile(file)) {
+                return rollback_profile(git_dir, work_tree, argv[2], file);
+            }
+            if (is_layer5_excluded_file(file)) {
                 fprintf(stderr, "SECURITY_DENY: secret/excluded file '%s' blocked from %s\n", file, sub);
                 return ULA_EXIT_POLICY;
             }

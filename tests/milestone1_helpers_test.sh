@@ -396,6 +396,40 @@ if git --git-dir "$TMP_DIR/git" ls-files | grep -q "ula-safe.conf" && \
 else
     echo "[FAIL] ula-etc-snapshot tracks ula-safe.conf and Layer 5 excludes NM secrets"; FAIL=$((FAIL + 1))
 fi
+# wpa_supplicant profiles hold resolved secrets too: never in history, and an
+# older snapshot that tracked one gets it untracked on the next commit.
+git --git-dir "$TMP_DIR/git" --work-tree "$TMP_DIR/etc" add -f wpa_supplicant.conf
+git --git-dir "$TMP_DIR/git" --work-tree "$TMP_DIR/etc" commit -q -m "legacy snapshot that tracked wpa_supplicant.conf"
+assert_ok "ula-etc-snapshot commits after a legacy wpa_supplicant snapshot" "$BIN_DIR/ula-etc-snapshot" commit --reason untrack_test
+if ! git --git-dir "$TMP_DIR/git" ls-files | grep -q "wpa_supplicant" && \
+   ! git --git-dir "$TMP_DIR/git" grep -q "CorpEapPassword77" HEAD -- 2>/dev/null; then
+    echo "[PASS] ula-etc-snapshot keeps wpa_supplicant secrets out of new snapshots"; PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-etc-snapshot keeps wpa_supplicant secrets out of new snapshots"; FAIL=$((FAIL + 1))
+fi
+SNAP_HASH="$(git --git-dir "$TMP_DIR/git" rev-parse --short HEAD)"
+assert_exit 3 "ula-etc-snapshot refuses diff of a relative NM profile path" "$BIN_DIR/ula-etc-snapshot" diff "$SNAP_HASH" --file NetworkManager/system-connections/Corp.nmconnection
+assert_exit 3 "ula-etc-snapshot refuses diff of wpa_supplicant.conf" "$BIN_DIR/ula-etc-snapshot" diff "$SNAP_HASH" --file wpa_supplicant.conf
+# Rollback of Wi-Fi profiles uses the root-only one-snapshot backup, not git.
+WPA_BEFORE="$(cat "$TMP_DIR/etc/wpa_supplicant.conf")"
+echo "network={ssid=\"Changed\"}" > "$TMP_DIR/etc/wpa_supplicant.conf"
+printf '[wifi]\nssid=New\n' > "$TMP_DIR/etc/NetworkManager/system-connections/New.nmconnection"
+RB1=0; "$BIN_DIR/ula-etc-snapshot" rollback "$SNAP_HASH" --file wpa_supplicant.conf >/dev/null || RB1=$?
+RB2=0; "$BIN_DIR/ula-etc-snapshot" rollback "$SNAP_HASH" --file NetworkManager/system-connections/New.nmconnection >/dev/null || RB2=$?
+if [ "$RB1" = 0 ] && [ "$RB2" = 0 ] && [ "$(cat "$TMP_DIR/etc/wpa_supplicant.conf")" = "$WPA_BEFORE" ] && \
+   [ ! -e "$TMP_DIR/etc/NetworkManager/system-connections/New.nmconnection" ] && \
+   [ "$(stat -c '%a' "$TMP_DIR/git/ula-profile-backups")" = 700 ]; then
+    echo "[PASS] ula-etc-snapshot rolls Wi-Fi profiles back from the private backup (restore + remove)"; PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-etc-snapshot rolls Wi-Fi profiles back from the private backup (restore + remove) rb=$RB1/$RB2"; FAIL=$((FAIL + 1))
+fi
+for i in $(seq 1 11); do "$BIN_DIR/ula-etc-snapshot" commit --reason "prune_$i" >/dev/null; sleep 0.01; done
+if [ "$(ls "$TMP_DIR/git/ula-profile-backups" | wc -l)" -le 10 ] && \
+   [ -d "$TMP_DIR/git/ula-profile-backups/$(git --git-dir "$TMP_DIR/git" rev-parse HEAD)" ]; then
+    echo "[PASS] ula-etc-snapshot keeps Wi-Fi profile backups for the newest 10 snapshots only"; PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-etc-snapshot keeps Wi-Fi profile backups for the newest 10 snapshots only"; FAIL=$((FAIL + 1))
+fi
 
 if "$BIN_DIR/ula-pkg-install" update --dry-run | grep -q "action=update dry_run=true"; then
     echo "[PASS] ula-pkg-install update --dry-run works"; PASS=$((PASS + 1))

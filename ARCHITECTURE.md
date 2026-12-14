@@ -230,7 +230,7 @@ Even if an AI model is compromised via prompt injection (e.g., from a malicious 
 - **`strict_local_llm` Mode**: An explicit toggle in `/etc/ula/config.toml` that locks all LLM API traffic strictly to loopback (`127.0.0.1`) or a designated RFC 1918 / Tailscale CGNAT (`100.64.0.0/10`) inference server—designed so system context stays within the local network.
 
 ### Layer 5: Git Snapshot & Reproducibility Sanitization
-- `/var/lib/ula/config-history.git` enforces a strict `.gitignore` excluding `/etc/shadow*`, `/etc/gshadow*`, `/etc/ssl/private/*`, `*.key`, `*.psk`, and NetworkManager/iwd secret files so private material is never committed.
+- `/var/lib/ula/config-history.git` enforces a strict `.gitignore` excluding `/etc/shadow*`, `/etc/gshadow*`, `/etc/ssl/private/*`, `*.key`, `*.psk`, and Wi-Fi profiles (NetworkManager, wpa_supplicant, iwd) so private material, including secrets injected by `ula-etc-patch`, is never committed. Wi-Fi profiles roll back from a root-only copy kept for the newest 10 snapshots, so old secret values age out instead of staying in history.
 - Exported `reproduce.sh` / `reproduce.ps1` scripts and `patches/` retain only opaque `{{ULA_SECRET:<name>}}` placeholders (prompting or reading from the target machine's local vault at replay time).
 
 ---

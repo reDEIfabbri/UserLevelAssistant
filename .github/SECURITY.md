@@ -18,7 +18,7 @@
 
 - **Offline / Proxy Package Downloads**: Under strict worker egress drop, package-manager fetchers (`apt-get` / `pacman` / `makepkg`) still need a `ulad`-side mirror/cache fetch design before end-to-end online installs work with the firewall active.
 - **Physical Workstation Device Groups**: `UID ula` is no longer in `video`, `audio` or `render` (camera, console framebuffer and microphone nodes); `scripts/install.sh` removes these memberships on upgrade. Sound and camera metadata will come from the metadata-only `ula-av-diag` helper (specified, not built yet).
-- **Per-Secret Target Binding & Snapshot Rotation**: Binding each vault secret to specific target globs and excluding secret-bearing targets from `config-history.git` are planned refinements.
+- **Snapshot History from Older Installs**: Snapshots no longer commit Wi-Fi profiles (NetworkManager, wpa_supplicant, iwd), which hold resolved secrets, and untrack ones an older version committed. Commits made before that still hold old values in `/var/lib/ula/config-history.git` (`0700 root`); to purge them, move the repository aside as root and let the next snapshot start a new one.
 - **Unimplemented Milestone 2/3 Helpers**: Several Tier B/C specs under `plans/specs/` are design specifications not yet implemented in C.
 
 ## Reporting a Vulnerability

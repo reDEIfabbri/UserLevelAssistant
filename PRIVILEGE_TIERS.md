@@ -397,7 +397,7 @@ These commands run natively without `sudo` or capabilities:
 
 #### 1. `/usr/local/libexec/ula/ula-etc-snapshot`
 - **Purpose**: Commits or restores sanitized `/etc` configurations and installed-package manifests (`dpkg -l` / `pacman -Q`) in `/var/lib/ula/config-history.git`.
-- **Hardcoded Restrictions**: Enforces Layer 5 `.gitignore` rules so `/etc/shadow*`, `/etc/gshadow*`, `/etc/ssl/private/*`, `*.key`, `*.psk`, and NetworkManager/iwd secret files are never staged, committed, or printed in diffs.
+- **Hardcoded Restrictions**: Enforces Layer 5 `.gitignore` rules so `/etc/shadow*`, `/etc/gshadow*`, `/etc/ssl/private/*`, `*.key`, `*.psk`, and every Wi-Fi profile (NetworkManager `system-connections/`, `wpa_supplicant.conf`, `wpa_supplicant/`, `iwd/`, which hold secrets resolved by `ula-etc-patch`) are never staged, committed, or printed in diffs; profiles an older snapshot tracked are untracked on the next commit, so rotating a secret leaves no old value in new history. Task rollback still works for them: each commit copies the Wi-Fi profiles into `config-history.git/ula-profile-backups/<commit>/` (inside the `0700 root` git dir), kept for the newest 10 snapshots only, and `rollback --file` restores from there (or removes a profile that did not exist at that snapshot).
 
 #### 2. `/usr/local/libexec/ula/ula-etc-patch`
 - **Purpose**: Applies a validated configuration template to an allowlisted file under `/etc/`, performs in-memory `{{ULA_SECRET:<name>}}` substitution from `/var/lib/ula/secrets.vault` (`0600 ulad`, the single vault; read here as root), and invokes `ula-etc-snapshot` automatically before and after writing.
