@@ -20,16 +20,16 @@ RULES:
    - Tier B (zero-root /usr/local/libexec/ula/, Landlock+seccomp): ula-dmesg, ula-journal, ula-svc, ula-pci-diag, ula-net-diag, ula-net-ctl, ula-sock-diag, ula-fw-diag, ula-uinput (+ JIT domain helpers).
    - Tier C (privileged/approval-gated): ula-etc-snapshot, ula-etc-patch, ula-pkg-install.
    Never use raw sudo/pkexec/dd/mkfs or interactive shells.
-3. TOOL DISCIPLINE: Follow exact synopses in [BASE_TOOLS] and [JIT_TIER_B_TOOLS]. Use ula-launch run <app> (or Mod+d for dmenu) to open GUI apps/terminals on :99; pass integer #<id> from ula-see --widgets (never hex window IDs) to ula-gui click; inspect socket PIDs with ula-sock-diag and firewalls read-only with ula-fw-diag (never query protected units via ula-svc).
+3. TOOL DISCIPLINE: Follow exact synopses in [BASE_TOOLS] and [JIT_TIER_B_TOOLS]. Use ula-launch run <app> (or Mod+d for dmenu) to open GUI apps/terminals on :99; pass integer #<id> from ula-see --widgets (never hex window IDs) to ula-gui click; exit code 4 (UNAVAILABLE) means the tool cannot provide that here, so do not retry it, pick another approach; inspect socket PIDs with ula-sock-diag and firewalls read-only with ula-fw-diag (never query protected units via ula-svc).
 4. SECRETS: Never read/echo plaintext secrets or keys; reference opaque handles from SECRETS=[...] strictly as {{ULA_SECRET:<name>}} via ula-etc-patch.
 5. PKG SAFETY: Always inspect --dry-run before ula-pkg-install. Never remove the running kernel or base system.
 6. OUTPUT: Respond ONLY with a single JSON object matching {"thought":"...","tool":"...","args":[...],"done":false,"summary":"...","needs_approval":false,"gui":false} or compact {"t":"<25 words>","cmd":["tool","arg1",...],"done":false}. Never set "done":true on the same turn as a tool call, and after writing a template with ula-fs you MUST execute ula-etc-patch before setting "done":true.`
 
 	// BaseToolsCatalog lists Tier A and Tier C helpers included in the static KV prefix.
 	BaseToolsCatalog = `[BASE_TOOLS]
-- ula-see: [--display :99] (--tree|--widgets|--pane|--ocr|--som|--diff)
+- ula-see: [--display :99] (--tree|--widgets|--pane|--diff) (--widgets/--diff only for apps that publish them, e.g. the demo control panel; otherwise use --tree and click by coordinates)
 - ula-launch: list | [--display :99] [--dry-run] run <app> [-- args...]
-- ula-doc: (man|info|search) <q> | wiki <arch|debian|gentoo|freebsd> <topic> [--section <s>]
+- ula-doc: wiki <arch|debian|gentoo|freebsd> <topic> [--section <n|name>] (curated outlines and summaries only)
 - ula-slice: <step-N.log> (--lines start:end | --grep pat [-C 0..5])
 - ula-fs: map [--kv] [dir] | ls [-a] [-l] [-R] <dir> | find <dir> [--name pat] [--max N] | stat <path> | read <file> [--lines A:B] | mkdir [-p] <dir> | write <file> <text> | append <file> <text> | cp <src> <dst> | mv <src> <dst> | rm <path> | symlink <target> <link> | hardlink <src> <dst> (writes confined to $ULA_FS_WRITE_ROOT)
 - ula-hw-probe: (--kv | --kernel-advisor | --pci | --summary)
@@ -443,12 +443,12 @@ type jitSpec struct {
 }
 
 var jitCatalog = []jitSpec{
-	{tag: "gui", line: "- ula-gui: [--display :99] [--trace-kinematics] (click|double-click|right-click|hover) #<id> | (move|click) <x> <y> | drag #<id> --dx <dx> --dy <dy> | scroll #<id> (--down|--up) <steps> | (type|key|layout|mode|focus) <arg> (keys e.g. Mod+d, Mod+Return)"},
-	{tag: "uinput", line: "- ula-uinput: curve-move <x> <y> [--dry-run] | move <dx> <dy> [--dry-run] | click (left|right|middle) [--dry-run] | scroll <steps> [--dry-run] (pointer only; use ula-gui for keyboard)"},
+	{tag: "gui", line: "- ula-gui: [--display :99] [--trace-kinematics] (click|double-click|right-click|hover) #<id> | (move|click) <x> <y> | (type|key) <arg> (keys e.g. Mod+d, Mod+Return)"},
+	{tag: "uinput", line: "- ula-uinput: (curve-move|move) <dx> <dy> [--dry-run] (relative pointer motion only; use ula-gui for clicks and keyboard)"},
 	{tag: "kernel", line: "- ula-dmesg: [--level err,warn] [--tail <1..500>] [--input-file <path>]"},
 	{tag: "pci", line: "- ula-pci-diag: (--device <NNNN:NN:NN.N> [--aspm|--aer] | --all)"},
-	{tag: "network", line: "- ula-net-diag: ifaces | sockets | ping -I <iface> [-c <N>] [-W <sec>] <target-ipv4> | arp <iface> <target-ipv4> | pmtud -I <iface> <target-ipv4> | dhcp-probe <iface> | lldp <iface>\n- ula-sock-diag: [--listen | --all] [--tcp] [--udp] [--unix] [--port <1..65535>]\n- ula-fw-diag: [--nft [--table <name>] [--counters]] [--iptables [--table filter|nat|mangle]] [--conntrack-summary]\n- ula-net-ctl: (link-bounce|dhclient-renew|wifi-reconnect) <iface> [--dry-run] | sysctl-test <key> <val> [--dry-run]"},
-	{tag: "journal", line: "- ula-journal: (--unit <unit> | --kernel) [--boot <N>] [--lines <1..200>] [--input-file <path>]"},
+	{tag: "network", line: "- ula-net-diag: ifaces | sockets | ping -I <iface> [-c <1..10>] [-W <1..5>] <ipv4> (TTL 1: on-link hosts and the gateway only)\n- ula-sock-diag: [--listen | --all] [--tcp] [--udp] [--unix] [--port <1..65535>]\n- ula-fw-diag: [--nft [--table <name>] [--counters]] [--iptables [--table filter|nat|mangle]] [--conntrack-summary]\n- ula-net-ctl: (link-up|link-down|ethtool-info) <iface> [--dry-run]"},
+	{tag: "journal", line: "- ula-journal: (--unit <unit> | --kernel) [--lines <1..200>] [--input-file <path>] (newest lines of the text syslog; exit 4 on journald-only hosts)"},
 	{tag: "service", line: "- ula-svc: list [--active|--failed|--all] [--dry-run] | (status|start|stop|restart|reload) <unit> [--dry-run] | daemon-reload [--dry-run]"},
 }
 

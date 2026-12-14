@@ -1,0 +1,236 @@
+package context
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// The assistant only knows the helpers through the synopses in the prompt,
+// and it acts on whatever a helper prints. These tests keep the two in step:
+// every advertised alternative has an example below, every example is
+// accepted by the built helper (no usage error, no "not implemented"), and
+// no helper reports success for a subcommand it does not have.
+
+// promptExamples maps each advertised tool to example invocations covering
+// every alternative in its synopsis. "@dir" and "@file" are replaced by a
+// temporary directory and file. run=false: Tier C or ulad-side tools that
+// must not be executed from a unit test (coverage is still checked).
+var promptExamples = map[string]struct {
+	run      bool
+	examples [][]string
+}{
+	"ula-see":    {true, [][]string{{"--tree"}, {"--widgets"}, {"--pane"}, {"--diff"}}},
+	"ula-launch": {true, [][]string{{"list"}, {"--dry-run", "run", "xterm"}}},
+	"ula-doc": {true, [][]string{
+		{"wiki", "arch", "PipeWire"}, {"wiki", "debian", "systemd"},
+		{"wiki", "gentoo", "Kernel"}, {"wiki", "freebsd", "Handbook"},
+	}},
+	"ula-slice": {true, [][]string{{"step-1.log", "--lines", "1:2"}, {"step-1.log", "--grep", "kernel", "-C", "1"}}},
+	"ula-fs": {true, [][]string{
+		{"map", "--kv", "@dir"}, {"ls", "-l", "@dir"}, {"find", "@dir", "--name", "*.log"},
+		{"stat", "@file"}, {"read", "@file", "--lines", "1:1"},
+		{"mkdir", "-p", "@dir/new"}, {"write", "@dir/w.txt", "x"}, {"append", "@dir/w.txt", "y"},
+		{"cp", "@dir/w.txt", "@dir/c.txt"}, {"mv", "@dir/c.txt", "@dir/m.txt"},
+		{"symlink", "@dir/w.txt", "@dir/s"}, {"hardlink", "@dir/w.txt", "@dir/h"}, {"rm", "@dir/m.txt"},
+	}},
+	"ula-hw-probe":     {true, [][]string{{"--kv"}, {"--kernel-advisor"}, {"--pci"}, {"--summary"}}},
+	"ula-etc-snapshot": {false, [][]string{{"commit", "--reason", "x"}, {"list"}, {"diff", "h"}, {"rollback", "h", "--file", "f"}}},
+	"ula-etc-patch":    {false, [][]string{{"--target", "t", "--template", "f"}}},
+	"ula-pkg-install":  {false, [][]string{{"update", "--dry-run"}, {"install", "--dry-run", "--", "x"}}},
+	"ula-fetch":        {false, [][]string{{"https://example.org/x"}}},
+	"ula-gui": {true, [][]string{
+		{"--dry-run", "click", "#1"}, {"--dry-run", "double-click", "#1"}, {"--dry-run", "right-click", "#1"},
+		{"--dry-run", "hover", "#1"}, {"--dry-run", "move", "10", "10"}, {"--dry-run", "click", "10", "10"},
+		{"--dry-run", "type", "abc"}, {"--dry-run", "key", "Mod+d"},
+	}},
+	"ula-uinput":    {true, [][]string{{"curve-move", "10", "10", "--dry-run"}, {"move", "1", "1", "--dry-run"}}},
+	"ula-dmesg":     {true, [][]string{{"--level", "err,warn", "--tail", "5", "--input-file", "@file"}}},
+	"ula-pci-diag":  {true, [][]string{{"--all"}, {"--device", "0000:00:00.0", "--aspm"}, {"--device", "0000:00:00.0", "--aer"}}},
+	"ula-net-diag":  {true, [][]string{{"ifaces"}, {"sockets"}, {"ping", "-I", "lo", "--dry-run", "127.0.0.1"}}},
+	"ula-sock-diag": {true, [][]string{{"--listen", "--tcp"}, {"--all", "--udp"}, {"--unix"}}},
+	"ula-fw-diag":   {true, [][]string{{"--nft"}, {"--iptables", "--table", "filter"}, {"--conntrack-summary"}}},
+	"ula-net-ctl":   {true, [][]string{{"link-up", "lo", "--dry-run"}, {"link-down", "nonexistent0", "--dry-run"}, {"ethtool-info", "lo"}}},
+	"ula-journal":   {true, [][]string{{"--kernel", "--input-file", "@file"}, {"--unit", "NetworkManager", "--lines", "5", "--input-file", "@file"}}},
+	"ula-svc": {true, [][]string{
+		{"list", "--failed", "--dry-run"}, {"status", "cups.service", "--dry-run"}, {"start", "cups.service", "--dry-run"},
+		{"stop", "cups.service", "--dry-run"}, {"restart", "cups.service", "--dry-run"},
+		{"reload", "cups.service", "--dry-run"}, {"daemon-reload", "--dry-run"},
+	}},
+}
+
+var synopsisLine = regexp.MustCompile(`(?m)^- (ula-[a-z-]+): (.*)$`)
+
+// advertisedSynopses returns tool -> synopsis for the static and JIT catalogs.
+func advertisedSynopses() map[string]string {
+	text := BaseToolsCatalog
+	for _, j := range jitCatalog {
+		text += "\n" + j.line
+	}
+	out := map[string]string{}
+	for _, m := range synopsisLine.FindAllStringSubmatch(text, -1) {
+		out[m[1]] = m[2]
+	}
+	return out
+}
+
+var wordGroup = regexp.MustCompile(`\(([-a-z0-9]+(?:\|[-a-z0-9]+)+)\)`)
+var bareWord = regexp.MustCompile(`^[a-z][a-z-]*$`)
+
+// alternatives returns the subcommand/flag alternatives a synopsis offers:
+// the words of every (a|b|c) group, and the leading bare word of every
+// top-level "x ... | y ..." clause.
+func alternatives(synopsis string) []string {
+	norm := strings.ReplaceAll(synopsis, " | ", "|")
+	var alts []string
+	for _, m := range wordGroup.FindAllStringSubmatch(norm, -1) {
+		alts = append(alts, strings.Split(m[1], "|")...)
+	}
+	depth := 0
+	start := 0
+	for i := 0; i <= len(synopsis); i++ {
+		if i < len(synopsis) {
+			switch synopsis[i] {
+			case '(', '[', '<':
+				depth++
+			case ')', ']', '>':
+				depth--
+			}
+		}
+		if i == len(synopsis) || (depth == 0 && strings.HasPrefix(synopsis[i:], " | ")) {
+			if f := strings.Fields(synopsis[start:i]); len(f) > 0 && bareWord.MatchString(f[0]) {
+				alts = append(alts, f[0])
+			}
+			start = i + 3
+		}
+	}
+	return alts
+}
+
+func TestPromptToolsHaveExamples(t *testing.T) {
+	syn := advertisedSynopses()
+	if len(syn) < 15 {
+		t.Fatalf("parsed only %d synopses; did the catalog format change?", len(syn))
+	}
+	for tool, s := range syn {
+		ex, ok := promptExamples[tool]
+		if !ok {
+			t.Errorf("%s is advertised but has no examples in promptExamples", tool)
+			continue
+		}
+		used := map[string]bool{}
+		for _, e := range ex.examples {
+			for _, a := range e {
+				used[a] = true
+			}
+		}
+		for _, alt := range alternatives(s) {
+			if !used[alt] {
+				t.Errorf("%s: advertised %q is not covered by an example", tool, alt)
+			}
+		}
+	}
+	for tool := range promptExamples {
+		if _, ok := syn[tool]; !ok {
+			t.Errorf("%s has examples but is no longer advertised", tool)
+		}
+	}
+}
+
+func helperDir(t *testing.T) string {
+	dir, err := filepath.Abs("../../build/libexec/ula")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ula-see")); err != nil {
+		t.Skip("helpers not built (run make build-helpers)")
+	}
+	return dir
+}
+
+func runHelper(t *testing.T, bin string, args []string, env []string) (string, int) {
+	cmd := exec.Command(bin, args...)
+	cmd.Env = env
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		return out.String(), 0
+	case errors.As(err, &ee):
+		return out.String(), ee.ExitCode()
+	default:
+		t.Fatalf("%s: %v", bin, err)
+		return "", -1
+	}
+}
+
+func fixtureEnv(t *testing.T) (env []string, dir, file string) {
+	dir = t.TempDir()
+	file = filepath.Join(dir, "step-1.log")
+	log := "Dec 14 kernel: usb 1-1: new device\nDec 14 NetworkManager[1]: <info> up\n"
+	if err := os.WriteFile(file, []byte(log), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(dir, "see-cache.txt")
+	if err := os.WriteFile(cache, []byte(`WIDGET 1 Button "Apply" 680 260 150 34 0`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env = []string{
+		"PATH=/usr/bin:/bin",
+		"DISPLAY=:99",
+		"ULA_SEE_CACHE=" + cache,
+		"ULA_TMUX_PANE_FILE=" + filepath.Join(dir, "none"),
+		"ULA_PANEL_EVENTS=" + filepath.Join(dir, "none"),
+		"ULA_DOC_PROXY_SOCK=" + filepath.Join(dir, "none.sock"),
+		"ULA_FS_WRITE_ROOT=" + dir,
+		"ULA_TASK_DIR=" + dir,
+	}
+	return env, dir, file
+}
+
+// Every advertised invocation must be accepted. Exit 4 is fine when the
+// environment lacks something (no display, no doc proxy), but not when the
+// helper says the feature itself is missing.
+func TestPromptExamplesAreAccepted(t *testing.T) {
+	bin := helperDir(t)
+	env, dir, file := fixtureEnv(t)
+	for tool, ex := range promptExamples {
+		if !ex.run {
+			continue
+		}
+		for _, e := range ex.examples {
+			args := make([]string, len(e))
+			for i, a := range e {
+				a = strings.ReplaceAll(a, "@dir", dir)
+				args[i] = strings.ReplaceAll(a, "@file", file)
+			}
+			out, rc := runHelper(t, filepath.Join(bin, tool), args, env)
+			if rc == 2 || rc == 3 || strings.Contains(out, "not implemented") {
+				t.Errorf("%s %s: rc=%d\n%s", tool, strings.Join(e, " "), rc, out)
+			}
+		}
+	}
+}
+
+// A helper must never answer an unknown subcommand with success.
+func TestHelpersRejectUnknownSubcommands(t *testing.T) {
+	bin := helperDir(t)
+	env, _, _ := fixtureEnv(t)
+	for tool, ex := range promptExamples {
+		if !ex.run {
+			continue
+		}
+		out, rc := runHelper(t, filepath.Join(bin, tool), []string{"frobnicate", "x", "y"}, env)
+		if rc == 0 || strings.Contains(out, "_OK") {
+			t.Errorf("%s frobnicate: rc=%d (want non-zero, no _OK)\n%s", tool, rc, out)
+		}
+	}
+}
