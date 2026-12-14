@@ -421,7 +421,7 @@ func writeVaultEntry(vaultPath, name, value string) error {
 
 func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool) {
 	if len(args) == 0 {
-		usagef("usage: ula secret (set <name> [val|--stdin] | list | rm <name> | bind <name> <etc-target-glob> --ssid <ssid> | unbind <name> [<etc-target-glob>]) [--vault-file <path>] [--pid <n>]")
+		usagef("usage: ula secret (set <name> [val|--stdin] | list | rm <name> | bind <name> <etc-target-glob> --ssid <ssid> [--eap-domain <d>] | unbind <name> [<etc-target-glob>]) [--vault-file <path>] [--pid <n>]")
 	}
 	sub := args[0]
 	vaultFile, pid, stdinMode, pos := parseVaultFlags(args[1:])
@@ -548,7 +548,7 @@ func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool
 		}
 		fmt.Printf("SECRET_REMOVED name=%s\n", name)
 	case "bind":
-		var ssid string
+		var ssid, domain string
 		var rest []string
 		for i := 0; i < len(pos); i++ {
 			switch {
@@ -557,14 +557,19 @@ func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool
 				i++
 			case strings.HasPrefix(pos[i], "--ssid="):
 				ssid = strings.TrimPrefix(pos[i], "--ssid=")
+			case pos[i] == "--eap-domain" && i+1 < len(pos):
+				domain = pos[i+1]
+				i++
+			case strings.HasPrefix(pos[i], "--eap-domain="):
+				domain = strings.TrimPrefix(pos[i], "--eap-domain=")
 			default:
 				rest = append(rest, pos[i])
 			}
 		}
 		if len(rest) != 2 || ssid == "" {
-			usagef("usage: ula secret bind <name> <etc-target-glob> --ssid <ssid> [--vault-file <path>]")
+			usagef("usage: ula secret bind <name> <etc-target-glob> --ssid <ssid> [--eap-domain <server-domain>] [--vault-file <path>]")
 		}
-		req := dlp.Binding{Name: rest[0], Target: rest[1], SSID: ssid}
+		req := dlp.Binding{Name: rest[0], Target: rest[1], SSID: ssid, Domain: domain}
 		if vaultFile != "" {
 			sc := dlp.NewScrubber()
 			if err := sc.LoadVault(vaultFile); err != nil {
@@ -591,7 +596,7 @@ func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool
 			fmt.Println(string(b))
 			return
 		}
-		fmt.Printf("SECRET_BOUND name=%s target=/etc/%s ssid=%q\n", req.Name, req.Target, req.SSID)
+		fmt.Printf("SECRET_BOUND name=%s target=/etc/%s ssid=%q%s\n", req.Name, req.Target, req.SSID, eapSuffix(req))
 	case "unbind":
 		if len(pos) < 1 || len(pos) > 2 {
 			usagef("usage: ula secret unbind <name> [<etc-target-glob>] [--vault-file <path>]")
@@ -621,7 +626,7 @@ func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool
 		}
 		fmt.Printf("SECRET_UNBOUND name=%s removed=%d\n", pos[0], n)
 	default:
-		usagef("usage: ula secret (set <name> [val|--stdin] | list | rm <name> | bind <name> <etc-target-glob> --ssid <ssid> | unbind <name> [<etc-target-glob>]) [--vault-file <path>] [--pid <n>]")
+		usagef("usage: ula secret (set <name> [val|--stdin] | list | rm <name> | bind <name> <etc-target-glob> --ssid <ssid> [--eap-domain <d>] | unbind <name> [<etc-target-glob>]) [--vault-file <path>] [--pid <n>]")
 	}
 }
 
@@ -825,8 +830,15 @@ func fatalf(format string, a ...any) {
 
 func printBindings(bs []dlp.Binding) {
 	for _, b := range bs {
-		fmt.Printf("BIND %s target=/etc/%s ssid=%q\n", b.Name, b.Target, b.SSID)
+		fmt.Printf("BIND %s target=/etc/%s ssid=%q%s\n", b.Name, b.Target, b.SSID, eapSuffix(b))
 	}
+}
+
+func eapSuffix(b dlp.Binding) string {
+	if b.Domain == "" {
+		return ""
+	}
+	return " eap_domain=" + b.Domain
 }
 
 func containsString(list []string, s string) bool {

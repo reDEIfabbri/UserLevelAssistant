@@ -349,6 +349,30 @@ printf 'network={\nssid="WorkshopNet"\npsk={{ULA_SECRET:wifi_psk}}\n}\nnetwork={
 assert_exit 3 "ula-etc-patch checks the SSID of each wpa_supplicant network block" "$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/wpa_supplicant.conf" --template "$TMP_DIR/wpa-evil.tmpl"
 head -4 "$TMP_DIR/wpa-evil.tmpl" > "$TMP_DIR/wpa-ok.tmpl"
 assert_ok "ula-etc-patch injects a bound secret into its wpa_supplicant network" "$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/wpa_supplicant.conf" --template "$TMP_DIR/wpa-ok.tmpl"
+
+# EAP secrets: the profile must verify the server (system CA + bound domain).
+echo "eap_pw=CorpEapPassword77" >> "$TMP_DIR/vault"
+EAP_TARGET="$TMP_DIR/etc/NetworkManager/system-connections/Corp.nmconnection"
+eap_tmpl() { # $1 = extra [802-1x] lines
+    printf '[connection]\nid=Corp\n[wifi]\nssid=CorpNet\n[wifi-security]\nkey-mgmt=wpa-eap\n[802-1x]\neap=peap;\nidentity=alice\nphase2-auth=mschapv2\npassword={{ULA_SECRET:eap_pw}}\n%b' "$1"
+}
+printf 'eap_pw\tNetworkManager/system-connections/Corp.nmconnection\tCorpNet\n' >> "$TMP_DIR/secrets.bind"
+eap_tmpl 'system-ca-certs=true\ndomain-suffix-match=radius.corp.example\n' > "$TMP_DIR/eap-ok.tmpl"
+assert_exit 3 "ula-etc-patch refuses an EAP secret bound without --eap-domain" "$BIN_DIR/ula-etc-patch" --target "$EAP_TARGET" --template "$TMP_DIR/eap-ok.tmpl"
+sed -i '$d' "$TMP_DIR/secrets.bind"
+printf 'eap_pw\tNetworkManager/system-connections/Corp.nmconnection\tCorpNet\tradius.corp.example\n' >> "$TMP_DIR/secrets.bind"
+eap_tmpl 'domain-suffix-match=radius.corp.example\n' > "$TMP_DIR/eap-noca.tmpl"
+assert_exit 3 "ula-etc-patch refuses an EAP profile without CA verification" "$BIN_DIR/ula-etc-patch" --target "$EAP_TARGET" --template "$TMP_DIR/eap-noca.tmpl"
+eap_tmpl 'ca-cert=/var/lib/ula/rogue-ca.pem\ndomain-suffix-match=radius.corp.example\n' > "$TMP_DIR/eap-badca.tmpl"
+assert_exit 3 "ula-etc-patch refuses an EAP CA outside the system trust store" "$BIN_DIR/ula-etc-patch" --target "$EAP_TARGET" --template "$TMP_DIR/eap-badca.tmpl"
+eap_tmpl 'system-ca-certs=true\ndomain-suffix-match=evil.example\n' > "$TMP_DIR/eap-baddomain.tmpl"
+assert_exit 3 "ula-etc-patch refuses an EAP domain other than the bound one" "$BIN_DIR/ula-etc-patch" --target "$EAP_TARGET" --template "$TMP_DIR/eap-baddomain.tmpl"
+assert_ok "ula-etc-patch injects an EAP secret with system CA + bound domain" "$BIN_DIR/ula-etc-patch" --target "$EAP_TARGET" --template "$TMP_DIR/eap-ok.tmpl"
+printf 'eap_pw\twpa_supplicant.conf\tCorpNet\tradius.corp.example\n' >> "$TMP_DIR/secrets.bind"
+printf 'network={\nssid="CorpNet"\nkey_mgmt=WPA-EAP\neap=PEAP\nidentity="alice"\npassword={{ULA_SECRET:eap_pw}}\n}\n' > "$TMP_DIR/wpa-eap-noca.tmpl"
+assert_exit 3 "ula-etc-patch refuses a wpa_supplicant EAP block without ca_cert" "$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/wpa_supplicant.conf" --template "$TMP_DIR/wpa-eap-noca.tmpl"
+printf 'network={\nssid="CorpNet"\nkey_mgmt=WPA-EAP\neap=PEAP\nidentity="alice"\nca_cert="/etc/ssl/certs/ca-certificates.crt"\ndomain_suffix_match="radius.corp.example"\npassword={{ULA_SECRET:eap_pw}}\n}\n' > "$TMP_DIR/wpa-eap-ok.tmpl"
+assert_ok "ula-etc-patch injects a wpa_supplicant EAP secret with ca_cert + bound domain" "$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/wpa_supplicant.conf" --template "$TMP_DIR/wpa-eap-ok.tmpl"
 POUT="$("$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/NetworkManager/system-connections/WorkshopNet.nmconnection" --template "$TMP_DIR/nm.tmpl")"
 if echo "$POUT" | grep -q "MyUltraSecretPassphrase99"; then
     echo "[FAIL] Secret leaked in ula-etc-patch stdout!"

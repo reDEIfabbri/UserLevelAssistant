@@ -15,10 +15,16 @@ import (
 // a Wi-Fi profile whose SSID is exactly SSID. Bindings are set by the
 // operator; ula-etc-patch refuses secrets that have none, so the AI cannot
 // put a stored password into a profile for a network it chose.
+//
+// Domain is required for enterprise (EAP) secrets: the profile must then
+// verify the RADIUS server against the system CA store and pin this exact
+// server domain, so a rogue access point with the same SSID cannot collect
+// the password.
 type Binding struct {
 	Name   string `json:"name"`
 	Target string `json:"target"`
 	SSID   string `json:"ssid"`
+	Domain string `json:"domain,omitempty"`
 }
 
 // BindingsPath returns the bindings file that belongs to a vault: the file
@@ -60,6 +66,21 @@ func NormalizeBinding(b Binding) (Binding, error) {
 			return b, fmt.Errorf("SSID has a control character")
 		}
 	}
+	if b.Domain != "" {
+		if len(b.Domain) > 127 {
+			return b, fmt.Errorf("EAP domain is longer than 127 bytes")
+		}
+		for i := 0; i < len(b.Domain); i++ {
+			c := b.Domain[i]
+			ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-'
+			if !ok {
+				return b, fmt.Errorf("EAP domain %q must be a host name (letters, digits, '.', '-')", b.Domain)
+			}
+		}
+		if strings.HasPrefix(b.Domain, ".") || strings.Contains(b.Domain, "..") {
+			return b, fmt.Errorf("EAP domain %q is not a host name", b.Domain)
+		}
+	}
 	return b, nil
 }
 
@@ -82,10 +103,14 @@ func LoadBindings(path string) ([]Binding, error) {
 			continue
 		}
 		parts := strings.Split(line, "\t")
-		if len(parts) != 3 {
+		if len(parts) != 3 && len(parts) != 4 {
 			continue
 		}
-		b, err := NormalizeBinding(Binding{Name: parts[0], Target: parts[1], SSID: parts[2]})
+		b := Binding{Name: parts[0], Target: parts[1], SSID: parts[2]}
+		if len(parts) == 4 {
+			b.Domain = parts[3]
+		}
+		b, err := NormalizeBinding(b)
 		if err != nil {
 			continue
 		}
@@ -104,9 +129,13 @@ func SaveBindings(path string, bs []Binding) error {
 		return sorted[i].Target < sorted[j].Target
 	})
 	var buf bytes.Buffer
-	buf.WriteString("# UserLevelAssistant secret bindings (operator-set; read by ula-etc-patch). name<TAB>/etc target glob<TAB>SSID\n")
+	buf.WriteString("# UserLevelAssistant secret bindings (operator-set; read by ula-etc-patch). name<TAB>/etc target glob<TAB>SSID[<TAB>EAP server domain]\n")
 	for _, b := range sorted {
-		fmt.Fprintf(&buf, "%s\t%s\t%s\n", b.Name, b.Target, b.SSID)
+		if b.Domain != "" {
+			fmt.Fprintf(&buf, "%s\t%s\t%s\t%s\n", b.Name, b.Target, b.SSID, b.Domain)
+		} else {
+			fmt.Fprintf(&buf, "%s\t%s\t%s\n", b.Name, b.Target, b.SSID)
+		}
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

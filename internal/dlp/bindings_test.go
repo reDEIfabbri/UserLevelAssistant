@@ -58,10 +58,31 @@ func TestNormalizeBindingRejects(t *testing.T) {
 		{Name: "psk", Target: "wpa_supplicant.conf", SSID: ""},
 		{Name: "psk", Target: "wpa_supplicant.conf", SSID: "123456789012345678901234567890123"},
 		{Name: "psk", Target: "wpa_supplicant.conf", SSID: "a\tb"},
+		{Name: "psk", Target: "wpa_supplicant.conf", SSID: "x", Domain: "rad ius.example"},
+		{Name: "psk", Target: "wpa_supplicant.conf", SSID: "x", Domain: ".example.org"},
+		{Name: "psk", Target: "wpa_supplicant.conf", SSID: "x", Domain: "a..b"},
+		{Name: "psk", Target: "wpa_supplicant.conf", SSID: "x", Domain: "*.example.org"},
 	}
 	for _, b := range bad {
 		if _, err := NormalizeBinding(b); err == nil {
 			t.Errorf("NormalizeBinding(%+v) accepted", b)
 		}
+	}
+}
+
+func TestBindingsEAPDomainRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secrets.bind")
+	if _, err := AddBinding(path, Binding{Name: "eap_pw", Target: "NetworkManager/system-connections/Corp.nmconnection", SSID: "Corp", Domain: "radius.corp.example"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AddBinding(path, Binding{Name: "psk", Target: "wpa_supplicant.conf", SSID: "Home"}); err != nil {
+		t.Fatal(err)
+	}
+	bs, err := LoadBindings(path)
+	if err != nil || len(bs) != 2 {
+		t.Fatalf("LoadBindings = %v, %v", bs, err)
+	}
+	if bs[0].Name != "eap_pw" || bs[0].Domain != "radius.corp.example" || bs[1].Domain != "" {
+		t.Fatalf("unexpected bindings: %+v", bs)
 	}
 }

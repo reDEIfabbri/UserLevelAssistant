@@ -34,8 +34,8 @@ ula \- operator command\-line client for the UserLevelAssistant daemon
 \f[I]path\f[R]] [\f[B]\-\-pid\f[R] \f[I]n\f[R]]
 .PP
 \f[B]ula secret bind\f[R] \f[I]name\f[R] \f[I]target\f[R]
-\f[B]\-\-ssid\f[R] \f[I]ssid\f[R] [\f[B]\-\-vault\-file\f[R]
-\f[I]path\f[R]]
+\f[B]\-\-ssid\f[R] \f[I]ssid\f[R] [\f[B]\-\-eap\-domain\f[R]
+\f[I]domain\f[R]] [\f[B]\-\-vault\-file\f[R] \f[I]path\f[R]]
 .PP
 \f[B]ula secret unbind\f[R] \f[I]name\f[R] [\f[I]target\f[R]]
 [\f[B]\-\-vault\-file\f[R] \f[I]path\f[R]]
@@ -216,7 +216,7 @@ Remove a secret, using the same daemon and vault\-file logic as
 \f[B]secret set\f[R].
 Its bindings are removed too.
 .TP
-\f[B]secret bind\f[R] \f[I]name\f[R] \f[I]target\f[R] \f[B]\-\-ssid\f[R] \f[I]ssid\f[R]
+\f[B]secret bind\f[R] \f[I]name\f[R] \f[I]target\f[R] \f[B]\-\-ssid\f[R] \f[I]ssid\f[R] [\f[B]\-\-eap\-domain\f[R] \f[I]domain\f[R]]
 Allow \f[B]ula\-etc\-patch\f[R] to place secret \f[I]name\f[R] only into
 an \f[I]/etc\f[R] file matching \f[I]target\f[R] (a path or
 \f[B]fnmatch\f[R](3) glob relative to \f[I]/etc\f[R], for example
@@ -229,6 +229,17 @@ A secret can have several bindings.
 so the assistant cannot put a stored password into a profile for a
 network it chose.
 \f[B]secret list\f[R] shows the bindings as \f[B]BIND\f[R] lines.
+.RS
+For an enterprise (EAP) password or private\-key passphrase, also give
+\f[B]\-\-eap\-domain\f[R] with the RADIUS server\(aqs domain.
+\f[B]ula\-etc\-patch\f[R] then injects the secret only into a profile
+that verifies the server against the system CA store
+(\f[B]ca_cert\f[R]/\f[B]ca\-cert\f[R] under \f[I]/etc/ssl/certs\f[R] and
+similar, or \f[B]system\-ca\-certs=true\f[R]) and whose single
+\f[B]domain_suffix_match\f[R] or \f[B]domain\-suffix\-match\f[R] equals
+\f[I]domain\f[R]; without that, a rogue access point with the same SSID
+could collect the password.
+.RE
 .TP
 \f[B]secret unbind\f[R] \f[I]name\f[R] [\f[I]target\f[R]]
 Remove the binding of \f[I]name\f[R] for \f[I]target\f[R], or all of its
@@ -359,8 +370,8 @@ Plaintext, protected by file mode and user separation; not encrypted.
 .TP
 \f[I]/var/lib/ula/secrets.bind\f[R]
 Secret bindings set with \f[B]ula secret bind\f[R] (mode 0600, owner
-\f[B]ulad\f[R]; one \f[I]name\f[R], \f[I]target\f[R] and \f[I]SSID\f[R]
-per line, tab\-separated).
+\f[B]ulad\f[R]; one \f[I]name\f[R], \f[I]target\f[R], \f[I]SSID\f[R] and
+optional EAP \f[I]domain\f[R] per line, tab\-separated).
 \f[B]ula\-etc\-patch\f[R] refuses the file if it is group\- or
 world\-writable or not owned by the vault owner or root.
 .TP

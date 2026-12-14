@@ -23,6 +23,14 @@ ula secret bind wifi_psk NetworkManager/system-connections/Home.nmconnection --s
 
 The target is a path under `/etc`, and may be a glob such as `NetworkManager/system-connections/*.nmconnection`. The SSID must match exactly. A secret can have several bindings; remove them with `ula secret unbind wifi_psk [target]`.
 
+For a workplace or university network (WPA-Enterprise / EAP, such as eduroam), also give the domain of the network's login server:
+
+```bash
+ula secret bind eap_pw NetworkManager/system-connections/Corp.nmconnection --ssid CorpNet --eap-domain radius.corp.example
+```
+
+The assistant can then use the password only in a profile that checks the server's certificate against your system's trusted certificate authorities and pins this domain. Without that check, anyone near you could set up a network with the same name and collect your password. Your IT department can tell you the domain.
+
 Without a binding the secret is never written anywhere. This stops the assistant (or a prompt-injected web page) from putting your Wi-Fi password into a profile for a network it chose, where a rogue access point could capture it.
 
 List and remove secrets with:

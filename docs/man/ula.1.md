@@ -38,7 +38,7 @@ ula - operator command-line client for the UserLevelAssistant daemon
 
 **ula secret rm** *name* \[**\-\-vault-file** *path*\] \[**\-\-pid** *n*\]
 
-**ula secret bind** *name* *target* **\-\-ssid** *ssid* \[**\-\-vault-file** *path*\]
+**ula secret bind** *name* *target* **\-\-ssid** *ssid* \[**\-\-eap-domain** *domain*\] \[**\-\-vault-file** *path*\]
 
 **ula secret unbind** *name* \[*target*\] \[**\-\-vault-file** *path*\]
 
@@ -116,8 +116,10 @@ Secrets are stored in the vault (*/var/lib/ula/secrets.vault*, mode 0600, owned 
 **secret rm** *name*
 :   Remove a secret, using the same daemon and vault-file logic as **secret set**. Its bindings are removed too.
 
-**secret bind** *name* *target* **\-\-ssid** *ssid*
+**secret bind** *name* *target* **\-\-ssid** *ssid* \[**\-\-eap-domain** *domain*\]
 :   Allow **ula-etc-patch** to place secret *name* only into an */etc* file matching *target* (a path or **fnmatch**(3) glob relative to */etc*, for example *NetworkManager/system-connections/Home.nmconnection*) and only into a Wi-Fi profile whose SSID is exactly *ssid* (for wpa_supplicant, the SSID of the **network={...}** block that holds the secret). A secret can have several bindings. **ula-etc-patch** refuses a secret that has no matching binding, so the assistant cannot put a stored password into a profile for a network it chose. **secret list** shows the bindings as **BIND** lines.
+
+    For an enterprise (EAP) password or private-key passphrase, also give **\-\-eap-domain** with the RADIUS server's domain. **ula-etc-patch** then injects the secret only into a profile that verifies the server against the system CA store (**ca_cert**/**ca-cert** under */etc/ssl/certs* and similar, or **system-ca-certs=true**) and whose single **domain_suffix_match** or **domain-suffix-match** equals *domain*; without that, a rogue access point with the same SSID could collect the password.
 
 **secret unbind** *name* \[*target*\]
 :   Remove the binding of *name* for *target*, or all of its bindings when *target* is omitted.
@@ -218,7 +220,7 @@ The **approval_policy** preference (initial value taken from **ula-config**(5)) 
 :   The only secret and credential vault (mode 0600, owner **ulad**). Plaintext, protected by file mode and user separation; not encrypted.
 
 */var/lib/ula/secrets.bind*
-:   Secret bindings set with **ula secret bind** (mode 0600, owner **ulad**; one *name*, *target* and *SSID* per line, tab-separated). **ula-etc-patch** refuses the file if it is group- or world-writable or not owned by the vault owner or root.
+:   Secret bindings set with **ula secret bind** (mode 0600, owner **ulad**; one *name*, *target*, *SSID* and optional EAP *domain* per line, tab-separated). **ula-etc-patch** refuses the file if it is group- or world-writable or not owned by the vault owner or root.
 
 */var/lib/ula/prefs.json*
 :   Persisted preferences.

@@ -527,10 +527,11 @@ static int check_no_symlink_escape(const char *target, const char *allowed_root)
 /* ---- Per-secret bindings ----------------------------------------------
  * The operator binds each secret to /etc target globs and a Wi-Fi SSID
  * (`ula secret bind`, file "secrets.bind" next to the vault: one
- * "name<TAB>glob<TAB>ssid" per line). A secret is injected only when the
- * target matches a binding's glob and the profile's SSID equals that
- * binding's SSID, so the AI cannot place a stored password into a profile
- * for a network it chose. No binding = refused (fail closed). */
+ * "name<TAB>glob<TAB>ssid[<TAB>eap-domain]" per line). A secret is injected
+ * only when the target matches a binding's glob and the profile's SSID equals
+ * that binding's SSID, so the AI cannot place a stored password into a
+ * profile for a network it chose. EAP secrets also need the profile to verify
+ * the server (system CA store + the bound domain). No binding = refused. */
 
 #define MAX_PLACEHOLDERS 16
 
@@ -543,39 +544,103 @@ static void copy_str(char *dst, size_t dst_sz, const char *src) {
 
 struct placeholder_ctx {
     char name[48];
-    char ssid[64]; /* SSID of the profile/network block it sits in ("" = none) */
+    int is_eap;      /* EAP password / private key passphrase */
+    char ssid[64];   /* SSID of the profile/network block it sits in ("" = none) */
+    int ca_ok;       /* scope pins the server CA to the system trust store */
+    char domain[128];/* scope's single server domain match ("" = none or several) */
 };
 
-/* If line is "ssid=<value>" (exact key), copy the value (quotes stripped
- * when quoted) into out and return 1. */
-static int ssid_of_line(const char *line, char *out, size_t out_sz) {
+/* One NetworkManager profile, or one wpa_supplicant network={...} block. */
+struct scope {
+    char ssid[64];
+    int ssid_count;
+    int ca_trusted, ca_untrusted;
+    char domain[128];
+    int domain_count;
+};
+
+/* CA files/dirs must come from the root-owned system trust store, never from
+ * a file the AI wrote (its own CA would let a rogue server pass). */
+static int trusted_ca_path(const char *v) {
+    static const char *const roots[] = {
+        "/etc/ssl/certs/", "/etc/ca-certificates/", "/etc/pki/",
+        "/usr/share/ca-certificates/", "/usr/local/share/ca-certificates/", NULL
+    };
+    if (strncmp(v, "file://", 7) == 0) v += 7;
+    if (strstr(v, "..") || strstr(v, "//")) return 0;
+    for (size_t i = 0; roots[i]; i++) {
+        if (strncmp(v, roots[i], strlen(roots[i])) == 0) return 1;
+    }
+    return 0;
+}
+
+/* Splits "key=value" (value unquoted); returns 0 if the line is not key=value. */
+static int split_kv(const char *line, char *key, size_t key_sz, char *val, size_t val_sz) {
     const char *p = skip_ws(line);
-    if (strncmp(p, "ssid=", 5) != 0) return 0;
-    char v[256];
-    copy_str(v, sizeof(v), p + 5);
-    size_t vl = strlen(v);
+    const char *eq = strchr(p, '=');
+    if (!eq || eq == p) return 0;
+    size_t kl = (size_t)(eq - p);
+    if (kl >= key_sz) kl = key_sz - 1;
+    memcpy(key, p, kl);
+    key[kl] = '\0';
+    char v[512];
+    size_t vl = strnlen(eq + 1, sizeof(v) - 1);
+    memcpy(v, eq + 1, vl);
+    v[vl] = '\0';
     while (vl > 0 && (v[vl - 1] == ' ' || v[vl - 1] == '\t')) v[--vl] = '\0';
     if (vl >= 2 && v[0] == '"' && v[vl - 1] == '"') {
         v[vl - 1] = '\0';
-        copy_str(out, out_sz, v + 1);
-    } else {
-        copy_str(out, out_sz, v);
+        memmove(v, v + 1, vl - 1);
     }
+    vl = strnlen(v, sizeof(v));
+    if (vl >= val_sz) vl = val_sz - 1;
+    memcpy(val, v, vl);
+    val[vl] = '\0';
     return 1;
 }
 
-/* Collect every {{ULA_SECRET:name}} in the template with the SSID it
+/* Records CA / domain settings of an EAP scope. */
+static void note_eap_setting(struct scope *sc, int is_nm, const char *key, const char *val) {
+    const char *ca1 = is_nm ? "ca-cert" : "ca_cert";
+    const char *ca2 = is_nm ? "ca-path" : "ca_path";
+    const char *dm1 = is_nm ? "domain-suffix-match" : "domain_suffix_match";
+    const char *dm2 = is_nm ? "domain-match" : "domain_match";
+    if (strcmp(key, ca1) == 0 || strcmp(key, ca2) == 0) {
+        if (trusted_ca_path(val)) sc->ca_trusted = 1;
+        else sc->ca_untrusted = 1;
+    } else if (is_nm && strcmp(key, "system-ca-certs") == 0) {
+        if (strcmp(val, "true") == 0) sc->ca_trusted = 1;
+    } else if (strcmp(key, dm1) == 0 || strcmp(key, dm2) == 0) {
+        copy_str(sc->domain, sizeof(sc->domain), val);
+        sc->domain_count++;
+    }
+}
+
+static void apply_scope(struct placeholder_ctx *ph, int from, int to, const struct scope *sc) {
+    for (int i = from; i < to; i++) {
+        copy_str(ph[i].ssid, sizeof(ph[i].ssid), sc->ssid);
+        ph[i].ca_ok = sc->ca_trusted && !sc->ca_untrusted;
+        if (sc->domain_count == 1 && !strpbrk(sc->domain, ";,")) {
+            copy_str(ph[i].domain, sizeof(ph[i].domain), sc->domain);
+        } else {
+            ph[i].domain[0] = '\0';
+        }
+    }
+}
+
+/* Collect every {{ULA_SECRET:name}} in the template with the scope it
  * belongs to. NetworkManager keyfiles hold one profile: the single ssid= in
- * [wifi]. wpa_supplicant: the single ssid= in the same network={...} block.
+ * [wifi], EAP settings in [802-1x]. wpa_supplicant: the single ssid= and the
+ * EAP settings of the network={...} block that holds the placeholder.
  * Returns the count, or -1 (why set) when an SSID is ambiguous. */
 static int collect_placeholders(const struct etc_target *t, const char *tmpl,
                                 struct placeholder_ctx *ph, char *why, size_t why_sz) {
+    static const char *const wpa_eap_keys[] = { "password", "private_key_passwd", "private_key2_passwd", NULL };
     int is_nm = (t->validate == v_nmconnection);
     int n = 0;
-    char file_ssid[64] = "";
-    int file_ssid_count = 0;
-    char block_ssid[64] = "";
-    int block_ssid_count = 0, in_block = 0, block_first = 0;
+    struct scope sc;
+    memset(&sc, 0, sizeof(sc));
+    int in_block = 0, block_first = 0;
     char section[64] = "";
 
     const char *p = tmpl;
@@ -588,33 +653,36 @@ static int collect_placeholders(const struct etc_target *t, const char *tmpl,
         line[len] = '\0';
         if (len > 0 && line[len - 1] == '\r') line[len - 1] = '\0';
         const char *s = skip_ws(line);
-        char val[64];
+        char key[64] = "", val[256] = "";
+        int is_kv = split_kv(s, key, sizeof(key), val, sizeof(val));
 
         if (is_nm) {
             if (s[0] == '[') {
                 copy_str(section, sizeof(section), s);
-            } else if (strcmp(section, "[wifi]") == 0 && ssid_of_line(s, val, sizeof(val))) {
-                copy_str(file_ssid, sizeof(file_ssid), val);
-                file_ssid_count++;
+            } else if (strcmp(section, "[wifi]") == 0 && is_kv && strcmp(key, "ssid") == 0) {
+                copy_str(sc.ssid, sizeof(sc.ssid), val);
+                sc.ssid_count++;
+            } else if (strcmp(section, "[802-1x]") == 0 && is_kv) {
+                note_eap_setting(&sc, 1, key, val);
             }
         } else {
             if (strncmp(s, "network={", 9) == 0) {
                 in_block = 1;
                 block_first = n;
-                block_ssid[0] = '\0';
-                block_ssid_count = 0;
+                memset(&sc, 0, sizeof(sc));
             } else if (in_block && strcmp(s, "}") == 0) {
-                for (int i = block_first; i < n; i++) {
-                    if (block_ssid_count != 1) {
-                        snprintf(why, why_sz, "network block with secret '%s' must have exactly one ssid=", ph[i].name);
-                        return -1;
-                    }
-                    copy_str(ph[i].ssid, sizeof(ph[i].ssid), block_ssid);
+                if (n > block_first && sc.ssid_count != 1) {
+                    snprintf(why, why_sz, "network block with secret '%s' must have exactly one ssid=",
+                             ph[block_first].name);
+                    return -1;
                 }
+                apply_scope(ph, block_first, n, &sc);
                 in_block = 0;
-            } else if (in_block && ssid_of_line(s, val, sizeof(val))) {
-                copy_str(block_ssid, sizeof(block_ssid), val);
-                block_ssid_count++;
+            } else if (in_block && is_kv && strcmp(key, "ssid") == 0) {
+                copy_str(sc.ssid, sizeof(sc.ssid), val);
+                sc.ssid_count++;
+            } else if (in_block && is_kv) {
+                note_eap_setting(&sc, 0, key, val);
             }
         }
 
@@ -627,12 +695,19 @@ static int collect_placeholders(const struct etc_target *t, const char *tmpl,
                 snprintf(why, why_sz, "too many or malformed secret placeholders");
                 return -1;
             }
+            memset(&ph[n], 0, sizeof(ph[n]));
             memcpy(ph[n].name, q + 13, nl2);
             ph[n].name[nl2] = '\0';
-            ph[n].ssid[0] = '\0';
             if (!is_nm && !in_block) {
                 snprintf(why, why_sz, "secret '%s' outside a network={...} block", ph[n].name);
                 return -1;
+            }
+            if (is_nm) {
+                ph[n].is_eap = (strcmp(section, "[802-1x]") == 0);
+            } else {
+                for (size_t k = 0; wpa_eap_keys[k]; k++) {
+                    if (strcmp(key, wpa_eap_keys[k]) == 0) ph[n].is_eap = 1;
+                }
             }
             n++;
             q = end + 2;
@@ -645,11 +720,11 @@ static int collect_placeholders(const struct etc_target *t, const char *tmpl,
         return -1;
     }
     if (is_nm && n > 0) {
-        if (file_ssid_count != 1) {
+        if (sc.ssid_count != 1) {
             snprintf(why, why_sz, "profile with a secret must have exactly one ssid= in [wifi]");
             return -1;
         }
-        for (int i = 0; i < n; i++) copy_str(ph[i].ssid, sizeof(ph[i].ssid), file_ssid);
+        apply_scope(ph, 0, n, &sc);
     }
     return n;
 }
@@ -686,6 +761,7 @@ static int check_bindings(const char *vault_path, const char *rel, const struct 
 
     for (int i = 0; i < n; i++) {
         int bound = 0, ok = 0;
+        const char *eap_why = NULL;
         if (f) {
             rewind(f);
             char line[512];
@@ -700,13 +776,38 @@ static int check_bindings(const char *vault_path, const char *rel, const struct 
                 if (!t2) continue;
                 *t2 = '\0';
                 const char *glob = t1 + 1, *ssid = t2 + 1;
+                const char *domain = "";
+                char *t3 = strchr(t2 + 1, '\t');
+                if (t3) {
+                    *t3 = '\0';
+                    domain = t3 + 1;
+                }
                 if (strcmp(line, ph[i].name) != 0) continue;
                 bound = 1;
-                if (fnmatch(glob, rel, FNM_PATHNAME | FNM_PERIOD) == 0 && ssid[0] != '\0' &&
-                    strcmp(ssid, ph[i].ssid) == 0) {
-                    ok = 1;
-                    break;
+                if (fnmatch(glob, rel, FNM_PATHNAME | FNM_PERIOD) != 0 || ssid[0] == '\0' ||
+                    strcmp(ssid, ph[i].ssid) != 0) {
+                    continue;
                 }
+                if (ph[i].is_eap) {
+                    /* EAP: the server must be verified against the system
+                     * trust store and the operator-bound domain, or a rogue
+                     * access point with the same SSID collects the secret. */
+                    if (domain[0] == '\0') {
+                        eap_why = "the binding has no EAP server domain (ula secret bind ... --eap-domain <domain>)";
+                        continue;
+                    }
+                    if (!ph[i].ca_ok) {
+                        eap_why = "the profile must verify the server against the system CA store "
+                                  "(ca_cert/ca-cert under /etc/ssl/certs or similar, or system-ca-certs=true)";
+                        continue;
+                    }
+                    if (strcmp(domain, ph[i].domain) != 0) {
+                        eap_why = "the profile's single domain_suffix_match/domain-suffix-match must equal the bound EAP domain";
+                        continue;
+                    }
+                }
+                ok = 1;
+                break;
             }
         }
         if (!ok) {
@@ -716,6 +817,8 @@ static int check_bindings(const char *vault_path, const char *rel, const struct 
                          "secret '%s' is not bound to any target; the operator must run: "
                          "ula secret bind %s <etc-target-glob> --ssid <ssid>",
                          ph[i].name, ph[i].name);
+            } else if (eap_why) {
+                snprintf(why, why_sz, "EAP secret '%s': %s", ph[i].name, eap_why);
             } else {
                 snprintf(why, why_sz,
                          "secret '%s' is not bound to /etc/%s with this profile's SSID", ph[i].name, rel);
