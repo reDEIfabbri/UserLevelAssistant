@@ -32,6 +32,7 @@
 | [`plans/specs/README.md`](plans/specs/README.md) | Universal helper binary contract (`0..4` exit codes, Landlock/`seccomp`, DLP) and index of all 40 executable specs |
 | [`plans/README.md`](plans/README.md) | Hub linking UML diagrams (`plans/UML/`), user stories (`plans/user_stories/`), specs, POC/MVP plans, and presentation |
 | [`plans/presentation/README.md`](plans/presentation/README.md) | 10-minute offline HTML5/Markdown slides + 5-minute interactive demo (`run-demo.sh`) |
+| [`docs/`](docs/) | **User** documentation (MkDocs site + man page sources in `docs/man/`). Update it with every user-visible change; regenerate `man/` with `make man` and check with `make man-check docs`. Keep design notes in `plans/`, not here. |
 
 ---
 
@@ -64,6 +65,8 @@ UserLevelAssistant/
 ├── scripts/                # install.sh, ula-x11-session, ula-x11-panel.py, watch-poc.sh
 ├── deploy/docker/          # Debian :99 sandbox Dockerfile + docker-compose.yml
 ├── tests/                  # Helper, daemon, security-boundary, E2E POC, and MVP Milestone 1 suites
+├── docs/                   # User documentation (MkDocs) and man page sources (docs/man/*.md)
+├── man/                    # Generated man pages (make man); do not edit by hand
 ├── plans/                  # POC_PLAN.md, MVP_PLAN.md, specs/, UML/, user_stories/, presentation/
 └── uml/                    # Full architecture_uml.drawio & architecture_uml.webp
 ```

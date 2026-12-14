@@ -1,0 +1,77 @@
+# Installation
+
+!!! warning
+    Install ULA only in a dedicated, single-user virtual machine. The installer creates users, groups, systemd services, a polkit rule and firewall rules, and gives the assistant limited root helpers.
+
+## Requirements
+
+- Debian, Ubuntu or Kali, or Arch, Manjaro or Artix, with systemd and nftables.
+- Go 1.22 or later, a C compiler and `make` to build.
+- An LLM: an OpenAI-compatible API, a model server on your network, or the built-in `demo` backend for trying things out.
+
+The installer pulls in the remaining packages (Xvfb, i3, tmux, x11vnc, ffmpeg and others) with apt or pacman.
+
+## Build and install
+
+```bash
+git clone https://github.com/reDEIfabbri/UserLevelAssistant.git
+cd UserLevelAssistant
+make
+sudo sh scripts/install.sh
+```
+
+To see what the installer would do without changing anything, run `sh scripts/install.sh --dry-run`.
+
+The installer:
+
+- creates the service user `ulad`, the worker user `ula`, and the groups `ula-operator`, `ula-net` and `ula-uinput`;
+- installs `ula` to `/usr/local/bin`, the daemons to `/usr/local/sbin` and the helpers to `/usr/local/libexec/ula`;
+- installs the configuration to `/etc/ula/config.toml`, plus the polkit rule, firewall rules and systemd units;
+- installs the manual pages;
+- enables and starts `ula-worker`, `ula-tierc-broker` and `ulad`.
+
+## Give yourself access
+
+Only members of `ula-operator` can talk to the daemon:
+
+```bash
+sudo usermod -aG ula-operator "$USER"
+```
+
+Log out and back in, then check that the daemon answers:
+
+```bash
+ula status
+```
+
+!!! note
+    Membership in `ula-operator` is administrative access: operators can ask the assistant to change system configuration.
+
+## Connect an LLM
+
+The daemon starts with the `demo` backend, which follows a fixed script and needs no network. To use a real model, store its API key in the vault and switch the backend:
+
+```bash
+ula secret set llm_api_key      # paste the key, then press Ctrl-D
+ula pref set backend http_api
+```
+
+The API address and model are set with `ulad --llm-url` and `--llm-model` (for example in a systemd drop-in for `ulad.service`). See [`ulad(8)`](../man/ulad.8.md) for all backends, including `local_lan` for a model on your own network and `ula auth login` for providers that support device login.
+
+## Docker sandbox
+
+For a quick look without a VM, the repository contains a Docker setup that runs everything in one container with the `demo` backend:
+
+```bash
+make docker-up
+```
+
+The Web UI is then at <http://127.0.0.1:8420>.
+
+## Configuration
+
+The main settings live in `/etc/ula/config.toml`; see [`ula-config(5)`](../man/ula-config.5.md). Restart the daemon after changing it:
+
+```bash
+sudo systemctl restart ulad
+```

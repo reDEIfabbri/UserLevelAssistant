@@ -11,6 +11,8 @@ This is a verrrry much personal project of mine, and it is verrrry much ai assis
 > [!WARNING]
 > **Pre-1.0 Experimental Snapshot**: ULA is currently at **Phase 1 POC + MVP Milestone 1** under active security hardening. Run it **only inside a dedicated single-user disposable VM or the Docker `:99` sandbox** while remaining Phase 2 hardening items are completed. See [`.github/SECURITY.md`](.github/SECURITY.md) for current boundaries, open limitations, and vulnerability reporting.
 
+**User documentation:** <https://redeifabbri.github.io/UserLevelAssistant/> (installation, guides, manual pages). This README and the design documents below are for developers.
+
 ![High-Level Architecture](uml/architecture_uml.webp)
 
 ---
@@ -52,7 +54,8 @@ ULA enforces strict privilege separation and data-loss prevention (DLP) across e
 | [`.github/`](.github/) | [`SECURITY.md`](.github/SECURITY.md) disclosure policy and GitHub Actions CI workflow |
 | [`configs/`](configs/) | `systemd` units/slices (incl. the Tier C root broker), `polkit`, `udev`, `nftables`, `i3.conf`, and `config.toml` |
 | [`scripts/`](scripts/) | Idempotent installer (`install.sh`), X11 session supervisor (`ula-x11-session`), and HUD panel |
-| [`man/`](man/) | `ula(1)` manual page (`man -l man/ula.1`; installed to `/usr/local/share/man/man1/`) |
+| [`docs/`](docs/) | User documentation, published at <https://redeifabbri.github.io/UserLevelAssistant/>; `docs/man/` holds the manual page sources |
+| [`man/`](man/) | `ula(1)`, `ulad(8)` and `ula-config(5)`, generated from `docs/man/` with `make man` (do not edit by hand) |
 | [`tests/`](tests/) | Automated helper, daemon, control-plane, and security-boundary verification suites |
 
 ---
@@ -99,7 +102,7 @@ ula ask --wait "diagnose hardware and summarize PCI devices"
 ula rollback <task-id>
 ```
 
-See `man ula` (or `man -l man/ula.1` from the source tree) for every command, option, and more examples.
+See `man ula`, `man ulad` and `man ula-config` (or `man -l man/ula.1` from the source tree) for every command and option. The full user guide is at **<https://redeifabbri.github.io/UserLevelAssistant/>**.
 
 ---
 

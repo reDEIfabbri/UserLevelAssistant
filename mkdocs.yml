@@ -1,0 +1,59 @@
+site_name: UserLevelAssistant
+site_description: An AI assistant that troubleshoots and configures Linux, with approval gates, a secret vault and no network access of its own.
+site_url: https://redeifabbri.github.io/UserLevelAssistant/
+repo_url: https://github.com/reDEIfabbri/UserLevelAssistant
+repo_name: reDEIfabbri/UserLevelAssistant
+edit_uri: edit/main/docs/
+copyright: Licensed under the Apache License, Version 2.0
+
+docs_dir: docs
+strict: true
+exclude_docs: |
+  requirements.txt
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.footer
+    - content.code.copy
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - def_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - Installation: getting-started/installation.md
+      - Your first task: getting-started/first-task.md
+  - Guide:
+      - Secrets: guide/secrets.md
+      - Approvals and rollback: guide/approvals-and-rollback.md
+      - Downloads: guide/downloads.md
+      - Watching the assistant: guide/live-view.md
+      - What the assistant may change: guide/allowing-system-changes.md
+  - Manual pages:
+      - ula(1): man/ula.1.md
+      - ulad(8): man/ulad.8.md
+      - ula-config(5): man/ula-config.5.md
+  - Security model: security.md
+  - Troubleshooting: troubleshooting.md
+  - Development: development.md

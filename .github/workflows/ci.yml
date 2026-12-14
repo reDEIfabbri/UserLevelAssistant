@@ -44,8 +44,8 @@ jobs:
       - name: Build C helpers and static Go binaries
         run: make build-helpers build-go
 
-      - name: Lint ula(1) manual page
-        run: man --warnings -E UTF-8 -l man/ula.1 >/dev/null
+      - name: Lint manual pages
+        run: for p in man/*.[0-9]; do man --warnings -E UTF-8 -l "$p" >/dev/null; done
 
       - name: Go unit tests and go vet
         run: |
@@ -59,3 +59,39 @@ jobs:
           bash ./tests/mvp_milestone1_controlplane_test.sh
           bash ./tests/security_boundary_test.sh
           bash ./tests/poc_e2e_test.sh
+
+  docs:
+    runs-on: ubuntu-24.04
+    env:
+      PANDOC_VERSION: '3.10.2'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pandoc and man-db
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends man-db
+          curl -fsSLo pandoc.deb "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-1-amd64.deb"
+          sudo dpkg -i pandoc.deb
+          rm pandoc.deb
+
+      - name: Manual pages match their Markdown sources
+        run: |
+          if ! make man-check; then
+            echo "ERROR: man/ is out of date. Run 'make man' and commit the result."
+            exit 1
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: docs/requirements.txt
+
+      - name: Build documentation site (strict)
+        run: |
+          pip install -r docs/requirements.txt
+          NO_MKDOCS_2_WARNING=1 mkdocs build --strict

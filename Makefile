@@ -37,7 +37,7 @@ TIER_C_BINS := \
 
 ALL_HELPERS := $(TIER_A_BINS) $(TIER_B_BINS) $(TIER_C_BINS)
 
-.PHONY: all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 sync watch watch-test docker-up docker-watch clean
+.PHONY: all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 sync watch watch-test docker-up docker-watch clean man man-check docs docs-serve
 
 all: build-helpers build-go
 
@@ -104,5 +104,35 @@ docker-up:
 docker-watch:
 	docker compose -f deploy/docker/docker-compose.yml watch
 
+# --- Documentation -------------------------------------------------------
+# Manual pages are written in Markdown (docs/man/NAME.SECTION.md) and shared
+# with the website; man/NAME.SECTION is generated from them with pandoc and
+# committed so that building and installing do not need pandoc.
+PANDOC   ?= pandoc
+MKDOCS   ?= mkdocs
+MAN_SRCS  := $(wildcard docs/man/*.md)
+MAN_PAGES := $(patsubst docs/man/%.md,man/%,$(MAN_SRCS))
+
+man: $(MAN_PAGES)
+
+man/%: docs/man/%.md
+	$(PANDOC) --standalone --from markdown-smart --to man --shift-heading-level-by=-1 $< -o $@
+
+# Fails if a man page is stale or does not render cleanly (used in CI).
+man-check:
+	$(MAKE) --always-make man
+	@if [ -n "$$(git status --porcelain -- man/)" ]; then \
+		git status --short -- man/; \
+		echo "man/ is out of date: run 'make man' and commit the result"; \
+		exit 1; \
+	fi
+	for p in $(MAN_PAGES); do man --warnings -E UTF-8 -l $$p >/dev/null || exit 1; done
+
+docs:
+	$(MKDOCS) build --strict
+
+docs-serve:
+	$(MKDOCS) serve
+
 clean:
-	rm -rf build
+	rm -rf build site

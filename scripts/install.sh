@@ -85,7 +85,11 @@ stage_tree() {
         printf '[WARN] build/bin/ula not built yet; run make build-go first\n'
     fi
 
-    run_cmd install -m 0644 "$SRC_DIR/man/ula.1" "$ROOT/usr/local/share/man/man1/ula.1"
+    for page in "$SRC_DIR"/man/*.[0-9]; do
+        sec="${page##*.}"
+        run_cmd install -d -m 0755 "$ROOT/usr/local/share/man/man$sec"
+        run_cmd install -m 0644 "$page" "$ROOT/usr/local/share/man/man$sec/${page##*/}"
+    done
 
     run_cmd install -m 0755 "$SRC_DIR/scripts/ula-x11-session" "$ROOT/usr/local/libexec/ula/ula-x11-session"
     run_cmd install -m 0755 "$SRC_DIR/scripts/ula-x11-panel.py" "$ROOT/usr/local/libexec/ula/ula-x11-panel.py"

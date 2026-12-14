@@ -1,0 +1,47 @@
+# Secrets
+
+Some tasks need a password or key, for example a Wi-Fi passphrase. ULA keeps these in a vault so that the AI never sees them.
+
+## Storing a secret
+
+Read the value from standard input so it does not end up in your shell history:
+
+```bash
+read -rs PSK && printf '%s' "$PSK" | ula secret set wifi_psk
+unset PSK
+```
+
+Names may contain letters, digits, `_`, `.` and `-`.
+
+List and remove secrets with:
+
+```bash
+ula secret list        # names only, values are never shown
+ula secret rm wifi_psk
+```
+
+You can also store secrets from the Web UI dashboard.
+
+## Using a secret in a task
+
+Refer to the secret by its handle:
+
+```bash
+ula ask "connect wlan0 to MyNetwork using {{ULA_SECRET:wifi_psk}}"
+```
+
+The AI plans with the handle. When the assistant writes the Wi-Fi configuration, the root helper `ula-etc-patch` replaces the handle with the real value in memory and writes the file with mode 0600. The value never passes through the AI, the logs, or the replay script.
+
+Secrets can only be placed as the password value of Wi-Fi configurations (NetworkManager connections and wpa_supplicant). A request to put a secret anywhere else is refused.
+
+## What is protected
+
+- Everything the daemon shows or stores (task output, logs, the Web UI, support bundles) is scrubbed: any stored secret value is replaced by its handle.
+- Downloads whose URL contains a secret are refused, so the AI cannot leak one through a web request.
+- The worker that runs the AI's tools runs as a separate user that cannot read the vault.
+
+## Where the vault is
+
+The vault is `/var/lib/ula/secrets.vault`, owned by the `ulad` user with mode 0600. It is **not encrypted**; it is protected by file permissions and user separation. Anyone with root on the machine can read it. Do not store secrets on a machine whose root account you do not trust.
+
+The LLM API key passed with `ulad --llm-key` and the Web UI token are kept in memory only and are not written to the vault.
