@@ -95,9 +95,12 @@ int main(int argc, char **argv) {
             pts, 128, &total_ms, &max_dev);
         if (n == 0) return ULA_EXIT_ERR;
 
-        if (!dry_run && access("/dev/uinput", W_OK) == 0) {
+        if (!dry_run) {
             int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
-            if (fd < 0) return ULA_EXIT_UNAVAIL;
+            if (fd < 0) {
+                fprintf(stderr, "UNAVAILABLE: cannot open /dev/uinput: %s\n", strerror(errno));
+                return ULA_EXIT_UNAVAIL;
+            }
             (void)ioctl(fd, UI_SET_EVBIT, EV_SYN);
             (void)ioctl(fd, UI_SET_EVBIT, EV_KEY);
             (void)ioctl(fd, UI_SET_KEYBIT, BTN_LEFT);
@@ -130,15 +133,19 @@ int main(int argc, char **argv) {
             close(fd);
         }
 
-        printf("UINPUT_OK action=%s dx=%d dy=%d points=%zu duration_ms=%d max_perp_dev=%.2f vendor=0xffff product=0x0099 seat=seat-ula\n",
-               sub, dx, dy, n, total_ms, max_dev);
+        printf("%s action=%s dx=%d dy=%d points=%zu duration_ms=%d max_perp_dev=%.2f vendor=0xffff product=0x0099 seat=seat-ula\n",
+               dry_run ? "UINPUT_DRYRUN" : "UINPUT_OK", sub, dx, dy, n, total_ms, max_dev);
         return ULA_EXIT_OK;
     }
 
     if (strcmp(sub, "click") == 0 || strcmp(sub, "scroll") == 0) {
-        printf("UINPUT_OK action=%s arg=\"%s\" vendor=0xffff product=0x0099 seat=seat-ula\n",
-               sub, argv[2]);
-        return ULA_EXIT_OK;
+        if (dry_run) {
+            printf("UINPUT_DRYRUN action=%s arg=\"%s\"\n", sub, argv[2]);
+            return ULA_EXIT_OK;
+        }
+        /* No button or wheel events are emitted yet: do not report success. */
+        fprintf(stderr, "UNAVAILABLE: '%s' is not implemented yet\n", sub);
+        return ULA_EXIT_UNAVAIL;
     }
 
     print_usage();

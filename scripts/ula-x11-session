@@ -274,6 +274,8 @@ stop_session() {
         tmux -S "$RUN_DIR/tmux.sock" kill-server >/dev/null 2>&1 || true
     fi
     rm -f "$RUN_DIR/tmux.sock" "$RUN_DIR/display"
+    # Published screen state of the stopped desktop; ula-see must not report it as current.
+    rm -f "$RUN_DIR/ula-see-cache.json" "$RUN_DIR/panel-events.log" "$RUN_DIR/tmux-pane.txt"
     echo "ULA_X11_STOPPED display=$CLIENT_DISPLAY"
 }
 

@@ -161,14 +161,21 @@ else
     fail "diagnostic workflow" "missing slice/cast/kptr scrub in $DIAG_DIR"
 fi
 
-# 6. Verify GUI accessibility + curved human-kinematics mouse arc workflow.
+# 6. GUI workflow: ula-see reports the widget list an app published (as the
+# demo control panel does); without an X server ula-gui must refuse (exit 4)
+# instead of reporting a simulated click.
+mkdir -p "$RUN_DIR/x11"
+printf 'WIDGET 1 Button "Apply" 680 260 150 34 0\n' > "$RUN_DIR/x11/ula-see-cache.json"
 GUI_RES="$($ULA_CMD --json ask --wait "gui click apply widget")"
 GUI_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$GUI_RES")"
 GUI_DIR="$LOG_DIR/tasks/$GUI_ID"
-if grep -q 'GUI_OK action=click' "$GUI_DIR/step-2.log" && grep -q 'max_perp_dev=' "$GUI_DIR/step-2.log"; then
-    pass "GUI workflow executes ula-see --widgets -> ula-gui curved arc click"
+if [ -S /tmp/.X11-unix/X99 ]; then
+    echo "  (skipping GUI refusal check: an X server is running on :99)"
+elif grep -q '^WIDGETS source=.* count=1' "$GUI_DIR/step-1.log" && grep -q '"Apply"' "$GUI_DIR/step-1.log" && \
+     grep -q 'UNAVAILABLE: cannot open X display' "$GUI_DIR/step-2.log" && ! grep -q 'GUI_OK' "$GUI_DIR/step-2.log"; then
+    pass "GUI workflow: ula-see lists the published widgets, ula-gui refuses without a display (no simulated click)"
 else
-    fail "GUI workflow" "missing GUI_OK/max_perp_dev in $GUI_DIR/step-2.log"
+    fail "GUI workflow" "unexpected output in $GUI_DIR/step-1.log / step-2.log"
 fi
 
 # 7. Verify doc-proxy workflow via ula-doc -> doc-proxy.sock.

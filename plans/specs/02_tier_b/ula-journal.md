@@ -23,6 +23,8 @@ Allows `ula` to read daemon/service and kernel logs (`NetworkManager`, `bluetoot
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
+**Implementation status (2026-12-14):** reads the newest matching lines of the text syslog (`/var/log/syslog` or `/var/log/messages`) or `--input-file`. Reading the binary systemd journal is not implemented: on journald-only hosts it exits `4`, as do `--boot`, `--since` and `--priority`.
+
 ```text
 ula-journal --unit <unit-name> [--since "<ts>"] [--lines <1..200>] [--priority emerg..info]
 ula-journal --kernel [--boot <0|-1>] [--lines <1..200>]

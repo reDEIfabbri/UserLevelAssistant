@@ -24,6 +24,8 @@ Translates `ula-see` numbered widget/OCR/SoM target IDs (or fallback coordinates
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
+**Implementation status (2026-12-14):** `click`/`double-click`/`right-click`/`hover` on `#<id>` or coordinates, `move`, `type` and `key` via XTest (pointer also via `XWarpPointer`) are implemented, plus `--dry-run` (`GUI_DRYRUN`). `drag`, `scroll`, `layout`, `mode`, `focus` and the `ula-uinput` layer are not yet: they exit `4`. Without a display every action exits `4`; `type` exits `1` if characters have no key on the keymap.
+
 ```text
 ula-gui click #<id> [--button left|middle|right]
 ula-gui double-click #<id> | right-click #<id> | hover #<id>

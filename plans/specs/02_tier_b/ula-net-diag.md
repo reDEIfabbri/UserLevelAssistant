@@ -24,6 +24,8 @@ Performs interface-bound network diagnostics without `UID 0`: ICMP echo (`ping -
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
+**Implementation status (2026-12-14):** `ifaces`, `sockets` and `ping` (ICMP datagram socket, or raw with `cap_net_raw`, TTL 1) are implemented. `arp`, `pmtud`, `dhcp-probe` and `lldp` exit `4` until implemented.
+
 ```text
 ula-net-diag ping -I <iface> [-c <1..10>] [-W <1..5>] <ipv4-literal>
 ula-net-diag arp <iface> <target-ipv4>

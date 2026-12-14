@@ -4,10 +4,12 @@
 #include <ctype.h>
 #include <dlfcn.h>
 #include <libgen.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 typedef unsigned long x11_win_t;
@@ -87,15 +89,29 @@ static const char *get_events_path(void) {
 }
 
 /* Mask password fields from widget descriptions before output */
-static void print_masked_widget(int id, const char *role, const char *label, int x, int y, int w, int h, int sensitive) {
+static void format_widget(char *dst, size_t sz, int id, const char *role, const char *label,
+                          int x, int y, int w, int h, int sensitive) {
     if (sensitive ||
         strcasestr(role, "PASSWORD") != NULL ||
         strcasestr(label, "password") != NULL ||
         strcasestr(label, "passphrase") != NULL) {
-        printf("[#%d %s \"[MASKED_SECRET_FIELD]\" (%d,%d %dx%d) sensitive]\n", id, role, x, y, w, h);
+        snprintf(dst, sz, "[#%d %s \"[MASKED_SECRET_FIELD]\" (%d,%d %dx%d) sensitive]", id, role, x, y, w, h);
     } else {
-        printf("[#%d %s \"%s\" (%d,%d %dx%d) clickable]\n", id, role, label, x, y, w, h);
+        snprintf(dst, sz, "[#%d %s \"%s\" (%d,%d %dx%d) clickable]", id, role, label, x, y, w, h);
     }
+}
+
+/* Real data is not available: say why and exit 4. Never invent a result,
+ * the assistant acts on what this helper prints. */
+__attribute__((format(printf, 1, 2)))
+static int unavailable(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    fputs("UNAVAILABLE: ", stderr);
+    vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+    va_end(ap);
+    return ULA_EXIT_UNAVAIL;
 }
 
 static int dump_x11_tree(struct x11_see_api *api, void *dpy, const char *eff_disp) {
@@ -213,11 +229,11 @@ int main(int argc, char **argv) {
     snprintf(cache_copy, sizeof(cache_copy), "%s", cache_path);
     const char *cache_dir = dirname(cache_copy);
     struct ula_landlock_rule rules[] = {
-        { "/run/ula", ula_ll_rw_mask(), 1 },
-        { "/tmp", ula_ll_rw_mask(), 1 },
+        { "/run/ula", ula_ll_ro_mask(), 1 },
+        { "/tmp", ula_ll_ro_mask(), 1 },
         { "/tmp/.X11-unix", ula_ll_rw_mask(), 1 },
-        { cache_dir, ula_ll_rw_mask(), 1 },
-        { cache_path, ula_ll_rw_mask(), 1 },
+        { cache_dir, ula_ll_ro_mask(), 1 },
+        { cache_path, ula_ll_ro_mask(), 1 },
         { "/etc", ula_ll_ro_mask(), 1 },
     };
     if (ula_sandbox_apply_landlock(rules, sizeof(rules) / sizeof(rules[0])) != 0) {
@@ -230,106 +246,89 @@ int main(int argc, char **argv) {
     }
 
     if (strcmp(mode, "--tree") == 0) {
-        int printed = dump_x11_tree(&x11, dpy, eff_disp);
-        if (dpy && x11.close_display) x11.close_display(dpy);
-        if (!printed) {
-            printf("TREE display=%s windows=2\n", eff_disp);
-            printf("[win=0x200001 title=\"ula-tmux %s\" geom=(0,0 640x700)]\n", eff_disp);
-            printf("[win=0x200002 title=\"ULA Workstation Control Panel\" geom=(640,0 640x700)]\n");
+        if (!dpy) {
+            return unavailable("cannot open X display %s (is the worker desktop running?)", eff_disp);
         }
+        int printed = dump_x11_tree(&x11, dpy, eff_disp);
+        if (x11.close_display) x11.close_display(dpy);
+        if (!printed) printf("TREE display=%s windows=0\n", eff_disp);
         return ULA_EXIT_OK;
     }
 
-    if (dpy && x11.close_display) x11.close_display(dpy);
-
     if (strcmp(mode, "--widgets") == 0) {
+        /* Widgets come only from apps that publish their real positions into
+         * the cache (today: the demo control panel). There is no generic
+         * source until AT-SPI support exists (Phase 3). */
         FILE *f = fopen(cache_path, "r");
-        if (f) {
-            char line[512];
-            int idx = 1;
-            int found = 0;
-            while (fgets(line, sizeof(line), f)) {
-                char role[64], label[128];
-                int x, y, w, h, sens = 0;
-                if (sscanf(line, "WIDGET %d %63s \"%127[^\"]\" %d %d %d %d %d",
-                           &idx, role, label, &x, &y, &w, &h, &sens) >= 7) {
-                    print_masked_widget(idx, role, label, x, y, w, h, sens);
-                    found = 1;
-                }
+        if (!f) {
+            return unavailable("no widget list at %s: only apps that publish one (the demo control panel) are supported; "
+                               "use --tree and click by coordinates", cache_path);
+        }
+        struct stat st;
+        long age = -1;
+        if (fstat(fileno(f), &st) == 0) age = (long)(time(NULL) - st.st_mtime);
+        char line[512];
+        char out[64][256];
+        int n = 0;
+        while (fgets(line, sizeof(line), f) && n < 64) {
+            char role[64], label[128];
+            int idx, x, y, w, h, sens = 0;
+            if (sscanf(line, "WIDGET %d %63s \"%127[^\"]\" %d %d %d %d %d",
+                       &idx, role, label, &x, &y, &w, &h, &sens) >= 7) {
+                format_widget(out[n++], sizeof(out[0]), idx, role, label, x, y, w, h, sens);
             }
-            fclose(f);
-            if (found) return ULA_EXIT_OK;
         }
-        print_masked_widget(1, "Button", "Apply", 680, 260, 150, 34, 0);
-        print_masked_widget(2, "ATSPI_ROLE_PASSWORD_TEXT", "Wi-Fi Passphrase", 680, 200, 220, 30, 1);
-        print_masked_widget(3, "Button", "Run Diagnostics", 850, 260, 170, 34, 0);
-        print_masked_widget(4, "Button", "Restart Audio PipeWire", 680, 310, 190, 34, 0);
-        print_masked_widget(5, "Button", "Verify & Lock Firewall", 885, 310, 190, 34, 0);
-
-        FILE *wf = fopen(cache_path, "w");
-        if (wf) {
-            fprintf(wf, "WIDGET 1 Button \"Apply\" 680 260 150 34 0\n");
-            fprintf(wf, "WIDGET 2 ATSPI_ROLE_PASSWORD_TEXT \"[MASKED_SECRET_FIELD]\" 680 200 220 30 1\n");
-            fprintf(wf, "WIDGET 3 Button \"Run Diagnostics\" 850 260 170 34 0\n");
-            fprintf(wf, "WIDGET 4 Button \"Restart Audio PipeWire\" 680 310 190 34 0\n");
-            fprintf(wf, "WIDGET 5 Button \"Verify & Lock Firewall\" 885 310 190 34 0\n");
-            fclose(wf);
+        fclose(f);
+        if (n == 0) {
+            return unavailable("widget list %s is empty", cache_path);
         }
+        printf("WIDGETS source=%s age_s=%ld count=%d\n", cache_path, age, n);
+        for (int k = 0; k < n; k++) printf("%s\n", out[k]);
         return ULA_EXIT_OK;
     }
 
     if (strcmp(mode, "--pane") == 0) {
-        FILE *pf = fopen(get_pane_path(), "r");
-        if (pf) {
-            char buf[256];
-            int lines = 0;
-            char captured[4096] = "";
-            size_t used = 0;
-            while (fgets(buf, sizeof(buf), pf) && used + strlen(buf) + 1 < sizeof(captured)) {
-                memcpy(captured + used, buf, strlen(buf));
-                used += strlen(buf);
-                captured[used] = '\0';
-                lines++;
-            }
-            fclose(pf);
-            if (lines > 0) {
-                printf("PANE tmux=/run/ula/tmux.sock lines=%d\n%s", lines, captured);
-                return ULA_EXIT_OK;
-            }
+        const char *pane_path = get_pane_path();
+        FILE *pf = fopen(pane_path, "r");
+        if (!pf) {
+            return unavailable("no terminal capture at %s (it is written after each worker step)", pane_path);
         }
-        printf("PANE tmux=/run/ula/tmux.sock lines=2\n");
-        printf("ula@ula-host:~$ status: ready\n");
-        printf("ula@ula-host:~$ _\n");
+        char buf[256];
+        int lines = 0;
+        char captured[4096] = "";
+        size_t used = 0;
+        while (fgets(buf, sizeof(buf), pf) && used + strlen(buf) + 1 < sizeof(captured)) {
+            memcpy(captured + used, buf, strlen(buf));
+            used += strlen(buf);
+            captured[used] = '\0';
+            lines++;
+        }
+        fclose(pf);
+        printf("PANE source=%s lines=%d\n%s", pane_path, lines, captured);
         return ULA_EXIT_OK;
     }
 
-    if (strcmp(mode, "--ocr") == 0) {
-        printf("OCR lang=eng words=5\n");
-        print_masked_widget(1, "OCRText", "Apply", 680, 260, 150, 34, 0);
-        return ULA_EXIT_OK;
-    }
-
-    if (strcmp(mode, "--som") == 0) {
-        printf("SOM display=%s masked_fields=1 out=/run/ula/som-latest.webp\n", eff_disp);
-        return ULA_EXIT_OK;
+    if (strcmp(mode, "--ocr") == 0 || strcmp(mode, "--som") == 0) {
+        return unavailable("%s is not implemented yet (planned for Phase 3); use --tree, --widgets or --pane", mode);
     }
 
     if (strcmp(mode, "--diff") == 0) {
-        FILE *ef = fopen(get_events_path(), "r");
+        /* Only the demo control panel logs events today. */
+        const char *events = get_events_path();
+        FILE *ef = fopen(events, "r");
+        char line[256], last[256] = "";
         if (ef) {
-            char line[256], last[256] = "";
             while (fgets(line, sizeof(line), ef)) {
                 size_t l = strlen(line);
                 while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r')) line[--l] = '\0';
                 if (l > 0) snprintf(last, sizeof(last), "%s", line);
             }
             fclose(ef);
-            if (last[0] != '\0') {
-                printf("DIFF changed=true last_event=\"%s\"\n", last);
-                return ULA_EXIT_OK;
-            }
         }
-        printf("DIFF changed=true pixels_delta=3.8%% active_win=\"ULA Workstation Control Panel\"\n");
+        if (last[0] == '\0') {
+            return unavailable("no change log at %s: only the demo control panel records events; compare two --tree outputs instead", events);
+        }
+        printf("DIFF source=%s last_event=\"%s\"\n", events, last);
         return ULA_EXIT_OK;
     }
 

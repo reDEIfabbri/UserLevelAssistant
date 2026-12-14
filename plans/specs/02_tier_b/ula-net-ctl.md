@@ -24,6 +24,8 @@ Manages non-destructive physical/virtual link operations without `UID 0`: bringi
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
+**Implementation status (2026-12-14):** `link-up`, `link-down` and `ethtool-info` (operstate) are implemented. `wifi-scan` and `sysctl-test` validate their arguments (and `--dry-run`) but exit `4` until implemented.
+
 ```text
 ula-net-ctl link-up <iface>
 ula-net-ctl link-down <iface>

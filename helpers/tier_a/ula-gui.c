@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <libgen.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,11 +66,22 @@ static void init_x11_api(struct x11_api *api) {
 static void print_usage(void) {
     fprintf(stderr,
         "Usage:\n"
-        "  ula-gui [--display :99] [--trace-kinematics] (click|double-click|right-click|hover) #<id>\n"
-        "  ula-gui [--display :99] [--trace-kinematics] drag #<id> --dx <dx> --dy <dy>\n"
-        "  ula-gui [--display :99] [--trace-kinematics] (move|click) <x> <y>\n"
-        "  ula-gui [--display :99] scroll #<id> (--down|--up) <steps>\n"
-        "  ula-gui [--display :99] (type|key|layout|mode|focus) <arg>\n");
+        "  ula-gui [--display :99] [--dry-run] [--trace-kinematics] (click|double-click|right-click|hover) #<id>\n"
+        "  ula-gui [--display :99] [--dry-run] [--trace-kinematics] (move|click) <x> <y>\n"
+        "  ula-gui [--display :99] [--dry-run] (type|key) <arg>\n"
+        "  (drag, scroll, layout, mode and focus are not implemented yet: exit 4)\n");
+}
+
+/* Real input is not possible: say why and exit 4 (never report a simulated success). */
+__attribute__((format(printf, 1, 2)))
+static int unavailable(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    fputs("UNAVAILABLE: ", stderr);
+    vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+    va_end(ap);
+    return ULA_EXIT_UNAVAIL;
 }
 
 static int is_allowed_display(const char *d) {
@@ -111,25 +123,6 @@ static int lookup_widget_box(int id, int *bx, int *by, int *bw, int *bh, char *l
         fclose(f);
     }
 
-    struct fallback_widget {
-        int id, x, y, w, h;
-        const char *label;
-    };
-    static const struct fallback_widget defaults[] = {
-        { 1, 680, 260, 150, 34, "Apply" },
-        { 2, 680, 200, 220, 30, "[MASKED_SECRET_FIELD]" },
-        { 3, 850, 260, 170, 34, "Run Diagnostics" },
-        { 4, 680, 310, 190, 34, "Restart Audio PipeWire" },
-        { 5, 885, 310, 190, 34, "Verify & Lock Firewall" },
-    };
-    for (size_t i = 0; i < sizeof(defaults) / sizeof(defaults[0]); i++) {
-        if (defaults[i].id == id) {
-            *bx = defaults[i].x; *by = defaults[i].y;
-            *bw = defaults[i].w; *bh = defaults[i].h;
-            snprintf(label, label_sz, "%s", defaults[i].label);
-            return 1;
-        }
-    }
     return 0;
 }
 
@@ -139,12 +132,12 @@ static void sleep_ms(int ms) {
     nanosleep(&ts, NULL);
 }
 
-static void send_keysym_tap(struct x11_api *api, void *dpy, const char *name, int with_shift) {
-    if (!dpy || !api->str_to_keysym || !api->keysym_to_keycode || !api->fake_key) return;
+static int send_keysym_tap(struct x11_api *api, void *dpy, const char *name, int with_shift) {
+    if (!dpy || !api->str_to_keysym || !api->keysym_to_keycode || !api->fake_key) return 0;
     x11_keysym_t ks = api->str_to_keysym(name);
-    if (ks == 0) return;
+    if (ks == 0) return 0;
     unsigned char kc = api->keysym_to_keycode(dpy, ks);
-    if (kc == 0) return;
+    if (kc == 0) return 0;
 
     unsigned char shift_kc = 0;
     if (with_shift) {
@@ -158,6 +151,7 @@ static void send_keysym_tap(struct x11_api *api, void *dpy, const char *name, in
     api->fake_key(dpy, kc, 0, 0);
     if (shift_kc) api->fake_key(dpy, shift_kc, 0, 0);
     if (api->flush) api->flush(dpy);
+    return 1;
 }
 
 static const char *map_modifier_keysym(const char *tok) {
@@ -208,7 +202,7 @@ static int send_key_chord(struct x11_api *api, void *dpy, const char *chord) {
     if (n_parts == 0) return -1;
 
     if (!dpy || !api->str_to_keysym || !api->keysym_to_keycode || !api->fake_key) {
-        return 0; /* Simulated mode */
+        return -1; /* caller checks for XTest before calling */
     }
 
     unsigned char mod_kcs[5];
@@ -252,27 +246,18 @@ static int send_key_chord(struct x11_api *api, void *dpy, const char *chord) {
     return 0;
 }
 
-static void send_char(struct x11_api *api, void *dpy, char c) {
+/* Returns 1 if the character was sent, 0 if it has no key on this keymap. */
+static int send_char(struct x11_api *api, void *dpy, char c) {
     char buf[2] = { c, '\0' };
-    if (c == ' ') {
-        send_keysym_tap(api, dpy, "space", 0);
-    } else if (c == '\n' || c == '\r') {
-        send_keysym_tap(api, dpy, "Return", 0);
-    } else if (c >= 'A' && c <= 'Z') {
-        send_keysym_tap(api, dpy, buf, 1);
-    } else if (c == '-') {
-        send_keysym_tap(api, dpy, "minus", 0);
-    } else if (c == '_') {
-        send_keysym_tap(api, dpy, "underscore", 1);
-    } else if (c == '.') {
-        send_keysym_tap(api, dpy, "period", 0);
-    } else if (c == '/') {
-        send_keysym_tap(api, dpy, "slash", 0);
-    } else if (c == ':') {
-        send_keysym_tap(api, dpy, "colon", 1);
-    } else {
-        send_keysym_tap(api, dpy, buf, 0);
-    }
+    if (c == ' ') return send_keysym_tap(api, dpy, "space", 0);
+    if (c == '\n' || c == '\r') return send_keysym_tap(api, dpy, "Return", 0);
+    if (c >= 'A' && c <= 'Z') return send_keysym_tap(api, dpy, buf, 1);
+    if (c == '-') return send_keysym_tap(api, dpy, "minus", 0);
+    if (c == '_') return send_keysym_tap(api, dpy, "underscore", 1);
+    if (c == '.') return send_keysym_tap(api, dpy, "period", 0);
+    if (c == '/') return send_keysym_tap(api, dpy, "slash", 0);
+    if (c == ':') return send_keysym_tap(api, dpy, "colon", 1);
+    return send_keysym_tap(api, dpy, buf, 0);
 }
 
 int main(int argc, char **argv) {
@@ -282,6 +267,7 @@ int main(int argc, char **argv) {
 
     const char *arg_disp = NULL;
     int trace = 0;
+    int dry_run = 0;
     int pos_idx = 1;
 
     while (pos_idx < argc && strncmp(argv[pos_idx], "--", 2) == 0) {
@@ -291,6 +277,9 @@ int main(int argc, char **argv) {
             pos_idx += 2;
         } else if (strcmp(argv[pos_idx], "--trace-kinematics") == 0) {
             trace = 1;
+            pos_idx++;
+        } else if (strcmp(argv[pos_idx], "--dry-run") == 0) {
+            dry_run = 1;
             pos_idx++;
         } else {
             break;
@@ -338,30 +327,56 @@ int main(int argc, char **argv) {
 
     const char *action = argv[pos_idx];
 
-    /* Handle keyboard/window/display actions */
-    if (strcmp(action, "type") == 0 || strcmp(action, "key") == 0 ||
-        strcmp(action, "layout") == 0 || strcmp(action, "mode") == 0 ||
-        strcmp(action, "focus") == 0) {
+    /* Not implemented: say so instead of reporting success. */
+    if (strcmp(action, "layout") == 0 || strcmp(action, "mode") == 0 ||
+        strcmp(action, "focus") == 0 || strcmp(action, "drag") == 0 ||
+        strcmp(action, "scroll") == 0) {
+        if (dpy && x11.close_display) x11.close_display(dpy);
+        return unavailable("'%s' is not implemented yet", action);
+    }
+
+    int has_xtest = dpy && x11.str_to_keysym && x11.keysym_to_keycode && x11.fake_key;
+
+    /* Keyboard actions */
+    if (strcmp(action, "type") == 0 || strcmp(action, "key") == 0) {
         if (pos_idx + 1 >= argc) {
             if (dpy && x11.close_display) x11.close_display(dpy);
             return ULA_EXIT_USAGE;
         }
         const char *arg = argv[pos_idx + 1];
-        const char *layer = dpy ? "XTEST" : "XTEST(simulated)";
-        if (dpy && strcmp(action, "type") == 0) {
+        if (dry_run) {
+            if (dpy && x11.close_display) x11.close_display(dpy);
+            printf("GUI_DRYRUN action=%s arg=\"%s\" display=%s\n", action, arg, eff_disp);
+            return ULA_EXIT_OK;
+        }
+        if (!has_xtest) {
+            if (dpy && x11.close_display) x11.close_display(dpy);
+            return unavailable(dpy ? "XTest is not available on %s" : "cannot open X display %s (is the worker desktop running?)", eff_disp);
+        }
+        int rc = ULA_EXIT_OK;
+        if (strcmp(action, "type") == 0) {
+            size_t sent = 0, skipped = 0;
             for (const char *p = arg; *p; p++) {
-                send_char(&x11, dpy, *p);
+                if (send_char(&x11, dpy, *p)) sent++;
+                else skipped++;
             }
-        } else if (strcmp(action, "key") == 0) {
+            if (x11.sync) x11.sync(dpy, 0);
+            x11.close_display(dpy);
+            if (skipped) {
+                fprintf(stderr, "GUI_PARTIAL: typed %zu of %zu characters; %zu have no key on this keymap\n",
+                        sent, sent + skipped, skipped);
+                return ULA_EXIT_ERR;
+            }
+        } else {
             if (send_key_chord(&x11, dpy, arg) != 0) {
                 fprintf(stderr, "Unknown keysym in chord '%s'\n", arg);
-                if (dpy && x11.close_display) x11.close_display(dpy);
-                return ULA_EXIT_USAGE;
+                rc = ULA_EXIT_USAGE;
             }
+            if (x11.sync) x11.sync(dpy, 0);
+            x11.close_display(dpy);
+            if (rc != ULA_EXIT_OK) return rc;
         }
-        if (dpy && x11.sync) x11.sync(dpy, 0);
-        if (dpy && x11.close_display) x11.close_display(dpy);
-        printf("GUI_OK action=%s arg=\"%s\" display=%s layer=%s\n", action, arg, eff_disp, layer);
+        printf("GUI_OK action=%s arg=\"%s\" display=%s layer=XTEST\n", action, arg, eff_disp);
         return ULA_EXIT_OK;
     }
 
@@ -373,13 +388,12 @@ int main(int argc, char **argv) {
 
     if (strcmp(action, "move") == 0 || strcmp(action, "click") == 0 ||
         strcmp(action, "double-click") == 0 || strcmp(action, "right-click") == 0 ||
-        strcmp(action, "hover") == 0 || strcmp(action, "drag") == 0 ||
-        strcmp(action, "scroll") == 0) {
+        strcmp(action, "hover") == 0) {
         if (pos_idx + 1 >= argc) {
             if (dpy && x11.close_display) x11.close_display(dpy);
             return ULA_EXIT_USAGE;
         }
-        if (strcmp(action, "move") != 0 && strcmp(action, "hover") != 0 && strcmp(action, "scroll") != 0) {
+        if (strcmp(action, "move") != 0 && strcmp(action, "hover") != 0) {
             is_click = 1;
         }
         const char *t = argv[pos_idx + 1];
@@ -387,7 +401,7 @@ int main(int argc, char **argv) {
             int wid = atoi(t + 1);
             int bx = 0, by = 0, bw = 0, bh = 0;
             if (wid <= 0 || !lookup_widget_box(wid, &bx, &by, &bw, &bh, target_label, sizeof(target_label))) {
-                fprintf(stderr, "Target widget #%d not found\n", wid);
+                fprintf(stderr, "Target widget #%d is not in %s; run ula-see --widgets first\n", wid, cache_path);
                 if (dpy && x11.close_display) x11.close_display(dpy);
                 return ULA_EXIT_ERR;
             }
@@ -411,7 +425,17 @@ int main(int argc, char **argv) {
         return ULA_EXIT_USAGE;
     }
 
-    if (dpy && x11.default_root && x11.query_pointer) {
+    int can_point = dpy && (x11.fake_motion != NULL || (x11.warp_pointer != NULL && x11.default_root != NULL));
+    if (!dry_run && !can_point) {
+        if (dpy && x11.close_display) x11.close_display(dpy);
+        return unavailable(dpy ? "neither XTest nor XWarpPointer is available on %s" : "cannot open X display %s (is the worker desktop running?)", eff_disp);
+    }
+    if (!dry_run && is_click && x11.fake_button == NULL) {
+        if (dpy && x11.close_display) x11.close_display(dpy);
+        return unavailable("clicking needs XTest, which is not available on %s", eff_disp);
+    }
+
+    if (!dry_run && dpy && x11.default_root && x11.query_pointer) {
         x11_win_t root = x11.default_root(dpy);
         x11_win_t r_ret = 0, c_ret = 0;
         int rx = 0, ry = 0, wx = 0, wy = 0;
@@ -447,8 +471,8 @@ int main(int argc, char **argv) {
         }
     }
 
-    const char *layer_used = "XTEST(simulated)";
-    if (dpy && (x11.fake_motion != NULL || (x11.warp_pointer != NULL && x11.default_root != NULL))) {
+    const char *layer_used = "none";
+    if (!dry_run) {
         x11_win_t root = x11.default_root ? x11.default_root(dpy) : 0UL;
         if (x11.fake_motion != NULL) {
             layer_used = "XTEST";
@@ -486,15 +510,12 @@ int main(int argc, char **argv) {
             }
         }
         if (x11.sync) x11.sync(dpy, 0);
-    } else if (!trace && access("/dev/uinput", W_OK) == 0 && access("/usr/local/libexec/ula/ula-uinput", X_OK) == 0) {
-        layer_used = "ula-uinput";
     }
-
     if (dpy && x11.close_display) {
         x11.close_display(dpy);
     }
 
-    printf("GUI_OK action=%s target=\"%s\" pos=(%d,%d) points=%zu duration_ms=%d max_perp_dev=%.2f layer=%s\n",
-           action, target_label, tx, ty, count, total_ms, max_dev, layer_used);
+    printf("%s action=%s target=\"%s\" pos=(%d,%d) points=%zu duration_ms=%d max_perp_dev=%.2f layer=%s\n",
+           dry_run ? "GUI_DRYRUN" : "GUI_OK", action, target_label, tx, ty, count, total_ms, max_dev, layer_used);
     return ULA_EXIT_OK;
 }

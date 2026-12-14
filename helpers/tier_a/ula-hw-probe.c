@@ -141,6 +141,11 @@ int main(int argc, char **argv) {
     }
 
     const char *mode = (argc >= 2) ? argv[1] : "--summary";
+    if (argc > 2 || (strcmp(mode, "--summary") != 0 && strcmp(mode, "--kv") != 0 &&
+                     strcmp(mode, "--kernel-advisor") != 0 && strcmp(mode, "--pci") != 0)) {
+        fprintf(stderr, "Usage: ula-hw-probe (--kv | --kernel-advisor | --pci | --summary)\n");
+        return ULA_EXIT_USAGE;
+    }
     struct utsname uts;
     if (uname(&uts) != 0) return ULA_EXIT_UNAVAIL;
 

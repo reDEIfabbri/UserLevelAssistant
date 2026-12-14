@@ -6,7 +6,7 @@ TMP_DIR="$(mktemp -d /tmp/ula-m1-test.XXXXXX)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 # Stage binaries into /tmp/ if workspace drive is mounted noexec (e.g. fuseblk/NTFS)
-if [ ! -x "$BIN_DIR/ula-see" ] || ! "$BIN_DIR/ula-see" --tree >/dev/null 2>&1; then
+if [ ! -x "$BIN_DIR/ula-hw-probe" ] || ! "$BIN_DIR/ula-hw-probe" --summary >/dev/null 2>&1; then
     mkdir -p "$TMP_DIR/bin"
     cp "$BIN_DIR/"* "$TMP_DIR/bin/"
     chmod 0755 "$TMP_DIR/bin/"*
@@ -56,15 +56,39 @@ done
 echo "=== 2. Tier A Tests (Display Isolation, Masking, Curved Mouse, Doc Proxy, Slicer, HW Probe) ==="
 export ULA_SEE_CACHE="$TMP_DIR/see-cache.txt"
 assert_exit 3 "ula-see rejects DISPLAY=:0" env DISPLAY=:0 "$BIN_DIR/ula-see" --tree
+# Helpers must not invent screen state: without real data they exit 4.
+export ULA_TMUX_PANE_FILE="$TMP_DIR/no-pane.txt" ULA_PANEL_EVENTS="$TMP_DIR/no-events.log"
+assert_exit 4 "ula-see --widgets without a published widget list is UNAVAILABLE" env DISPLAY=:99 "$BIN_DIR/ula-see" --widgets
+assert_exit 4 "ula-see --pane without a terminal capture is UNAVAILABLE" env DISPLAY=:99 "$BIN_DIR/ula-see" --pane
+assert_exit 4 "ula-see --diff without an event log is UNAVAILABLE" env DISPLAY=:99 "$BIN_DIR/ula-see" --diff
+assert_exit 4 "ula-see --ocr is UNAVAILABLE (not implemented)" env DISPLAY=:99 "$BIN_DIR/ula-see" --ocr
+assert_exit 4 "ula-see --som is UNAVAILABLE (not implemented)" env DISPLAY=:99 "$BIN_DIR/ula-see" --som
+if [ ! -S /tmp/.X11-unix/X99 ]; then
+    assert_exit 4 "ula-see --tree without an X server is UNAVAILABLE" env DISPLAY=:99 "$BIN_DIR/ula-see" --tree
+    assert_exit 4 "ula-gui click without an X server is UNAVAILABLE" env DISPLAY=:99 "$BIN_DIR/ula-gui" click 10 10
+    assert_exit 4 "ula-gui key without an X server is UNAVAILABLE" env DISPLAY=:99 "$BIN_DIR/ula-gui" key Mod+d
+fi
+[ -f "$ULA_SEE_CACHE" ] && { echo "[FAIL] ula-see wrote a widget cache"; FAIL=$((FAIL + 1)); }
+# A published widget list (what the demo control panel writes) is reported, with secrets masked.
+printf 'WIDGET 1 Button "Apply" 680 260 150 34 0\nWIDGET 2 ATSPI_ROLE_PASSWORD_TEXT "Wi-Fi Passphrase" 680 200 220 30 1\n' > "$ULA_SEE_CACHE"
 WIDGET_OUT="$(env DISPLAY=:99 "$BIN_DIR/ula-see" --widgets)"
-echo "$WIDGET_OUT" | grep -q '\[MASKED_SECRET_FIELD\]'
-echo "[PASS] ula-see masks ATSPI_ROLE_PASSWORD_TEXT"
-PASS=$((PASS + 1))
+if echo "$WIDGET_OUT" | grep -q '\[MASKED_SECRET_FIELD\]' && echo "$WIDGET_OUT" | grep -q "^WIDGETS source=$ULA_SEE_CACHE age_s=[0-9]* count=2" && \
+   ! echo "$WIDGET_OUT" | grep -q "Passphrase"; then
+    echo "[PASS] ula-see reports the published widget list and masks ATSPI_ROLE_PASSWORD_TEXT"
+    PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-see published widget list: $WIDGET_OUT"
+    FAIL=$((FAIL + 1))
+fi
 
 assert_exit 3 "ula-gui rejects DISPLAY=:0" env DISPLAY=:0 "$BIN_DIR/ula-gui" move 200 200
-env DISPLAY=:99 "$BIN_DIR/ula-gui" key Mod+d | grep -q "GUI_OK action=key"
-echo "[PASS] ula-gui key chord Mod+d works"
+env DISPLAY=:99 "$BIN_DIR/ula-gui" --dry-run key Mod+d | grep -q "GUI_DRYRUN action=key"
+echo "[PASS] ula-gui key chord Mod+d accepted (dry run)"
 PASS=$((PASS + 1))
+for act in layout mode focus drag scroll; do
+    assert_exit 4 "ula-gui $act is UNAVAILABLE (not implemented)" env DISPLAY=:99 "$BIN_DIR/ula-gui" "$act" x
+done
+assert_exit 1 "ula-gui refuses a widget id that is not in the published list" env DISPLAY=:99 "$BIN_DIR/ula-gui" --dry-run click '#9'
 
 assert_exit 3 "ula-launch rejects DISPLAY=:0" env DISPLAY=:0 "$BIN_DIR/ula-launch" --dry-run run xterm
 assert_exit 3 "ula-launch blocks bash" "$BIN_DIR/ula-launch" run bash
@@ -77,8 +101,8 @@ if command -v xterm >/dev/null 2>&1; then
     echo "[PASS] ula-launch --dry-run resolves /usr/bin/xterm"
     PASS=$((PASS + 1))
 fi
-TRACE_OUT="$(env DISPLAY=:99 "$BIN_DIR/ula-gui" --trace-kinematics click '#1')"
-echo "$TRACE_OUT" | grep -q "GUI_OK"
+TRACE_OUT="$(env DISPLAY=:99 "$BIN_DIR/ula-gui" --dry-run --trace-kinematics click '#1')"
+echo "$TRACE_OUT" | grep -q 'GUI_DRYRUN action=click target="Apply"'
 python3 -c '
 import sys, re, math
 txt = sys.stdin.read()
@@ -182,6 +206,21 @@ assert_exit 2 "ula-net-diag rejects non-IPv4 ping target (no DNS, on-link only)"
 assert_exit 3 "ula-net-ctl blocks netfilter action" "$BIN_DIR/ula-net-ctl" nft-flush eth0
 assert_exit 3 "ula-net-ctl blocks non-whitelisted sysctl" "$BIN_DIR/ula-net-ctl" sysctl-test kernel.dmesg_restrict 0
 assert_ok "ula-net-ctl allows whitelisted sysctl dry-run" "$BIN_DIR/ula-net-ctl" sysctl-test net.ipv4.ip_forward 1 --dry-run
+assert_exit 4 "ula-net-ctl sysctl-test is UNAVAILABLE (not implemented)" "$BIN_DIR/ula-net-ctl" sysctl-test net.ipv4.ip_forward 1
+assert_exit 4 "ula-net-ctl wifi-scan is UNAVAILABLE (not implemented)" "$BIN_DIR/ula-net-ctl" wifi-scan lo
+"$BIN_DIR/ula-net-ctl" ethtool-info lo | grep -q "^ETHTOOL iface=lo operstate="
+echo "[PASS] ula-net-ctl ethtool-info reads operstate under Landlock"
+PASS=$((PASS + 1))
+assert_exit 4 "ula-net-diag pmtud is UNAVAILABLE (not implemented)" "$BIN_DIR/ula-net-diag" pmtud -I lo 127.0.0.1
+PING_RC=0; PING_OUT="$("$BIN_DIR/ula-net-diag" ping -I lo -c 1 -W 1 127.0.0.1 2>&1)" || PING_RC=$?
+if { [ "$PING_RC" -eq 0 ] && echo "$PING_OUT" | grep -q "ttl=1 tx=1 rx=1"; } || \
+   { [ "$PING_RC" -eq 4 ] && echo "$PING_OUT" | grep -q "UNAVAILABLE: no ICMP socket"; }; then
+    echo "[PASS] ula-net-diag ping sends a real TTL-1 echo (or reports no ICMP socket)"
+    PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-net-diag ping: rc=$PING_RC $PING_OUT"
+    FAIL=$((FAIL + 1))
+fi
 
 printf "2026-11-18 NetworkManager[500]: wlan0 connected\n2026-11-18 sshd[900]: Failed password\n" > "$TMP_DIR/journal.txt"
 assert_exit 3 "ula-journal blocks sshd unit" "$BIN_DIR/ula-journal" --unit sshd.service
@@ -190,6 +229,16 @@ JOUT="$("$BIN_DIR/ula-journal" --unit NetworkManager --input-file "$TMP_DIR/jour
 echo "$JOUT" | grep -q "NetworkManager" && ! echo "$JOUT" | grep -q "sshd"
 echo "[PASS] ula-journal filters auth/sshd entries"
 PASS=$((PASS + 1))
+for i in 1 2 3; do echo "2026-11-18 kernel: line $i"; done >> "$TMP_DIR/journal.txt"
+JOUT="$("$BIN_DIR/ula-journal" --kernel --lines 2 --input-file "$TMP_DIR/journal.txt")"
+if [ "$(echo "$JOUT" | grep -c 'kernel: line')" -eq 2 ] && echo "$JOUT" | grep -q "kernel: line 3" && ! echo "$JOUT" | grep -q "NetworkManager"; then
+    echo "[PASS] ula-journal --kernel returns the newest kernel lines only"
+    PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-journal --kernel: $JOUT"
+    FAIL=$((FAIL + 1))
+fi
+assert_exit 4 "ula-journal --boot is UNAVAILABLE (not ignored)" "$BIN_DIR/ula-journal" --kernel --boot 0 --input-file "$TMP_DIR/journal.txt"
 
 assert_exit 3 "ula-svc blocks protected ulad.service" "$BIN_DIR/ula-svc" restart ulad.service
 assert_exit 3 "ula-svc blocks protected nftables.service" "$BIN_DIR/ula-svc" stop nftables.service
@@ -213,9 +262,10 @@ assert_exit 3 "ula-uinput refuses keyboard type (VT console reach)" "$BIN_DIR/ul
 assert_exit 3 "ula-uinput refuses keyboard key" "$BIN_DIR/ula-uinput" key KEY_SYSRQ --dry-run
 assert_exit 3 "ula-uinput blocks /dev/input/event* arg" "$BIN_DIR/ula-uinput" move /dev/input/event0 10
 UOUT="$("$BIN_DIR/ula-uinput" curve-move 320 140 --dry-run)"
-echo "$UOUT" | grep -q "vendor=0xffff product=0x0099 seat=seat-ula"
+echo "$UOUT" | grep -q "^UINPUT_DRYRUN .*vendor=0xffff product=0x0099 seat=seat-ula"
 echo "[PASS] ula-uinput enforces seat-ula curve-move"
 PASS=$((PASS + 1))
+assert_exit 4 "ula-uinput click is UNAVAILABLE (not implemented)" "$BIN_DIR/ula-uinput" click left
 
 echo "=== 4. Tier C Blind Secret, Snapshot & Package Cascade Guard Tests ==="
 mkdir -p "$TMP_DIR/etc/NetworkManager/system-connections" "$TMP_DIR/etc/ula" "$TMP_DIR/git"

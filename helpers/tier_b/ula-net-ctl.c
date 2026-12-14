@@ -88,6 +88,8 @@ int main(int argc, char **argv) {
 
     struct ula_landlock_rule rules[] = {
         { "/sys/class/net", ula_ll_ro_mask(), 0 },
+        /* /sys/class/net/<iface> links into /sys/devices; Landlock checks the resolved path */
+        { "/sys/devices", ula_ll_ro_mask(), 1 },
         { "/proc/sys/net/ipv4", ula_ll_rw_mask(), 1 },
         { "/proc/sys/net/core", ula_ll_rw_mask(), 1 },
     };
@@ -110,7 +112,10 @@ int main(int argc, char **argv) {
         char oper_path[128], oper[64] = "unknown";
         snprintf(oper_path, sizeof(oper_path), "/sys/class/net/%s/operstate", argv[2]);
         FILE *f = fopen(oper_path, "r");
-        if (!f) return ULA_EXIT_ERR;
+        if (!f) {
+            fprintf(stderr, "cannot read %s: %s\n", oper_path, strerror(errno));
+            return ULA_EXIT_ERR;
+        }
         if (fgets(oper, sizeof(oper), f)) {
             size_t l = strlen(oper);
             if (l > 0 && oper[l - 1] == '\n') oper[l - 1] = '\0';
@@ -142,6 +147,8 @@ int main(int argc, char **argv) {
         return ULA_EXIT_OK;
     }
 
-    printf("NET_OK action=%s target=%s\n", sub, argv[2]);
-    return ULA_EXIT_OK;
+    /* wifi-scan and sysctl-test pass validation (and --dry-run) but are not
+     * implemented: never report a success that did not happen. */
+    fprintf(stderr, "UNAVAILABLE: '%s' is not implemented yet\n", sub);
+    return ULA_EXIT_UNAVAIL;
 }

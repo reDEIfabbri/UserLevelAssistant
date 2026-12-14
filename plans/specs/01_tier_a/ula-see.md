@@ -24,6 +24,8 @@ Implements `ula`'s 4-tier progressive display perception pipeline strictly over 
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
+**Implementation status (2026-12-14):** `--tree` (live X11 window list) and `--pane` (tmux capture written by the worker) are implemented. `--widgets` and `--diff` only report what an app publishes (today the demo control panel's widget cache and event log, with `source=` and `age_s=`). `--ocr`, `--som` and AT-SPI widget discovery are Phase 3. Anything without real data exits `4` (`UNAVAILABLE`); there are no built-in fallback screens.
+
 ```text
 ula-see --tree [--json]
 ula-see --widgets [--win <id>] [--max-nodes 120]

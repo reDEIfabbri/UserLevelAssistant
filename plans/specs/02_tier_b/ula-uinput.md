@@ -24,6 +24,8 @@ Creates a kernel-level virtual relative **mouse** (no keyboard) via `/dev/uinput
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
+**Implementation status (2026-12-14):** relative pointer motion (`move`, `curve-move`) is implemented; `click` and `scroll` exit `4` until button and wheel events are emitted. Note that Xvfb has no evdev input, so uinput events do not reach `:99`; `ula-gui` (XTest) is the working input path there.
+
 ```text
 ula-uinput move <dx> <dy>
 ula-uinput curve-move <dx> <dy> [--target-width <W>]

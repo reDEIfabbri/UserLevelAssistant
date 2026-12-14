@@ -31,20 +31,25 @@ static int line_contains_auth_or_secret(const char *line) {
            strstr(line, "pam_unix") != NULL;
 }
 
-static int read_filtered_file(const char *path, const char *unit, int max_lines) {
+/* Prints the LAST max_lines matching lines (newest), scrubbed. Returns the
+ * number printed, or -1 if the file cannot be opened. */
+static int read_filtered_file(const char *path, const char *unit, int kernel, int max_lines) {
     FILE *f = fopen(path, "r");
-    if (!f) return 0;
-    char buf[1024], scrubbed[1024];
-    int count = 0;
-    while (fgets(buf, sizeof(buf), f) && count < max_lines) {
+    if (!f) return -1;
+    static char ring[200][1024];
+    char buf[1024];
+    long total = 0;
+    while (fgets(buf, sizeof(buf), f)) {
         if (line_contains_auth_or_secret(buf)) continue;
         if (unit && strstr(buf, unit) == NULL) continue;
-        ula_scrub_kptr_line(buf, scrubbed, sizeof(scrubbed));
-        fputs(scrubbed, stdout);
-        count++;
+        if (kernel && strstr(buf, "kernel:") == NULL) continue;
+        ula_scrub_kptr_line(buf, ring[total % max_lines], sizeof(ring[0]));
+        total++;
     }
     fclose(f);
-    return count;
+    long first = total > max_lines ? total - max_lines : 0;
+    for (long k = first; k < total; k++) fputs(ring[k % max_lines], stdout);
+    return (int)(total - first);
 }
 
 int main(int argc, char **argv) {
@@ -74,8 +79,9 @@ int main(int argc, char **argv) {
             if (lines <= 0 || lines > 200) return ULA_EXIT_USAGE;
         } else if (strcmp(argv[i], "--boot") == 0 || strcmp(argv[i], "--since") == 0 ||
                    strcmp(argv[i], "--priority") == 0) {
-            if (i + 1 >= argc) return ULA_EXIT_USAGE;
-            i++;
+            /* Text logs carry no boot IDs or priorities: refuse rather than ignore. */
+            fprintf(stderr, "UNAVAILABLE: %s is not supported yet (ula-journal reads text logs only)\n", argv[i]);
+            return ULA_EXIT_UNAVAIL;
         } else if (strcmp(argv[i], "--input-file") == 0) {
             if (i + 1 >= argc) return ULA_EXIT_USAGE;
             input_file = argv[++i];
@@ -108,21 +114,29 @@ int main(int argc, char **argv) {
         return ULA_EXIT_ERR;
     }
 
+    int emitted;
+    const char *source = input_file;
     if (input_file) {
-        FILE *f = fopen(input_file, "r");
-        if (!f) return ULA_EXIT_ERR;
-        fclose(f);
-        (void)read_filtered_file(input_file, unit, lines);
-        return ULA_EXIT_OK;
+        emitted = read_filtered_file(input_file, unit, kernel, lines);
+        if (emitted < 0) {
+            fprintf(stderr, "cannot read %s\n", input_file);
+            return ULA_EXIT_ERR;
+        }
+    } else {
+        const char *candidates[] = { "/var/log/syslog", "/var/log/messages", NULL };
+        emitted = -1;
+        for (int i = 0; candidates[i] != NULL && emitted < 0; i++) {
+            emitted = read_filtered_file(candidates[i], unit, kernel, lines);
+            source = candidates[i];
+        }
+        if (emitted < 0) {
+            fprintf(stderr, "UNAVAILABLE: no text system log (/var/log/syslog, /var/log/messages); this host "
+                            "probably logs only to the systemd journal, which ula-journal cannot read yet\n");
+            return ULA_EXIT_UNAVAIL;
+        }
     }
 
-    const char *candidates[] = { "/var/log/syslog", "/var/log/messages", "/var/log/dpkg.log", NULL };
-    int emitted = 0;
-    for (int i = 0; candidates[i] != NULL && emitted < lines; i++) {
-        emitted += read_filtered_file(candidates[i], unit, lines - emitted);
-    }
-
-    printf("JOURNAL_OK scope=%s emitted=%d max_lines=%d auth_filter=active(authpriv,sshd,sudo,polkitd,ulad,human_uid_excluded)\n",
-           unit ? unit : "kernel", emitted, lines);
+    printf("JOURNAL_OK source=%s scope=%s emitted=%d max_lines=%d auth_filter=active(authpriv,sshd,sudo,polkitd,ulad,human_uid_excluded)\n",
+           source, unit ? unit : "kernel", emitted, lines);
     return ULA_EXIT_OK;
 }

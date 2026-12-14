@@ -28,6 +28,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
    - `2` — Invalid CLI arguments / schema rejection / unknown flag
    - `3` — Security boundary / hardcoded denylist / policy violation (logged as security audit event)
    - `4` — Prerequisite / platform backend unavailable (e.g., Landlock unsupported on ancient kernel, AT-SPI2 bus offline)
+   - **Never invent a result.** The assistant acts on what a helper prints, so a helper that cannot get real data (no X display, no doc proxy, a subcommand that is specified but not implemented yet) prints `UNAVAILABLE: <reason>` on stderr and exits `4`. No canned fallback output, no success for work that was not done; test fixtures are supplied by the tests (e.g. a published widget list), not built into the helper. `--dry-run` output is labelled `*_DRYRUN`, never `*_OK`. `internal/context/prompt_tools_test.go` checks that every subcommand advertised in the prompt is accepted by the built helper and that unknown subcommands are rejected.
 3. **Layer 3 DLP & Output Discipline**:
    - No binary prints raw vault secrets, PEM private key blocks, or environment tokens.
    - All helper stdout/stderr flows back through `ulad`'s Layer 3 Pre-Flight DLP Scrubber and deterministic `> 30`-line slicer (`step-N.log` + `ula-slice`).

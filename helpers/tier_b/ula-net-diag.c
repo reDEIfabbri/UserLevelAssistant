@@ -6,10 +6,14 @@
 #include <errno.h>
 #include <linux/capability.h>
 #include <net/if.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 static void print_usage(void) {
@@ -134,6 +138,94 @@ static int cmd_sockets(void) {
     return ULA_EXIT_OK;
 }
 
+static uint16_t icmp_checksum(const unsigned char *b, size_t n) {
+    uint32_t sum = 0;
+    for (size_t i = 0; i + 1 < n; i += 2) sum += (uint32_t)((b[i] << 8) | b[i + 1]);
+    if (n & 1) sum += (uint32_t)(b[n - 1] << 8);
+    while (sum >> 16) sum = (sum & 0xffff) + (sum >> 16);
+    return (uint16_t)~sum;
+}
+
+static double now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
+/* ICMP echo with TTL 1: only on-link hosts and the gateway can answer, and the
+ * egress firewall drops any other worker ICMP (see 90-ula-egress.nft). */
+static int cmd_ping(const char *iface, const char *target, int count, int wait_s) {
+    struct sockaddr_in dst;
+    memset(&dst, 0, sizeof(dst));
+    dst.sin_family = AF_INET;
+    if (inet_pton(AF_INET, target, &dst.sin_addr) != 1) return ULA_EXIT_USAGE;
+
+    int raw = 0;
+    int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP); /* net.ipv4.ping_group_range */
+    if (s < 0) {
+        s = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);  /* needs cap_net_raw */
+        raw = 1;
+    }
+    if (s < 0) {
+        fprintf(stderr, "UNAVAILABLE: no ICMP socket (%s): ping_group_range excludes this user and cap_net_raw is not set\n",
+                strerror(errno));
+        return ULA_EXIT_UNAVAIL;
+    }
+    int ttl = 1;
+    if (setsockopt(s, IPPROTO_IP, IP_TTL, &ttl, sizeof(ttl)) != 0 ||
+        setsockopt(s, SOL_SOCKET, SO_BINDTODEVICE, iface, (socklen_t)strlen(iface) + 1) != 0) {
+        fprintf(stderr, "cannot bind ICMP socket to %s: %s\n", iface, strerror(errno));
+        close(s);
+        return ULA_EXIT_ERR;
+    }
+
+    uint16_t ident = (uint16_t)(getpid() & 0xffff); /* the kernel picks it for datagram sockets */
+    int tx = 0, rx = 0;
+    double rtt_sum = 0.0;
+    for (int seq = 1; seq <= count; seq++) {
+        unsigned char pkt[16] = { 8, 0, 0, 0, (unsigned char)(ident >> 8), (unsigned char)ident,
+                                  (unsigned char)(seq >> 8), (unsigned char)seq };
+        uint16_t ck = icmp_checksum(pkt, sizeof(pkt));
+        pkt[2] = (unsigned char)(ck >> 8);
+        pkt[3] = (unsigned char)ck;
+        double t0 = now_ms();
+        if (sendto(s, pkt, sizeof(pkt), 0, (struct sockaddr *)&dst, sizeof(dst)) < 0) {
+            fprintf(stderr, "send failed: %s\n", strerror(errno));
+            break;
+        }
+        tx++;
+        for (;;) {
+            int left = wait_s * 1000 - (int)(now_ms() - t0);
+            if (left <= 0) break;
+            struct pollfd pfd = { s, POLLIN, 0 };
+            if (poll(&pfd, 1, left) <= 0) break;
+            unsigned char buf[512];
+            struct sockaddr_in from;
+            socklen_t fl = sizeof(from);
+            ssize_t n = recvfrom(s, buf, sizeof(buf), 0, (struct sockaddr *)&from, &fl);
+            if (n <= 0) break;
+            size_t off = 0;
+            if (raw) off = (size_t)(buf[0] & 0x0f) * 4; /* skip the IP header */
+            if ((size_t)n < off + 8 || from.sin_addr.s_addr != dst.sin_addr.s_addr) continue;
+            unsigned char *ic = buf + off;
+            int rseq = (ic[6] << 8) | ic[7];
+            if (ic[0] == 0 && rseq == seq) {
+                rx++;
+                rtt_sum += now_ms() - t0;
+                break;
+            }
+        }
+    }
+    close(s);
+    if (rx > 0) {
+        printf("PING iface=%s target=%s ttl=1 tx=%d rx=%d rtt_ms=%.1f\n", iface, target, tx, rx, rtt_sum / rx);
+        return ULA_EXIT_OK;
+    }
+    printf("PING iface=%s target=%s ttl=1 tx=%d rx=0 note=\"no reply; TTL 1 only reaches hosts on this link and the gateway\"\n",
+           iface, target, tx);
+    return ULA_EXIT_ERR;
+}
+
 int main(int argc, char **argv) {
     if (ula_sandbox_init_no_new_privs() != 0) {
         return ULA_EXIT_ERR;
@@ -148,6 +240,7 @@ int main(int argc, char **argv) {
     const char *target = NULL;
     int dry_run = 0;
     int no_iface = 0;
+    int count = 3, wait_s = 2;
 
     if (strcmp(sub, "ifaces") == 0 || strcmp(sub, "status") == 0 || strcmp(sub, "sockets") == 0) {
         no_iface = 1;
@@ -159,8 +252,12 @@ int main(int argc, char **argv) {
         for (int i = 2; i < argc; i++) {
             if (strcmp(argv[i], "-I") == 0 && i + 1 < argc) {
                 iface = argv[++i];
-            } else if ((strcmp(argv[i], "-c") == 0 || strcmp(argv[i], "-W") == 0) && i + 1 < argc) {
-                i++;
+            } else if (strcmp(argv[i], "-c") == 0 && i + 1 < argc) {
+                count = atoi(argv[++i]);
+                if (count < 1 || count > 10) return ULA_EXIT_USAGE;
+            } else if (strcmp(argv[i], "-W") == 0 && i + 1 < argc) {
+                wait_s = atoi(argv[++i]);
+                if (wait_s < 1 || wait_s > 5) return ULA_EXIT_USAGE;
             } else if (strcmp(argv[i], "--dry-run") == 0) {
                 dry_run = 1;
             } else if (argv[i][0] != '-') {
@@ -243,31 +340,11 @@ int main(int argc, char **argv) {
     }
 
     if (strcmp(sub, "ping") == 0) {
-        char state[32], rx[64], tx[64], path[512];
-        snprintf(path, sizeof(path), "/sys/class/net/%s/operstate", iface);
-        read_small(path, state, sizeof(state), "unknown");
-        snprintf(path, sizeof(path), "/sys/class/net/%s/statistics/rx_bytes", iface);
-        read_small(path, rx, sizeof(rx), "0");
-        snprintf(path, sizeof(path), "/sys/class/net/%s/statistics/tx_bytes", iface);
-        read_small(path, tx, sizeof(tx), "0");
-
-        int s = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
-        const char *sock_mode = "SOCK_RAW_ICMP(ready)";
-        if (s < 0) {
-            s = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
-            sock_mode = (s >= 0) ? "SOCK_DGRAM_ICMP(ready)" : "SYSFS_COUNTER_FALLBACK";
-        }
-        if (s >= 0) {
-            int ttl = 1; /* on-link only; see 90-ula-egress.nft */
-            (void)setsockopt(s, IPPROTO_IP, IP_TTL, &ttl, sizeof(ttl));
-            (void)setsockopt(s, SOL_SOCKET, SO_BINDTODEVICE, iface, (socklen_t)strlen(iface) + 1);
-            close(s);
-        }
-        printf("PING iface=%s target=%s operstate=%s rx_bytes=%s tx_bytes=%s socket=%s\n",
-               iface, target, state, rx, tx, sock_mode);
-        return ULA_EXIT_OK;
+        return cmd_ping(iface, target, count, wait_s);
     }
 
-    printf("NET_DIAG sub=%s iface=%s target=%s status=ready\n", sub, iface, target ? target : "-");
-    return ULA_EXIT_OK;
+    /* arp, pmtud, dhcp-probe and lldp pass validation (and --dry-run) but are
+     * not implemented: never report a result that was not measured. */
+    fprintf(stderr, "UNAVAILABLE: '%s' is not implemented yet\n", sub);
+    return ULA_EXIT_UNAVAIL;
 }
