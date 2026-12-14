@@ -179,7 +179,7 @@ if [ -z "$DESTDIR" ]; then
 
     if [ "$DRY_RUN" -eq 1 ]; then
         run_cmd setcap cap_syslog=ep "$LIBEXEC/ula-dmesg"
-        run_cmd setcap cap_sys_rawio=ep "$LIBEXEC/ula-pci-diag"
+        run_cmd setcap cap_sys_admin=ep "$LIBEXEC/ula-pci-diag"
         run_cmd setcap cap_net_raw,cap_net_bind_service=ep "$LIBEXEC/ula-net-diag"
         run_cmd setcap cap_net_admin=ep "$LIBEXEC/ula-net-ctl"
         run_cmd setcap cap_sys_ptrace,cap_dac_read_search=ep "$LIBEXEC/ula-sock-diag"
@@ -188,7 +188,7 @@ if [ -z "$DESTDIR" ]; then
         run_cmd setfacl -m u:ula:rx "$LIBEXEC/ula-journal" "$LIBEXEC/ula-uinput"
     else
         [ ! -x "$LIBEXEC/ula-dmesg" ] || setcap cap_syslog=ep "$LIBEXEC/ula-dmesg" || true
-        [ ! -x "$LIBEXEC/ula-pci-diag" ] || setcap cap_sys_rawio=ep "$LIBEXEC/ula-pci-diag" || true
+        [ ! -x "$LIBEXEC/ula-pci-diag" ] || setcap cap_sys_admin=ep "$LIBEXEC/ula-pci-diag" || true
         [ ! -x "$LIBEXEC/ula-net-diag" ] || setcap cap_net_raw,cap_net_bind_service=ep "$LIBEXEC/ula-net-diag" || true
         [ ! -x "$LIBEXEC/ula-net-ctl" ] || setcap cap_net_admin=ep "$LIBEXEC/ula-net-ctl" || true
         [ ! -x "$LIBEXEC/ula-sock-diag" ] || setcap cap_sys_ptrace,cap_dac_read_search=ep "$LIBEXEC/ula-sock-diag" || true

@@ -18,7 +18,18 @@ static void print_usage(void) {
 static int inspect_pci_bdf(const char *bdf) {
     char cfg_path[256];
     snprintf(cfg_path, sizeof(cfg_path), "/sys/bus/pci/devices/%s/config", bdf);
+    /* The kernel returns more than the 64-byte header only if the file was
+     * opened with CAP_SYS_ADMIN (it checks the opener's credentials), so
+     * the capability is effective for this open() alone, then dropped
+     * before any data is read or parsed. */
+    if (ula_sandbox_set_effective_caps(1ULL << CAP_SYS_ADMIN) != 0) return ULA_EXIT_UNAVAIL;
     int fd = open(cfg_path, O_RDONLY | O_CLOEXEC);
+    int open_errno = errno;
+    if (ula_sandbox_set_effective_caps(0) != 0) {
+        if (fd >= 0) close(fd);
+        return ULA_EXIT_UNAVAIL;
+    }
+    errno = open_errno;
     if (fd < 0) {
         fprintf(stderr, "Cannot open %s RO: %s\n", cfg_path, strerror(errno));
         return (errno == ENOENT) ? ULA_EXIT_ERR : ULA_EXIT_UNAVAIL;
@@ -36,7 +47,7 @@ static int inspect_pci_bdf(const char *bdf) {
     uint16_t vendor = (uint16_t)(cfg[0] | (cfg[1] << 8));
     uint16_t device = (uint16_t)(cfg[2] | (cfg[3] << 8));
     uint8_t  rev    = cfg[8];
-    const char *ext_note = (n >= 4096) ? "4096B(ext)" : "256B(std-cap_sys_rawio-required-for-ext)";
+    const char *ext_note = (n >= 4096) ? "4096B(ext)" : (n >= 256) ? "256B(std; extended space needs cap_sys_admin)" : "64B(header only; install cap_sys_admin for more)";
 
     /* Walk standard PCI capabilities to find PCIe capability (ID 0x10) */
     int pcie_cap = -1;
@@ -106,12 +117,12 @@ int main(int argc, char **argv) {
         return ULA_EXIT_USAGE;
     }
 
-    if (ula_sandbox_keep_only_caps(1ULL << CAP_SYS_RAWIO) != 0) {
-
+    /* Keep CAP_SYS_ADMIN permitted but not effective; inspect_pci_bdf
+     * raises it only around open(). seccomp below is installed first and
+     * denies what the capability would otherwise unlock. */
+    if (ula_sandbox_keep_only_caps(1ULL << CAP_SYS_ADMIN) != 0 || ula_sandbox_set_effective_caps(0) != 0) {
         fprintf(stderr, "SANDBOX_DENY: failed to drop unneeded capabilities\n");
-
         return ULA_EXIT_UNAVAIL;
-
     }
 
     struct ula_landlock_rule rules[] = {
@@ -121,7 +132,8 @@ int main(int argc, char **argv) {
     if (ula_sandbox_apply_landlock(rules, sizeof(rules) / sizeof(rules[0])) != 0) {
         return ULA_EXIT_UNAVAIL;
     }
-    if (ula_sandbox_install_seccomp(ULA_SECCOMP_DENY_EXECVE | ULA_SECCOMP_DENY_NET_ALL) != 0) {
+    if (ula_sandbox_install_seccomp(ULA_SECCOMP_DENY_EXECVE | ULA_SECCOMP_DENY_NET_ALL |
+                                    ULA_SECCOMP_DENY_PTRACE | ULA_SECCOMP_DENY_ADMIN) != 0) {
         return ULA_EXIT_ERR;
     }
 

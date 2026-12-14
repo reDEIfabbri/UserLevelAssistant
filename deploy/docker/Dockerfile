@@ -66,7 +66,7 @@ RUN chmod 0755 /usr/local/sbin/ulad /usr/local/sbin/ula-worker /usr/local/sbin/u
     && chmod 2750 /usr/local/libexec/ula/ula-uinput /usr/local/libexec/ula/ula-journal \
     && { setfacl -m u:ula:rx /usr/local/libexec/ula/ula-uinput /usr/local/libexec/ula/ula-journal || true; } \
     && { setcap cap_syslog=ep /usr/local/libexec/ula/ula-dmesg || true; } \
-    && { setcap cap_sys_rawio=ep /usr/local/libexec/ula/ula-pci-diag || true; } \
+    && { setcap cap_sys_admin=ep /usr/local/libexec/ula/ula-pci-diag || true; } \
     && { setcap cap_net_raw,cap_net_bind_service=ep /usr/local/libexec/ula/ula-net-diag || true; } \
     && { setcap cap_net_admin=ep /usr/local/libexec/ula/ula-net-ctl || true; } \
     && { setcap cap_sys_ptrace,cap_dac_read_search=ep /usr/local/libexec/ula/ula-sock-diag || true; } \

@@ -25,6 +25,10 @@
  * /proc/<pid>/fd and readlink() entries but cannot open environ, mem, or any
  * other regular file (ENOTDIR). */
 #define ULA_SECCOMP_OPEN_DIRS_ONLY   (1U << 8)
+/* Deny what CAP_SYS_ADMIN (and similar) would unlock: mount/namespace,
+ * bpf/perf, module and kexec loading, reboot/swap, port I/O, handle opens.
+ * For helpers that hold such a capability for a narrow step only. */
+#define ULA_SECCOMP_DENY_ADMIN       (1U << 9)
 
 /* Landlock rule descriptor */
 struct ula_landlock_rule {

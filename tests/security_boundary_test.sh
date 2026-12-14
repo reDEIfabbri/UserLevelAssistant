@@ -309,6 +309,14 @@ if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
 else
     fail "seccomp OPEN_DIRS_ONLY" "${ODO_OUT:-could not compile tests/c/open_dirs_only.c}"
 fi
+DA_BIN="$WORK_DIR/deny_admin"
+if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
+        "$ROOT_DIR/tests/c/deny_admin.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \
+        -o "$DA_BIN" -lm -ldl && DA_OUT="$("$DA_BIN" 2>&1)"; then
+    pass "seccomp DENY_ADMIN: namespaces, mount, bpf, modules, handle opens refused (ula-pci-diag holds CAP_SYS_ADMIN for open() only)"
+else
+    fail "seccomp DENY_ADMIN" "${DA_OUT:-could not compile tests/c/deny_admin.c}"
+fi
 # A listener owned by this test's UID must be attributed to its PID (the scan
 # runs before Landlock, which would otherwise hide every owner).
 python3 -c 'import socket,time,sys; s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(); print(s.getsockname()[1], flush=True); time.sleep(5)' > "$WORK_DIR/listen.port" &

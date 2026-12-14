@@ -285,7 +285,7 @@ int ula_sandbox_apply_landlock(const struct ula_landlock_rule *rules, size_t cou
 }
 
 int ula_sandbox_install_seccomp(uint32_t flags) {
-    struct sock_filter insns[96];
+    struct sock_filter insns[192];
     size_t n = 0;
 
     /* 1. Validate CPU architecture */
@@ -301,6 +301,35 @@ int ula_sandbox_install_seccomp(uint32_t flags) {
         insns[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM);
         insns[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_execveat, 0, 1);
         insns[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM);
+    }
+
+    if (flags & ULA_SECCOMP_DENY_ADMIN) {
+        static const int admin_nrs[] = {
+            __NR_mount, __NR_umount2, __NR_pivot_root, __NR_chroot, __NR_setns, __NR_unshare,
+            __NR_bpf, __NR_perf_event_open, __NR_init_module, __NR_finit_module, __NR_delete_module,
+            __NR_kexec_load, __NR_reboot, __NR_swapon, __NR_swapoff, __NR_sethostname,
+            __NR_setdomainname, __NR_name_to_handle_at, __NR_open_by_handle_at, __NR_quotactl,
+            __NR_settimeofday, __NR_clock_settime, __NR_acct, __NR_keyctl, __NR_add_key,
+#ifdef __NR_kexec_file_load
+            __NR_kexec_file_load,
+#endif
+#ifdef __NR_iopl
+            __NR_iopl,
+#endif
+#ifdef __NR_ioperm
+            __NR_ioperm,
+#endif
+#ifdef __NR_fsopen
+            __NR_fsopen, __NR_fsmount, __NR_fsconfig, __NR_move_mount, __NR_open_tree,
+#endif
+#ifdef __NR_mount_setattr
+            __NR_mount_setattr,
+#endif
+        };
+        for (size_t i = 0; i < sizeof(admin_nrs) / sizeof(admin_nrs[0]); i++) {
+            insns[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)admin_nrs[i], 0, 1);
+            insns[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM);
+        }
     }
 
     if (flags & ULA_SECCOMP_DENY_PTRACE) {
