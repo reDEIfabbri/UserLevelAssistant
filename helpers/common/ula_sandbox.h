@@ -20,6 +20,11 @@
 #define ULA_SECCOMP_DENY_PTRACE      (1U << 5)
 #define ULA_SECCOMP_SYSLOG_READ_ONLY (1U << 6)
 #define ULA_SECCOMP_ALLOW_BLUETOOTH  (1U << 7)
+/* openat() only with O_DIRECTORY (open/creat/openat2/open_by_handle_at
+ * denied): a process holding CAP_SYS_PTRACE / CAP_DAC_READ_SEARCH can list
+ * /proc/<pid>/fd and readlink() entries but cannot open environ, mem, or any
+ * other regular file (ENOTDIR). */
+#define ULA_SECCOMP_OPEN_DIRS_ONLY   (1U << 8)
 
 /* Landlock rule descriptor */
 struct ula_landlock_rule {
@@ -38,6 +43,8 @@ struct ula_curve_point {
 /* 1. Startup self-confinement */
 int  ula_sandbox_init_no_new_privs(void);
 int  ula_sandbox_keep_only_caps(uint64_t keep_mask);
+/* Set the effective set to permitted & eff_mask (permitted is unchanged). */
+int  ula_sandbox_set_effective_caps(uint64_t eff_mask);
 int  ula_sandbox_process_is_privileged(void);
 int  ula_sandbox_apply_landlock(const struct ula_landlock_rule *rules, size_t count);
 int  ula_sandbox_install_seccomp(uint32_t flags);

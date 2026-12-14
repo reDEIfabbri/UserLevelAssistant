@@ -17,10 +17,14 @@ Resolves port ownership and active network bindings across all OS users (`(proto
 
 ## 3. Privilege & Kernel Self-Confinement Contract
 
-- **Capabilities**: `cap_sys_ptrace=ep,cap_dac_read_search=ep` (required strictly to `readlink()` `/proc/<pid>/fd/*` socket inodes belonging to other UIDs; drops all other capabilities).
-- **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Read-only opens restricted strictly to `/proc/*/fd`, `/proc/*/comm`, `/proc/*/cgroup` (to extract unit name). Blocks `/proc/*/environ`, `/proc/*/mem`, `/proc/*/maps`, `/proc/*/auxv`, `/etc/*`, `/home/*`.
-- **`seccomp-bpf` Policy**: Permits `AF_NETLINK` `NETLINK_SOCK_DIAG` only; **kills** process on `SYS_ptrace`, `SYS_process_vm_readv`, `AF_INET`/`AF_INET6`, and `execve`.
+**Implementation status (2026-12-14):** implemented as described here. TCP/UDP/Unix socket tables come from `/proc/net/*`; `NETLINK_SOCK_DIAG` is allowed by the filter but not used yet.
+
+- **Capabilities**: file capabilities `cap_sys_ptrace,cap_dac_read_search=ep`. At start the helper keeps only these two in the permitted set and immediately clears the effective set, so it reads `/proc/net/*` (world-readable, fixed paths) with no effective capability.
+- **Base `seccomp-bpf`** (whole process): no `execve`/`execveat`, no sockets except `AF_NETLINK`, and no `ptrace`, `process_vm_readv` or `process_vm_writev`.
+- **Scanner child (the only place capabilities are effective)**: forked after the socket tables are parsed. It first stacks `ULA_SECCOMP_OPEN_DIRS_ONLY` (`openat` only with `O_DIRECTORY`; `open`, `creat`, `openat2`, `open_by_handle_at` denied), then raises the two capabilities, walks `/proc/<pid>/fd` with `getdents64` + `readlinkat`, and writes `pid inode` pairs to a pipe **only for `socket:[inode]` links whose inode is in the parsed socket table**. It cannot open `/proc/<pid>/environ`, `mem`, `maps` or any regular file, and never sends link texts (which could name other users' open files).
+- **Parent**: right after `fork` it drops every capability permanently (`capset` to zero), applies Landlock (read-only `/proc`), and only then reads the pipe and the world-readable `/proc/<pid>/comm` and `/proc/<pid>/cgroup` of the reported PIDs. If capabilities cannot be dropped or Landlock cannot be applied, it kills the child and exits `4`.
+- **Why the scanner runs without Landlock**: a Landlock domain also denies ptrace-mode access (`/proc/<pid>/fd`) to every process outside the domain. With Landlock applied before the scan (the design until 2026-12-14) no owner was ever resolved, not even for `UID ula`'s own sockets. The scanner's file guarantee is the directory-only filter, and it receives no input other than the socket inode list.
+- **Why the earlier description could not hold**: it claimed Landlock allowed `/proc/*/fd` while blocking `/proc/*/environ` and `/proc/*/mem`. Landlock rules are path allowlists without wildcards, so that rule set cannot be expressed, and blocking the `ptrace` syscall does not stop `open()` of those files with `CAP_SYS_PTRACE`.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
@@ -30,20 +34,20 @@ ula-sock-diag [--listen | --all] [--tcp] [--udp] [--unix] [--port <1..65535>]
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
-- **Zero Process Memory/Env Reads**: Landlock + `seccomp` prevent `ptrace(2)` attachment and prevent reading process cmdlines, env vars, or memory.
+- **Zero Process Memory/Env Reads**: while capabilities are effective only directories can be opened (scanner child); the parent holds no capabilities. `ptrace(2)` and `process_vm_*` are denied throughout.
 - **No Packet Payload Inspection**: Queries kernel `sock_diag` socket state descriptors only—never reads socket buffers.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
 - **Output**:
   `SOCK tcp LISTEN 127.0.0.53:53 pid=612 comm=systemd-resolve unit=systemd-resolved.service`
-- **Exit Codes**: `0` OK, `1` no sockets matched filter, `2` invalid flags/port, `3` blocked `/proc` read or `SYS_ptrace` violation, `4` `NETLINK_SOCK_DIAG` unavailable.
+- **Exit Codes**: `0` OK, `1` no sockets matched filter, `2` invalid flags/port, `3` policy refusal, `4` UNAVAILABLE (capabilities could not be dropped or Landlock could not be applied).
 
 ## 7. Cross-Platform PAL Mapping
 
 | OS | Equivalent Mechanism |
 | :--- | :--- |
-| **Linux** | `/usr/local/libexec/ula/ula-sock-diag` (`NETLINK_SOCK_DIAG` + Landlock `/proc/*/fd` + `SYS_ptrace` blocked) |
+| **Linux** | `/usr/local/libexec/ula/ula-sock-diag` (`/proc/net/*` + directory-only scanner child holding `CAP_SYS_PTRACE` + `CAP_DAC_READ_SEARCH`; parent capability-free under Landlock) |
 | **FreeBSD / OpenBSD** | Narrow `doas` / unprivileged `sockstat -l` |
 | **macOS** | Scoped XPC helper running `lsof -i -P -n` (metadata only) |
 | **Windows** | `GetExtendedTcpTable` / `GetExtendedUdpTable` + `QueryFullProcessImageNameW` (non-admin Win32 IP Helper API) |
@@ -51,4 +55,5 @@ ula-sock-diag [--listen | --all] [--tcp] [--udp] [--unix] [--port <1..65535>]
 ## 8. Verification & Security Test Cases
 
 1. **Cross-UID Ownership Test**: Start a root-owned listener on `127.0.0.1:18080`; run `ula-sock-diag --listen --port 18080` as `UID ula` and confirm exact PID and `comm` are reported.
-2. **Credential Isolation Test**: Verify `/proc/$(pidof ulad)/environ` cannot be opened inside `ula-sock-diag` and `SYS_ptrace` is blocked by `seccomp-bpf`.
+2. **Credential Isolation Test**: `tests/c/open_dirs_only.c` verifies that under `ULA_SECCOMP_OPEN_DIRS_ONLY` `/proc/self/fd` is listable while `environ`, `mem` and regular files cannot be opened by any open variant.
+3. **Owner Resolution Test**: `tests/security_boundary_test.sh` starts a listener and checks that `ula-sock-diag --listen --tcp --port <p>` reports its PID and `comm` (this caught the Landlock/ptrace bug).

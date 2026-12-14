@@ -290,6 +290,29 @@ else
     fail "Landlock fail-closed harness" "could not compile tests/c/landlock_failclosed.c"
 fi
 
+# --- Capability-holding /proc scanners can open directories only --------------
+ODO_BIN="$WORK_DIR/open_dirs_only"
+if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
+        "$ROOT_DIR/tests/c/open_dirs_only.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \
+        -o "$ODO_BIN" -lm -ldl && ODO_OUT="$("$ODO_BIN" 2>&1)"; then
+    pass "seccomp OPEN_DIRS_ONLY: /proc/<pid>/fd listable, environ/mem/regular files unopenable"
+else
+    fail "seccomp OPEN_DIRS_ONLY" "${ODO_OUT:-could not compile tests/c/open_dirs_only.c}"
+fi
+# A listener owned by this test's UID must be attributed to its PID (the scan
+# runs before Landlock, which would otherwise hide every owner).
+python3 -c 'import socket,time,sys; s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(); print(s.getsockname()[1], flush=True); time.sleep(5)' > "$WORK_DIR/listen.port" &
+LISTEN_PID=$!
+for _ in $(seq 1 40); do [[ -s "$WORK_DIR/listen.port" ]] && break; sleep 0.05; done
+LPORT="$(cat "$WORK_DIR/listen.port" 2>/dev/null || true)"
+SOCK_OUT="$("$LIBEXEC_DIR/ula-sock-diag" --listen --tcp --port "${LPORT:-1}" 2>&1 || true)"
+kill "$LISTEN_PID" 2>/dev/null; wait "$LISTEN_PID" 2>/dev/null
+if [[ -n "$LPORT" && "$SOCK_OUT" == *":$LPORT pid=$LISTEN_PID comm=python3"* ]]; then
+    pass "ula-sock-diag attributes a listener to its PID (scanner child, then caps dropped + Landlock)"
+else
+    fail "ula-sock-diag owner resolution" "port=$LPORT pid=$LISTEN_PID out=$SOCK_OUT"
+fi
+
 # --- Egress ruleset really drops worker TCP (isolated network namespace) -----
 if command -v nft >/dev/null 2>&1 && command -v unshare >/dev/null 2>&1 && unshare -rn true 2>/dev/null; then
     NFT_TEST="$WORK_DIR/egress-test.nft"

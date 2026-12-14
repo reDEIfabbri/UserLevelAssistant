@@ -10,6 +10,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define MAX_SOCKS 128
@@ -155,19 +157,25 @@ static void extract_service_unit(int pid, char *unit_out, size_t out_sz) {
     fclose(f);
 }
 
-static void resolve_proc_owners(struct sock_rec *recs, int n_recs) {
-    if (n_recs <= 0) return;
+/* Privilege split. Only a forked scanner child holds CAP_SYS_PTRACE and
+ * CAP_DAC_READ_SEARCH (effective), and before raising them it installs a
+ * seccomp filter that allows openat() only with O_DIRECTORY: it can list
+ * /proc/<pid>/fd and readlink() the entries, but cannot open environ, mem,
+ * or any other file. It sends only "pid inode" pairs that match the sockets
+ * the parent asked about (never link texts, which could name other users'
+ * open files). The parent drops all capabilities for good right after fork
+ * and reads only world-readable files (comm, cgroup). */
+static void scan_fds_child(int out_fd, const struct sock_rec *recs, int n_recs) {
+    if (ula_sandbox_install_seccomp(ULA_SECCOMP_OPEN_DIRS_ONLY) != 0) _exit(ULA_EXIT_ERR);
+    (void)ula_sandbox_set_effective_caps((1ULL << CAP_SYS_PTRACE) | (1ULL << CAP_DAC_READ_SEARCH));
+
     DIR *proc = opendir("/proc");
-    if (!proc) return;
+    if (!proc) _exit(ULA_EXIT_ERR);
     struct dirent *pent;
     while ((pent = readdir(proc)) != NULL) {
-        if (!isdigit((unsigned char)pent->d_name[0])) continue;
-        int is_num = 1;
-        for (const char *c = pent->d_name; *c; c++) {
-            if (!isdigit((unsigned char)*c)) {
-                is_num = 0;
-                break;
-            }
+        int is_num = isdigit((unsigned char)pent->d_name[0]);
+        for (const char *c = pent->d_name; is_num && *c; c++) {
+            if (!isdigit((unsigned char)*c)) is_num = 0;
         }
         if (!is_num) continue;
         int pid = atoi(pent->d_name);
@@ -182,11 +190,6 @@ static void resolve_proc_owners(struct sock_rec *recs, int n_recs) {
             close(fd_dir_fd);
             continue;
         }
-
-        char comm[32] = "";
-        char unit[64] = "";
-        int meta_loaded = 0;
-
         struct dirent *fent;
         while ((fent = readdir(fdd)) != NULL) {
             if (fent->d_name[0] == '.') continue;
@@ -196,33 +199,99 @@ static void resolve_proc_owners(struct sock_rec *recs, int n_recs) {
             linkbuf[n] = '\0';
             if (strncmp(linkbuf, "socket:[", 8) != 0) continue;
             unsigned long inode = strtoul(linkbuf + 8, NULL, 10);
-            if (inode == 0) continue;
-
-            for (int i = 0; i < n_recs; i++) {
-                if (recs[i].pid < 0 && recs[i].inode == inode) {
-                    if (!meta_loaded) {
-                        char cp[64];
-                        snprintf(cp, sizeof(cp), "/proc/%d/comm", pid);
-                        FILE *cf = fopen(cp, "r");
-                        if (cf) {
-                            if (fgets(comm, sizeof(comm), cf)) {
-                                size_t cl = strlen(comm);
-                                while (cl > 0 && (comm[cl - 1] == '\n' || comm[cl - 1] == '\r')) comm[--cl] = '\0';
-                            }
-                            fclose(cf);
-                        }
-                        extract_service_unit(pid, unit, sizeof(unit));
-                        meta_loaded = 1;
-                    }
-                    recs[i].pid = pid;
-                    snprintf(recs[i].comm, sizeof(recs[i].comm), "%s", comm);
-                    snprintf(recs[i].unit, sizeof(recs[i].unit), "%s", unit);
+            for (int i = 0; inode != 0 && i < n_recs; i++) {
+                if (recs[i].inode == inode) {
+                    char line[64];
+                    int ln = snprintf(line, sizeof(line), "%d %lu\n", pid, inode);
+                    if (ln > 0 && write(out_fd, line, (size_t)ln) != ln) _exit(ULA_EXIT_ERR);
+                    break;
                 }
             }
         }
         closedir(fdd);
     }
     closedir(proc);
+    _exit(ULA_EXIT_OK);
+}
+
+static void read_comm(int pid, char *comm, size_t comm_sz) {
+    char cp[64];
+    snprintf(cp, sizeof(cp), "/proc/%d/comm", pid);
+    comm[0] = '\0';
+    FILE *cf = fopen(cp, "r");
+    if (!cf) return;
+    if (fgets(comm, (int)comm_sz, cf)) {
+        size_t cl = strlen(comm);
+        while (cl > 0 && (comm[cl - 1] == '\n' || comm[cl - 1] == '\r')) comm[--cl] = '\0';
+    }
+    fclose(cf);
+}
+
+/* Parent confinement after the scan has been forked off: no capabilities,
+ * read-only /proc. Returns 0 on success. */
+static int confine_parent(void) {
+    if (ula_sandbox_keep_only_caps(0) != 0) return -1;
+    struct ula_landlock_rule rules[] = {
+        { "/proc", ula_ll_ro_mask(), 0 },
+    };
+    return ula_sandbox_apply_landlock(rules, 1);
+}
+
+/* Returns 0, -1 if the scanner could not run (owners then stay unknown), or
+ * -2 if the parent could not be confined (caller must stop). */
+static int resolve_proc_owners(struct sock_rec *recs, int n_recs) {
+    if (n_recs <= 0) return confine_parent() == 0 ? 0 : -2;
+    int pfd[2];
+    if (pipe(pfd) != 0) return confine_parent() == 0 ? -1 : -2;
+    pid_t child = fork();
+    if (child < 0) {
+        close(pfd[0]);
+        close(pfd[1]);
+        return confine_parent() == 0 ? -1 : -2;
+    }
+    if (child == 0) {
+        close(pfd[0]);
+        scan_fds_child(pfd[1], recs, n_recs);
+    }
+    close(pfd[1]);
+    /* Parent: drop every capability permanently and apply Landlock before
+     * reading anything. */
+    if (confine_parent() != 0) {
+        close(pfd[0]);
+        (void)kill(child, SIGKILL);
+        (void)waitpid(child, NULL, 0);
+        return -2;
+    }
+
+    FILE *in = fdopen(pfd[0], "r");
+    if (!in) {
+        close(pfd[0]);
+        (void)waitpid(child, NULL, 0);
+        return -1;
+    }
+    char line[64];
+    while (fgets(line, sizeof(line), in)) {
+        int pid = 0;
+        unsigned long inode = 0;
+        if (sscanf(line, "%d %lu", &pid, &inode) != 2 || pid <= 0) continue;
+        char comm[32] = "", unit[64] = "";
+        int loaded = 0;
+        for (int i = 0; i < n_recs; i++) {
+            if (recs[i].pid >= 0 || recs[i].inode != inode) continue;
+            if (!loaded) {
+                read_comm(pid, comm, sizeof(comm));
+                extract_service_unit(pid, unit, sizeof(unit));
+                loaded = 1;
+            }
+            recs[i].pid = pid;
+            snprintf(recs[i].comm, sizeof(recs[i].comm), "%s", comm);
+            snprintf(recs[i].unit, sizeof(recs[i].unit), "%s", unit);
+        }
+    }
+    fclose(in);
+    int st = 0;
+    if (waitpid(child, &st, 0) < 0 || !WIFEXITED(st) || WEXITSTATUS(st) != 0) return -1;
+    return 0;
 }
 
 int main(int argc, char **argv) {
@@ -265,13 +334,15 @@ int main(int argc, char **argv) {
         return ULA_EXIT_UNAVAIL;
 
     }
-
-    struct ula_landlock_rule rules[] = {
-        { "/proc", ula_ll_ro_mask(), 0 },
-    };
-    if (ula_sandbox_apply_landlock(rules, 1) != 0) {
+    /* Capabilities stay permitted but not effective; only the scanner child
+     * raises them (see resolve_proc_owners). */
+    if (ula_sandbox_set_effective_caps(0) != 0) {
         return ULA_EXIT_UNAVAIL;
     }
+
+    /* Landlock is applied only after the fd scan (resolve_proc_owners): a
+     * Landlock domain also blocks ptrace-mode access (/proc/<pid>/fd) to
+     * every process outside it, which would hide all socket owners. */
     if (ula_sandbox_install_seccomp(ULA_SECCOMP_DENY_EXECVE | ULA_SECCOMP_DENY_NET_ALL |
                                     ULA_SECCOMP_ALLOW_NETLINK | ULA_SECCOMP_DENY_PTRACE) != 0) {
         return ULA_EXIT_ERR;
@@ -292,7 +363,14 @@ int main(int argc, char **argv) {
         parse_proc_net_unix(only_listen, recs, &n_recs);
     }
 
-    resolve_proc_owners(recs, n_recs);
+    int orc = resolve_proc_owners(recs, n_recs);
+    if (orc == -2) {
+        fprintf(stderr, "SANDBOX_DENY: cannot drop capabilities / apply Landlock\n");
+        return ULA_EXIT_UNAVAIL;
+    }
+    if (orc != 0) {
+        fprintf(stderr, "ula-sock-diag: socket owner scan failed; owners shown as unknown\n");
+    }
 
     printf("SOCK_DIAG count=%d\n", n_recs);
     int limit = n_recs < 60 ? n_recs : 60;

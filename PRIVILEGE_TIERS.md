@@ -22,7 +22,7 @@ Instead of relying on a single monolithic root wrapper (`ula-root-exec`), every 
 - **Startup Self-Confinement (`PR_SET_NO_NEW_PRIVS` + `Landlock LSM` + `seccomp-bpf`)**: In the first microseconds of `main()`—before parsing CLI arguments—every compiled Tier B binary executes a 3-step kernel self-sandbox:
   1. **`PR_SET_NO_NEW_PRIVS` & Bounding-Set Drop**: Sets `PR_SET_NO_NEW_PRIVS` and drops all ambient and bounding capabilities except the single required capability bit.
   2. **Landlock LSM (`landlock_restrict_self()`) with ABI Compatibility**: Queries `LANDLOCK_CREATE_RULESET_VERSION` at runtime and negotiates the access rights the running kernel supports (`helpers/common/ula_sandbox.c` defines `#ifndef` bitmask fallbacks for `LANDLOCK_ACCESS_FS_REFER` (ABI v2, Linux 5.19), `LANDLOCK_ACCESS_FS_TRUNCATE` (ABI v3, Linux 6.2), and `LANDLOCK_ACCESS_FS_IOCTL_DEV` (ABI v5, Linux 6.10) so older userspace headers compile cleanly; ABI v1 needs Linux 5.13). **Fails closed**: if Landlock is unavailable (`ENOSYS` / `EOPNOTSUPP`, e.g. not listed in the `lsm=` boot parameter), any privileged helper (holding a capability, running as root, or started setuid/setgid) refuses to run (exit `4`); only unprivileged Tier A helpers continue without it. A failed capability drop is likewise fatal. Confines kernel VFS opens strictly to the helper's one target subtree (e.g., `/sys/firmware/{dmi,acpi,efi}` for `ula-dmi-acpi`, `/var/log/journal` for `ula-journal`). Even a helper carrying `cap_dac_read_search=ep` is blocked by the kernel from opening `/etc/shadow`, `/etc/ula/secrets.vault`, or `/home/*`.
-  3. **`seccomp-bpf` Syscall Filter**: Blocks `execve`/`execveat` (no subshell spawning where child execution is unneeded), blocks network socket creation on local diagnostics, blocks `read(2)`/`pread64`/`readv` on `/dev/input/event*` inside `ula-input-diag`, blocks `SYS_ptrace` attachment inside `ula-sock-diag`/`ula-proc-diag`, and blocks netlink write message types inside `ula-fw-diag`.
+  3. **`seccomp-bpf` Syscall Filter**: Blocks `execve`/`execveat` (no subshell spawning where child execution is unneeded), blocks network socket creation on local diagnostics, leaves `ula-input-diag` with no read-type syscall at all after it opens its one device (ioctl-only allowlist), lets `ula-sock-diag`/`ula-proc-diag` hold `CAP_SYS_PTRACE` only in a scanner child that can open directories only (`openat` requires `O_DIRECTORY`; the parent drops all capabilities), and blocks netlink write message types inside `ula-fw-diag`.
 - **Egress Confinement**: Every helper inherits the caller's `ula-worker.slice` `cgroupv2` and lacks `GID ula-net`, keeping even Tier C subprocesses confined behind the Layer 4 Egress Firewall.
 - **DLP, Daemon UID Split & Reproducibility Integration**: `ulad` runs under its own `UID ulad` (`UID ulad != UID ula`, blocking worker `ptrace` / `/proc/<ulad-pid>/mem` reads); all stdout/stderr flows back through `ulad`'s Layer 3 Pre-Flight DLP Scrubber, and `ulad` exclusively writes `/var/log/ula/tasks/<id>/*` (`0750 ulad:ula`, `0640` read-only to `ula`) and deterministic `reproduce.sh` / `reproduce.ps1` steps.
 - **No Shell Execution Escape**: None of the Tier B or Tier C binaries accept arbitrary shell strings (`sh -c ...`) or arbitrary file paths outside their single validated domain.
@@ -184,12 +184,13 @@ These commands run natively without `sudo` or capabilities:
   - Scrubs `%pK` kernel pointer addresses and routes output through the Layer 3 DLP Scrubber.
 
 ##### 3. `/usr/local/libexec/ula/ula-proc-diag`
-- **Capability & Confinement**: `cap_dac_read_search=ep,cap_sys_ptrace=ep` + `seccomp-bpf` (explicitly blocks `SYS_ptrace`, `SYS_process_vm_readv`, `SYS_process_vm_writev`) + Landlock RO (`/proc/*/fd`, `/proc/*/wchan`, `/proc/*/stack`, `/proc/*/oom_score`, `/proc/pressure`).
-- **Purpose**: Identifies which PID holds a stale lock on `/var/lib/dpkg/lock-frontend`, `/var/lib/pacman/db.lck`, `/dev/snd/*`, or `/dev/dri/*` (`--locks`), reads `/proc/<pid>/wchan` + `/proc/<pid>/stack` when a kernel driver hangs in uninterruptible `D` state (`--stack`), and inspects cgroupv2 CPU/memory/IO PSI stalls (`--psi`).
-- **Allowed Arguments**: `--locks <path>`, `--stack <pid>`, `--psi`.
+- **Capability & Confinement**: *(Not implemented yet; redesigned 2026-12-14.)* File capabilities `cap_sys_ptrace,cap_dac_read_search=p` (permitted, not effective). `--locks`, `--dstate` and `--psi` drop all capabilities first and read only world-readable files (`/proc/locks`, `/proc/<pid>/{stat,comm,status}`, PSI). Only `--holders` forks a scanner child that stacks `ULA_SECCOMP_OPEN_DIRS_ONLY` (`openat` requires `O_DIRECTORY`), raises the two capabilities, readlinks `/proc/<pid>/fd/*`, and sends only the PIDs whose link equals the requested path; the parent drops every capability right after `fork`, then applies Landlock.
+- **Purpose**: Identifies which PID holds a lock on `/var/lib/dpkg/lock-frontend` or `/var/lib/pacman/db.lck` (`--locks`), which processes have a whitelisted device or lock file open (`--holders`, e.g. `/dev/snd/pcmC0D0p`), which tasks are stuck in `D` state (`--dstate`), and cgroupv2 CPU/memory/IO PSI stalls (`--psi`).
+- **Allowed Arguments**: `--locks <path>`, `--holders <path>`, `--dstate`, `--psi [<cgroup>]`. No argument names a PID.
 - **Hardcoded Restrictions & What It Cannot Do**:
-  - Landlock blocks `/proc/<pid>/environ`, `/proc/<pid>/mem`, `/proc/<pid>/maps`, and `/proc/<pid>/auxv`; `seccomp-bpf` blocks `ptrace(2)` attachment so it can never inspect `ulad` or human processes' memory or environment variables.
-  - `--locks` accepts only whitelisted lock-target prefixes (`/var/lib/dpkg/`, `/var/lib/pacman/`, `/var/lock/`, `/run/lock/`, `/dev/snd/`, `/dev/dri/`, `/dev/video*`).
+  - While capabilities are effective no regular file can be opened, so `/proc/<pid>/{environ,mem,maps,auxv,cmdline}` are out of reach structurally; `ptrace`, `process_vm_*` and signals are denied throughout. (Landlock cannot express "allow `/proc/*/fd`, deny `/proc/*/environ`", and blocking `ptrace(2)` does not stop `open()` with `CAP_SYS_PTRACE`, so the earlier design could not hold.)
+  - No kernel stacks: `/proc/<pid>/stack` needs `CAP_SYS_ADMIN`; hung-task traces come from `ula-dmesg`.
+  - Paths are canonicalized and must match a whitelist (`/var/lib/dpkg/lock*`, apt list/archive locks, `/var/lib/pacman/db.lck`, `/run/lock/*`, `/var/lock/*`, `/dev/snd/*`, `/dev/dri/*`, `/dev/video*`, `/dev/ttyUSB*`, `/dev/ttyACM*`, `/dev/rfkill`).
 
 ---
 
@@ -282,11 +283,11 @@ These commands run natively without `sudo` or capabilities:
   - Refuses creating outbound tunnels (`tun`/`tap`/`wireguard` peer endpoints) to external hosts or renaming/deleting interfaces.
 
 ##### 14. `/usr/local/libexec/ula/ula-sock-diag`
-- **Capability & Confinement**: `cap_sys_ptrace=ep,cap_dac_read_search=ep` + `seccomp-bpf` (blocks `SYS_ptrace`, `SYS_process_vm_readv`) + Landlock RO (`/proc/*/fd`, `/proc/*/comm`, `/proc/*/cgroup`).
+- **Capability & Confinement**: `cap_sys_ptrace=ep,cap_dac_read_search=ep`, effective only in a forked scanner child that stacks `ULA_SECCOMP_OPEN_DIRS_ONLY` (directories only) and sends back only `pid inode` pairs for sockets in the parsed table; the parent clears its effective set at start, drops every capability right after `fork`, then applies Landlock RO `/proc`. Base `seccomp-bpf` denies `execve`, non-netlink sockets, `ptrace` and `process_vm_*`.
 - **Purpose**: Uses `NETLINK_SOCK_DIAG` + `/proc/<pid>/fd/*` socket-inode matching to report `(proto, local_addr:port, peer_addr:port, state, pid, comm, unit)` when unprivileged `ss -tulnp` hides which daemon owns a conflicting port (e.g., port 53 `systemd-resolved` vs `dnsmasq`, or port 80 `apache2` vs `nginx`).
 - **Allowed Arguments**: `--listen`, `--tcp`, `--udp`, `--port <N>`.
 - **Hardcoded Restrictions & What It Cannot Do**:
-  - Landlock blocks `/proc/<pid>/{environ,mem,maps,auxv}`; `seccomp-bpf` blocks `ptrace(2)` attachment and packet/socket payload reads.
+  - Cannot open `/proc/<pid>/{environ,mem,maps,auxv}` or any regular file while capabilities are effective, and never reads socket payloads. (The scan runs before Landlock because a Landlock domain also blocks ptrace-mode access to `/proc/<pid>/fd` of every outside process; until 2026-12-14 that hid every socket owner.)
 
 ##### 15. `/usr/local/libexec/ula/ula-fw-diag`
 - **Capability & Confinement**: `cap_net_admin=ep` + `seccomp-bpf` (read-only netlink filter permitting only `NFT_MSG_GET*`, `SO_GET_INFO`/`SO_GET_ENTRIES`, and `NFNL_SUBSYS_CTNETLINK` `IPCTNL_MSG_CT_GET`) + Landlock.
@@ -342,11 +343,11 @@ These commands run natively without `sudo` or capabilities:
   - Hardcodes virtual device USB/input IDs (`id.vendor=0xffff`, `id.product=0x0099`, matched by `/etc/udev/rules.d/90-ula.rules` to `ENV{ID_SEAT}="seat-ula"`, `ENV{LIBINPUT_IGNORE_DEVICE}="1"`) so synthetic events can never target the human operator's physical `seat0` console, Xorg, or Wayland session.
 
 ##### 21. `/usr/local/libexec/ula/ula-input-diag`
-- **Mechanism & Confinement**: `2750 root:input` + POSIX ACL `u:ula:rx` + `seccomp-bpf` (kills process on `SYS_read`, `SYS_pread64`, `SYS_readv`, `SYS_recv*` against char major `13` / `/dev/input/event*`) + Landlock RO (`/dev/input`, `/sys/class/input`).
+- **Mechanism & Confinement**: *(Not implemented yet; redesigned 2026-12-14.)* `2750 root:input` + POSIX ACL `u:ula:rx`. `--list` reads sysfs only. `--device` opens exactly one evdev node, drops `egid`, applies Landlock (no `/dev`), then installs an ioctl-only `seccomp-bpf` filter: no `read`/`readv`/`pread*`/`recv*`/`splice`/`mmap`/`io_uring_*` on any fd, no new opens, `write` to fd 1/2 only, and an `ioctl` allowlist (`EVIOCGVERSION`, `EVIOCGID`, `EVIOCGNAME`/`PHYS`/`UNIQ`/`PROP`, `EVIOCGBIT`, `EVIOCGABS`). `seccomp` cannot match a device major, so the guarantee is that nothing can be read at all.
 - **Purpose**: Inspects physical touchpad, trackpoint, graphics tablet, or mouse hardware capability bits (`libinput` quirks / `evdev` properties) on laptops without adding `ula` to the `input` group.
 - **Allowed Arguments**: `--list`, `--device /dev/input/eventN`.
 - **Hardcoded Restrictions & What It Cannot Do**:
-  - Opens `/dev/input/event*` exclusively to issue metadata `ioctl(2)` calls (`EVIOCGNAME`, `EVIOCGID`, `EVIOCGBIT`, `EVIOCGPROP`, `EVIOCGABS`); `seccomp-bpf` forbids any `read()` syscall on event fds—100% hardware discovery with 0% keylogging capability.
+  - Cannot read input events, poll held keys/switches/LEDs/multitouch slots (`EVIOCGKEY`, `EVIOCGSW`, `EVIOCGLED`, `EVIOCGMTSLOTS` denied) or grab a device; `EVIOCGABS` current `value` is zeroed and never printed.
 
 ##### 22. `/usr/local/libexec/ula/ula-rt-test`
 - **Capability & Confinement**: `cap_sys_nice=ep` + `seccomp-bpf` (no `execve`, no network sockets).
