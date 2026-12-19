@@ -97,6 +97,12 @@ func (f *fakeProvider) ConfigureBrain(c BrainConfig) error {
 func (f *fakeProvider) SetSecret(n, v string) error { f.secrets[n] = v; return nil }
 func (f *fakeProvider) RemoveSecret(n string) bool  { delete(f.secrets, n); return true }
 func (f *fakeProvider) SetPref(k, v string) error   { f.prefs[k] = v; return nil }
+func (f *fakeProvider) FetchLog() []FetchLogEntry {
+	return []FetchLogEntry{{SHA256: strings.Repeat("ab", 32), URL: "https://example.org/fw.bin?k=TopSecretWifi42", Time: "2026-12-19T10:00:00Z", Task: "t-1"}}
+}
+func (f *fakeProvider) FetchPolicy() FetchPolicyView {
+	return FetchPolicyView{Mode: "sources", AllowedHosts: []string{"mirror.example"}, AllowedPorts: []int{443}, MaxBytes: 1 << 20, SourceHosts: []string{"deb.debian.org"}}
+}
 func (f *fakeProvider) SecretBindings() []dlp.Binding {
 	return append([]dlp.Binding{}, f.bindings...)
 }
@@ -412,5 +418,37 @@ func TestSecretBindAPI(t *testing.T) {
 	h.ServeHTTP(get, newReq(http.MethodGet, "/api/secret/bind", nil))
 	if get.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET bind: code=%d", get.Code)
+	}
+}
+
+func TestFetchLogAndPolicyAPI(t *testing.T) {
+	scrubber := dlp.NewScrubber()
+	_ = scrubber.SetSecret("wifi_psk", "TopSecretWifi42")
+	h := NewServer(newFakeProvider(), scrubber, nil).Handler()
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, newReq(http.MethodGet, path, nil))
+		return rec
+	}
+	rec := get("/api/fetch-log")
+	var log []FetchLogEntry
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &log) != nil || len(log) != 1 || log[0].Task != "t-1" {
+		t.Fatalf("fetch-log: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "TopSecretWifi42") {
+		t.Fatalf("secret in fetch-log URL")
+	}
+	rec = get("/api/fetch-policy")
+	var pol FetchPolicyView
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &pol) != nil || pol.Mode != "sources" || pol.SourceHosts[0] != "deb.debian.org" {
+		t.Fatalf("fetch-policy: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if c := get("/api/capabilities").Body.String(); !strings.Contains(c, `"fetch_log"`) || !strings.Contains(c, `"fetch_policy"`) {
+		t.Fatalf("features missing: %s", c)
+	}
+	post := httptest.NewRecorder()
+	h.ServeHTTP(post, newReq(http.MethodPost, "/api/fetch-policy", strings.NewReader("{}")))
+	if post.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST fetch-policy: %d", post.Code)
 	}
 }

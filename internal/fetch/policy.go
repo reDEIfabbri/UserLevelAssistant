@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -184,6 +185,18 @@ func NewPolicy(cfg Config, scrubber Scrubber) *Policy {
 
 // Config returns the effective configuration.
 func (p *Policy) Config() Config { return p.cfg }
+
+// SourceHosts lists, sorted, the hosts the system's package sources name
+// (the hosts mode "sources" allows besides allowed_hosts).
+func (p *Policy) SourceHosts() []string {
+	hosts := p.sourceHosts()
+	out := make([]string, 0, len(hosts))
+	for h := range hosts {
+		out = append(out, h)
+	}
+	sort.Strings(out)
+	return out
+}
 
 // Enabled reports whether any fetching is allowed.
 func (p *Policy) Enabled() bool { return p.cfg.Mode != ModeOff }

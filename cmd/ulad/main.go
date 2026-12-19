@@ -2276,8 +2276,23 @@ func (d *Daemon) recordFirmwareInstall(tr *taskRecord, args []string) {
 	tr.mu.Unlock()
 }
 
-// ledgerPath is where the fetch ledger persists (sha256 TAB url TAB time).
+// ledgerPath is where the fetch ledger persists, one download per line:
+// sha256 TAB url TAB time [TAB task-id]. Lines without the task id come
+// from older versions.
 func (d *Daemon) ledgerPath() string { return filepath.Join(d.cfg.StateDir, "fetch-ledger.tsv") }
+
+// parseLedgerLine splits one ledger line; ok is false for malformed lines.
+func parseLedgerLine(line string) (e webui.FetchLogEntry, ok bool) {
+	f := strings.SplitN(line, "\t", 4)
+	if len(f) < 3 || len(f[0]) != 64 {
+		return e, false
+	}
+	e = webui.FetchLogEntry{SHA256: f[0], URL: f[1], Time: f[2]}
+	if len(f) == 4 {
+		e.Task = f[3]
+	}
+	return e, true
+}
 
 func (d *Daemon) loadFetchLedger() {
 	d.ledgerMu.Lock()
@@ -2288,14 +2303,24 @@ func (d *Daemon) loadFetchLedger() {
 		return
 	}
 	for _, line := range strings.Split(string(data), "\n") {
-		f := strings.SplitN(line, "\t", 3)
-		if len(f) == 3 && len(f[0]) == 64 {
-			d.fetchLedger[f[0]] = f[1] + " at " + f[2]
+		if e, ok := parseLedgerLine(line); ok {
+			d.fetchLedger[e.SHA256] = e.URL + " at " + e.Time
 		}
 	}
 }
 
-func (d *Daemon) recordFetch(sha, url string) {
+// ledgerTaskID keeps only characters a task id can have, so the ledger
+// stays one tab-separated line per download.
+func ledgerTaskID(task string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '-' || r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+			return r
+		}
+		return -1
+	}, task)
+}
+
+func (d *Daemon) recordFetch(sha, url, task string) {
 	d.ledgerMu.Lock()
 	defer d.ledgerMu.Unlock()
 	if d.fetchLedger == nil {
@@ -2309,7 +2334,60 @@ func (d *Daemon) recordFetch(sha, url string) {
 		return
 	}
 	defer f.Close()
-	fmt.Fprintf(f, "%s\t%s\t%s\n", sha, url, now)
+	fmt.Fprintf(f, "%s\t%s\t%s\t%s\n", sha, url, now, ledgerTaskID(task))
+}
+
+// fetchLogMax caps GET /api/fetch-log; fetchLogTail is how much of the end
+// of a large ledger is read for it.
+const (
+	fetchLogMax  = 500
+	fetchLogTail = 4 << 20
+)
+
+// FetchLog lists ula-fetch downloads from the ledger, newest first, at most
+// fetchLogMax entries. URLs were scrubbed when recorded; the Web UI scrubs
+// the response again.
+func (d *Daemon) FetchLog() []webui.FetchLogEntry {
+	d.ledgerMu.Lock()
+	defer d.ledgerMu.Unlock()
+	out := []webui.FetchLogEntry{}
+	f, err := os.Open(d.ledgerPath())
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err == nil && st.Size() > fetchLogTail {
+		_, _ = f.Seek(st.Size()-fetchLogTail, io.SeekStart)
+	}
+	data, _ := io.ReadAll(io.LimitReader(f, fetchLogTail))
+	lines := strings.Split(string(data), "\n")
+	for i := len(lines) - 1; i >= 0 && len(out) < fetchLogMax; i-- {
+		if e, ok := parseLedgerLine(lines[i]); ok {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// FetchPolicy is the read-only [fetch] policy shown by the Web UI.
+func (d *Daemon) FetchPolicy() webui.FetchPolicyView {
+	if d.fetchPol == nil {
+		return webui.FetchPolicyView{Mode: fetch.ModeOff, AllowedHosts: []string{}, AllowedPorts: []int{}, SourceHosts: []string{}}
+	}
+	c := d.fetchPol.Config()
+	v := webui.FetchPolicyView{
+		Mode:           c.Mode,
+		AllowedHosts:   append([]string{}, c.AllowedHosts...),
+		AllowedPorts:   append([]int{}, c.AllowedPorts...),
+		AllowPlainHTTP: c.AllowPlainHTTP,
+		MaxBytes:       c.MaxBytes,
+		PackageProxy:   c.ProxyListen != "",
+		SourceHosts:    []string{},
+	}
+	if c.Mode == fetch.ModeSources {
+		v.SourceHosts = d.fetchPol.SourceHosts()
+	}
+	return v
 }
 
 // provenance says where a file with this SHA-256 came from.
@@ -2594,7 +2672,7 @@ func (d *Daemon) tierCBrokerSock() string {
 
 func (d *Daemon) runHelper(toolBase string, args []string, taskDir string) (string, int) {
 	if toolBase == "ula-fetch" {
-		return d.runFetchTool(args)
+		return d.runFetchTool(args, filepath.Base(taskDir))
 	}
 	x11Dir := d.resolveX11RunDir()
 	env := []string{
@@ -3101,7 +3179,7 @@ func writeScrubbedJSON(w http.ResponseWriter, code int, v any, scrubber *dlp.Scr
 // runFetchTool implements `ula-fetch <url> [--out <name>]`. ulad performs the
 // download itself (the worker has no egress) under the [fetch] policy and
 // stores the file in the worker workspace's downloads/ directory.
-func (d *Daemon) runFetchTool(args []string) (string, int) {
+func (d *Daemon) runFetchTool(args []string, taskID string) (string, int) {
 	if d.fetchPol == nil || !d.fetchPol.Enabled() {
 		return "FETCH_DENY: downloads are disabled ([fetch] mode = off)", 3
 	}
@@ -3131,6 +3209,6 @@ func (d *Daemon) runFetchTool(args []string) (string, int) {
 		return d.scrubber.Scrub("FETCH_ERROR: " + err.Error()), 1
 	}
 	log.Print(d.scrubber.Scrub(fmt.Sprintf("ula-fetch OK %s -> %s (%d bytes)", res.URL, res.Path, res.Size)))
-	d.recordFetch(res.SHA256, d.scrubber.Scrub(res.URL))
+	d.recordFetch(res.SHA256, d.scrubber.Scrub(res.URL), taskID)
 	return d.scrubber.Scrub(fmt.Sprintf("FETCH_OK path=%s size=%d sha256=%s url=%s", res.Path, res.Size, res.SHA256, res.URL)), 0
 }

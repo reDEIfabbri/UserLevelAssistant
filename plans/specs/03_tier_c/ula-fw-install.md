@@ -21,7 +21,7 @@ Installs one firmware file that a driver requests but the distribution does not 
 
 Firmware runs on the device, and most devices can read and write host memory (DMA) unless an IOMMU confines them, so a malicious blob is close to kernel code. **No format check can tell good firmware from bad.** The boundary is the operator's approval: `ulad` asks before every `install` and `remove`, under every `approval_policy`, including `auto`. The approval is made informed, binding and contained:
 
-- **Provenance**: `ulad` records the SHA-256 and URL of every `ula-fetch` download in `/var/lib/ula/fetch-ledger.tsv` (`0600`). The approval request states one of:
+- **Provenance**: `ulad` records the SHA-256 and URL of every `ula-fetch` download in `/var/lib/ula/fetch-ledger.tsv` (`0600`; `sha256 TAB url TAB time TAB task-id`, older lines without the task id). The Web UI lists it, newest first, at `GET /api/fetch-log`. The approval request states one of:
   - `PROVENANCE downloaded by ula-fetch from <url> at <time>`
   - `PROVENANCE NOT downloaded by ula-fetch: built, edited or copied by the AI. Check where it came from before approving`
 

@@ -401,6 +401,9 @@ fi
 PREF_OUT="$($ULA_CMD pref set ui_theme dark)"
 
 OP_TOK="$($ULA_CMD token 2>/dev/null || true)"
+# Ledger lines as ula-fetch writes them (old 3-column format first).
+printf '%s\t%s\t%s\n' "$(printf 'ef%.0s' $(seq 32))" "https://old.example/a.bin" "2026-01-01T00:00:00Z" >> "$STATE_DIR/fetch-ledger.tsv"
+printf '%s\t%s\t%s\t%s\n' "$(printf 'cd%.0s' $(seq 32))" "https://fw.example/x.bin?k=$SECRET_VAL" "2026-12-19T10:00:00Z" "task-9999-test" >> "$STATE_DIR/fetch-ledger.tsv"
 PRIV_CHECK="$(python3 - "$RUN_DIR/worker.sock" "$WEB_ADDR" "$SECRET_VAL" "$EXPORT_TGZ" "$OP_TOK" "$RUN_DIR/operator.sock" <<'PYEOF'
 import http.client, json, socket, sys, tarfile, urllib.error, urllib.request
 
@@ -461,6 +464,15 @@ st, body = web_post("/api/secret/unbind", {"name": "wifi_psk", "target": "Networ
 assert st == 200 and body["removed"] == 1, f"web unbind: {st} {body}"
 caps = json.loads(urllib.request.urlopen(urllib.request.Request(f"http://{web_addr}/api/capabilities", headers={"Authorization": f"Bearer {op_tok}"})).read())
 assert "vault_bind" in caps["features"], f"vault_bind not advertised: {caps}"
+assert "fetch_log" in caps["features"] and "fetch_policy" in caps["features"], f"fetch features missing: {caps}"
+def web_get(path):
+    return json.loads(urllib.request.urlopen(urllib.request.Request(f"http://{web_addr}{path}", headers={"Authorization": f"Bearer {op_tok}"})).read())
+flog = web_get("/api/fetch-log")
+assert isinstance(flog, list) and flog and flog[0]["sha256"] == "cd" * 32 and flog[0]["task"] == "task-9999-test" \
+    and flog[-1]["sha256"] == "ef" * 32 and "task" not in flog[-1], f"fetch-log: {flog}"
+assert secret_val not in json.dumps(flog), "secret in fetch-log"
+fpol = web_get("/api/fetch-policy")
+assert fpol["mode"] == "sources" and isinstance(fpol["source_hosts"], list) and fpol["max_bytes"] > 0, f"fetch-policy: {fpol}"
 
 with tarfile.open(tgz_path, "r:gz") as tf:
     names = tf.getnames()
@@ -475,7 +487,7 @@ PYEOF
 )"
 
 if [[ "$PRIV_CHECK" == "PRIV_WEB_EXPORT_OK" && "$PREF_OUT" == *"PREF_SET ui_theme=dark"* ]]; then
-    pass "worker.sock isolation (403 on secrets/approve), Web UI (+ secret bind/unbind), pref, & sanitized .tar.gz export"
+    pass "worker.sock isolation (403 on secrets/approve), Web UI (+ secret bind/unbind, fetch log/policy), pref, & sanitized .tar.gz export"
 else
     fail "worker/webui/export check" "result=$PRIV_CHECK pref=$PREF_OUT"
 fi

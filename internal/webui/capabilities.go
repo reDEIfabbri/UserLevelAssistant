@@ -23,6 +23,7 @@ func (s *Server) capabilities() Capabilities {
 	features := []string{
 		"auth", "tasks", "approval", "rollback", "export",
 		"brain", "vault", "vault_bind", "prefs", "gui_actions",
+		"fetch_log", "fetch_policy",
 	}
 	if s.streamer != nil {
 		features = append(features, "stream_mjpeg", "stream_ts")

@@ -31,22 +31,22 @@ func TestRunFetchToolHonoursPolicyAndScrubsSecrets(t *testing.T) {
 	state := t.TempDir()
 	d := &Daemon{cfg: DaemonConfig{StateDir: state}, scrubber: sc, fetchPol: fetch.NewPolicy(cfg, sc)}
 
-	out, rc := d.runFetchTool([]string{up.URL + "/fw.bin", "--out", "iwlwifi.ucode"})
+	out, rc := d.runFetchTool([]string{up.URL + "/fw.bin", "--out", "iwlwifi.ucode"}, "task-0007-ab12")
 	got, _ := os.ReadFile(filepath.Join(state, "workspace", "downloads", "iwlwifi.ucode"))
 	if rc != 0 || !strings.HasPrefix(out, "FETCH_OK") || string(got) != "firmware-blob" {
 		t.Fatalf("allowed fetch: rc=%d out=%s file=%q", rc, out, got)
 	}
-	if out, rc := d.runFetchTool([]string{"https://evil.example/x"}); rc != 3 || !strings.Contains(out, "FETCH_DENY") {
+	if out, rc := d.runFetchTool([]string{"https://evil.example/x"}, ""); rc != 3 || !strings.Contains(out, "FETCH_DENY") {
 		t.Fatalf("disallowed host: rc=%d out=%s", rc, out)
 	}
-	if out, rc := d.runFetchTool([]string{up.URL + "/x?k=SuperSecretPSK123"}); rc != 3 || strings.Contains(out, "SuperSecretPSK123") {
+	if out, rc := d.runFetchTool([]string{up.URL + "/x?k=SuperSecretPSK123"}, ""); rc != 3 || strings.Contains(out, "SuperSecretPSK123") {
 		t.Fatalf("secret in URL: rc=%d out=%s", rc, out)
 	}
-	if _, rc := d.runFetchTool(nil); rc != 2 {
+	if _, rc := d.runFetchTool(nil, ""); rc != 2 {
 		t.Fatalf("missing url: rc=%d", rc)
 	}
 	off := &Daemon{scrubber: sc, fetchPol: fetch.NewPolicy(fetch.Config{Mode: fetch.ModeOff}, sc)}
-	if _, rc := off.runFetchTool([]string{up.URL}); rc != 3 {
+	if _, rc := off.runFetchTool([]string{up.URL}, ""); rc != 3 {
 		t.Fatalf("mode=off: rc=%d", rc)
 	}
 }

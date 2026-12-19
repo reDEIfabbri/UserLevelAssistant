@@ -80,6 +80,8 @@ type StateProvider interface {
 	SecretBindings() []dlp.Binding
 	BindSecret(b dlp.Binding) (dlp.Binding, error)
 	UnbindSecret(name, target string) (int, error)
+	FetchLog() []FetchLogEntry
+	FetchPolicy() FetchPolicyView
 	SetPref(key, value string) error
 	ExportTaskBytes(taskID string) ([]byte, error)
 	DirectGUIAction(tool string, args []string) (string, int, error)
@@ -200,6 +202,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/secret/rm", s.handleSecretRm)
 	s.mux.HandleFunc("/api/secret/bind", s.handleSecretBind)
 	s.mux.HandleFunc("/api/secret/unbind", s.handleSecretUnbind)
+	s.mux.HandleFunc("/api/fetch-log", s.handleFetchLog)
+	s.mux.HandleFunc("/api/fetch-policy", s.handleFetchPolicy)
 	s.mux.HandleFunc("/api/pref", s.handlePref)
 	s.mux.HandleFunc("/api/gui", s.handleGUI)
 	if s.streamer != nil {
@@ -527,6 +531,53 @@ func (s *Server) handleSecretUnbind(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeScrubbedJSON(w, http.StatusOK, map[string]any{"removed": n, "name": req.Name}, s.scrubber)
+}
+
+// FetchLogEntry is one ula-fetch download from ulad's fetch ledger. Task is
+// empty for downloads recorded before the ledger kept task ids.
+type FetchLogEntry struct {
+	SHA256 string `json:"sha256"`
+	URL    string `json:"url"`
+	Time   string `json:"time"`
+	Task   string `json:"task,omitempty"`
+}
+
+// FetchPolicyView is the read-only [fetch] policy. SourceHosts are the hosts
+// found in the apt/pacman sources (filled only in mode "sources").
+type FetchPolicyView struct {
+	Mode           string   `json:"mode"`
+	AllowedHosts   []string `json:"allowed_hosts"`
+	AllowedPorts   []int    `json:"allowed_ports"`
+	AllowPlainHTTP bool     `json:"allow_plain_http"`
+	MaxBytes       int64    `json:"max_bytes"`
+	PackageProxy   bool     `json:"package_proxy"`
+	SourceHosts    []string `json:"source_hosts"`
+}
+
+// handleFetchLog serves GET /api/fetch-log (feature fetch_log): ula-fetch
+// downloads, newest first, capped by ulad.
+func (s *Server) handleFetchLog(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.requireOperatorAuth(w, r) {
+		return
+	}
+	writeScrubbedJSON(w, http.StatusOK, s.provider.FetchLog(), s.scrubber)
+}
+
+// handleFetchPolicy serves GET /api/fetch-policy (feature fetch_policy):
+// what the AI may download. Read-only; the policy is set in config.toml.
+func (s *Server) handleFetchPolicy(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.requireOperatorAuth(w, r) {
+		return
+	}
+	writeScrubbedJSON(w, http.StatusOK, s.provider.FetchPolicy(), s.scrubber)
 }
 
 func (s *Server) handlePref(w http.ResponseWriter, r *http.Request) {
