@@ -922,6 +922,34 @@ func (d *Daemon) getFactsSnapshot() *ulactx.FactSheet {
 	return d.facts.Clone()
 }
 
+// isInternalSecretName reports vault entries ulad uses itself: LLM provider
+// API keys and OAuth device tokens. They never go into /etc, so they cannot
+// be bound, and the AI is not told their names.
+func isInternalSecretName(n string) bool {
+	if n == internalWebTokenSecretName || strings.HasSuffix(n, "_oauth_access_token") || strings.HasSuffix(n, "_oauth_refresh_token") {
+		return true
+	}
+	for _, p := range []string{"gemini", "openai", "openrouter", "local_lan", ""} {
+		if _, _, key, _ := brain.ProviderDefaults(p); key == n {
+			return true
+		}
+	}
+	return false
+}
+
+// InternalSecretNames lists the stored secrets that ulad uses itself (see
+// isInternalSecretName), for the dashboard's Vault page.
+func (d *Daemon) InternalSecretNames() []string {
+	out := []string{}
+	for _, n := range d.userSecretNames() {
+		if isInternalSecretName(n) {
+			out = append(out, n)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 func (d *Daemon) userSecretNames() []string {
 	raw := d.scrubber.ListNames()
 	out := make([]string, 0, len(raw))
@@ -936,7 +964,13 @@ func (d *Daemon) userSecretNames() []string {
 
 func (d *Daemon) refreshContextFiles() {
 	fsMapRaw := probeFSMap(d.cfg.LibexecDir, d.cfg.EtcRoot, filepath.Join(d.cfg.StateDir, "workspace"))
-	secretNames := d.userSecretNames()
+	// The AI sees only the secrets it may place into /etc templates.
+	secretNames := []string{}
+	for _, n := range d.userSecretNames() {
+		if !isInternalSecretName(n) {
+			secretNames = append(secretNames, n)
+		}
+	}
 	prefs := d.Prefs()
 	d.mu.Lock()
 	if d.facts != nil {
@@ -1164,6 +1198,9 @@ func (d *Daemon) SecretBindings() []dlp.Binding {
 // BindSecret binds a stored secret to an /etc target glob and SSID. The
 // secret must exist; dlp.NormalizeBinding checks every field.
 func (d *Daemon) BindSecret(b dlp.Binding) (dlp.Binding, error) {
+	if isInternalSecretName(b.Name) && b.Name != internalWebTokenSecretName {
+		return b, fmt.Errorf("secret %q is used by ulad itself (LLM credentials) and cannot be bound to an /etc file", b.Name)
+	}
 	if !hasVaultSecret(d.scrubber, b.Name) || b.Name == internalWebTokenSecretName {
 		return b, fmt.Errorf("%w: no secret named %q (set it first with: ula secret set %s --stdin)", webui.ErrUnknownSecret, b.Name, b.Name)
 	}

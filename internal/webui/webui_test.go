@@ -103,6 +103,7 @@ func (f *fakeProvider) FetchLog() []FetchLogEntry {
 func (f *fakeProvider) FetchPolicy() FetchPolicyView {
 	return FetchPolicyView{Mode: "sources", AllowedHosts: []string{"mirror.example"}, AllowedPorts: []int{443}, MaxBytes: 1 << 20, SourceHosts: []string{"deb.debian.org"}}
 }
+func (f *fakeProvider) InternalSecretNames() []string { return []string{"openai_api_key"} }
 func (f *fakeProvider) SecretBindings() []dlp.Binding {
 	return append([]dlp.Binding{}, f.bindings...)
 }
@@ -397,6 +398,9 @@ func TestSecretBindAPI(t *testing.T) {
 	}
 	if strings.Contains(snap.Body.String(), "TopSecretWifi42") {
 		t.Fatalf("secret value in snapshot")
+	}
+	if !strings.Contains(snap.Body.String(), `"internal_secret_names":["openai_api_key"]`) {
+		t.Fatalf("internal_secret_names missing: %s", snap.Body.String())
 	}
 
 	caps := httptest.NewRecorder()

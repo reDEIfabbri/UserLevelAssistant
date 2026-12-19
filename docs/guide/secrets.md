@@ -31,7 +31,7 @@ ula secret bind eap_pw NetworkManager/system-connections/Corp.nmconnection --ssi
 
 The assistant can then use the password only in a profile that checks the server's certificate against your system's trusted certificate authorities and pins this domain. Without that check, anyone near you could set up a network with the same name and collect your password. Your IT department can tell you the domain.
 
-Without a binding the secret is never written anywhere. This stops the assistant (or a prompt-injected web page) from putting your Wi-Fi password into a profile for a network it chose, where a rogue access point could capture it.
+Without a binding the secret is never written anywhere. LLM API keys and sign-in tokens (`openai_api_key`, `gemini_api_key`, `openrouter_api_key`, `llm_api_key`, `*_oauth_*_token`) are used by the daemon itself: they cannot be bound, and the assistant is not told they exist. This stops the assistant (or a prompt-injected web page) from putting your Wi-Fi password into a profile for a network it chose, where a rogue access point could capture it.
 
 List and remove secrets with:
 

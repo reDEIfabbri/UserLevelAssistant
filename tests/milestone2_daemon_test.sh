@@ -471,6 +471,8 @@ assert secret_val not in api_raw, "Secret leaked in Web UI /api/tasks"
 data = json.loads(api_raw)
 assert "wifi_psk" in data.get("secret_names", []), "secret name missing in Web UI"
 assert "ARCH" in data.get("facts", {}), "FactSheet missing in Web UI"
+assert isinstance(data.get("internal_secret_names"), list) and "wifi_psk" not in data["internal_secret_names"], \
+    f"internal_secret_names: {data.get('internal_secret_names')}"
 assert {"name": "wifi_psk", "target": "wpa_supplicant.conf", "ssid": "ULA-POC"} in data.get("secret_bindings", []), \
     f"CLI binding missing in Web UI snapshot: {data.get('secret_bindings')}"
 

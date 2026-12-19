@@ -79,6 +79,7 @@ type StateProvider interface {
 	SetSecret(name, value string) error
 	RemoveSecret(name string) bool
 	SecretBindings() []dlp.Binding
+	InternalSecretNames() []string
 	BindSecret(b dlp.Binding) (dlp.Binding, error)
 	UnbindSecret(name, target string) (int, error)
 	FetchLog() []FetchLogEntry
@@ -273,9 +274,11 @@ func (s *Server) snapshot() map[string]any {
 		"facts":           facts,
 		"secret_names":    s.provider.SecretNames(),
 		"secret_bindings": s.provider.SecretBindings(),
-		"prefs":           prefs,
-		"brain":           br,
-		"active_viewers":  viewers,
+		// Secrets ulad uses itself (LLM keys, OAuth tokens): never bound.
+		"internal_secret_names": s.provider.InternalSecretNames(),
+		"prefs":                 prefs,
+		"brain":                 br,
+		"active_viewers":        viewers,
 	}
 }
 
