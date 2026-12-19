@@ -2,6 +2,7 @@ package webui
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,9 +14,10 @@ import (
 )
 
 type fakeProvider struct {
-	brain   BrainConfig
-	secrets map[string]string
-	prefs   map[string]string
+	bindings []dlp.Binding
+	brain    BrainConfig
+	secrets  map[string]string
+	prefs    map[string]string
 }
 
 func newFakeProvider() *fakeProvider {
@@ -92,9 +94,35 @@ func (f *fakeProvider) ConfigureBrain(c BrainConfig) error {
 	f.brain = c
 	return nil
 }
-func (f *fakeProvider) SetSecret(n, v string) error            { f.secrets[n] = v; return nil }
-func (f *fakeProvider) RemoveSecret(n string) bool             { delete(f.secrets, n); return true }
-func (f *fakeProvider) SetPref(k, v string) error              { f.prefs[k] = v; return nil }
+func (f *fakeProvider) SetSecret(n, v string) error { f.secrets[n] = v; return nil }
+func (f *fakeProvider) RemoveSecret(n string) bool  { delete(f.secrets, n); return true }
+func (f *fakeProvider) SetPref(k, v string) error   { f.prefs[k] = v; return nil }
+func (f *fakeProvider) SecretBindings() []dlp.Binding {
+	return append([]dlp.Binding{}, f.bindings...)
+}
+func (f *fakeProvider) BindSecret(b dlp.Binding) (dlp.Binding, error) {
+	if _, ok := f.secrets[b.Name]; !ok {
+		return b, fmt.Errorf("%w: no secret named %q", ErrUnknownSecret, b.Name)
+	}
+	b, err := dlp.NormalizeBinding(b)
+	if err != nil {
+		return b, err
+	}
+	f.bindings = append(f.bindings, b)
+	return b, nil
+}
+func (f *fakeProvider) UnbindSecret(name, target string) (int, error) {
+	kept, n := f.bindings[:0], 0
+	for _, b := range f.bindings {
+		if b.Name == name && (target == "" || b.Target == target) {
+			n++
+			continue
+		}
+		kept = append(kept, b)
+	}
+	f.bindings = kept
+	return n, nil
+}
 func (f *fakeProvider) ExportTaskBytes(string) ([]byte, error) { return []byte("tarball"), nil }
 func (f *fakeProvider) DirectGUIAction(tool string, args []string) (string, int, error) {
 	return "GUI_OK tool=" + tool, 0, nil
@@ -324,5 +352,65 @@ func TestStreamRequiresTokenOrQueryToken(t *testing.T) {
 	h.ServeHTTP(rec, cookieReq)
 	if rec.Code != http.StatusOK {
 		t.Errorf("cookie auth on stream: got %d", rec.Code)
+	}
+}
+
+func TestSecretBindAPI(t *testing.T) {
+	scrubber := dlp.NewScrubber()
+	_ = scrubber.SetSecret("wifi_psk", "TopSecretWifi42")
+	fp := newFakeProvider()
+	h := NewServer(fp, scrubber, nil).Handler()
+	post := func(path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, newReq(http.MethodPost, path, strings.NewReader(body)))
+		return rec
+	}
+
+	if rec := post("/api/secret/bind", `{"name":"nope","target":"wpa_supplicant.conf","ssid":"Home"}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown secret: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := post("/api/secret/bind", `{"name":"wifi_psk","target":"../shadow","ssid":"Home"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad target accepted: code=%d", rec.Code)
+	}
+	if rec := post("/api/secret/bind", `{"name":"wifi_psk","target":"x.conf","ssid":"Home","domain":"a.example","eap_domain":"b.example"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("conflicting domains accepted: code=%d", rec.Code)
+	}
+	rec := post("/api/secret/bind", `{"name":"wifi_psk","target":"/etc/wpa_supplicant.conf","ssid":"Home","eap_domain":"radius.example"}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"target":"wpa_supplicant.conf"`) ||
+		!strings.Contains(rec.Body.String(), `"domain":"radius.example"`) {
+		t.Fatalf("bind: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	snap := httptest.NewRecorder()
+	h.ServeHTTP(snap, newReq(http.MethodGet, "/api/tasks", nil))
+	var got struct {
+		Bindings []dlp.Binding `json:"secret_bindings"`
+	}
+	if err := json.Unmarshal(snap.Body.Bytes(), &got); err != nil || len(got.Bindings) != 1 || got.Bindings[0].SSID != "Home" {
+		t.Fatalf("snapshot bindings: err=%v body=%s", err, snap.Body.String())
+	}
+	if strings.Contains(snap.Body.String(), "TopSecretWifi42") {
+		t.Fatalf("secret value in snapshot")
+	}
+
+	caps := httptest.NewRecorder()
+	h.ServeHTTP(caps, newReq(http.MethodGet, "/api/capabilities", nil))
+	if !strings.Contains(caps.Body.String(), `"vault_bind"`) {
+		t.Fatalf("vault_bind not advertised: %s", caps.Body.String())
+	}
+
+	if rec := post("/api/secret/unbind", `{"target":"x"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unbind without name: code=%d", rec.Code)
+	}
+	if rec := post("/api/secret/unbind", `{"name":"wifi_psk"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"removed":1`) {
+		t.Fatalf("unbind: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(fp.SecretBindings()) != 0 {
+		t.Fatalf("binding not removed")
+	}
+	get := httptest.NewRecorder()
+	h.ServeHTTP(get, newReq(http.MethodGet, "/api/secret/bind", nil))
+	if get.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET bind: code=%d", get.Code)
 	}
 }

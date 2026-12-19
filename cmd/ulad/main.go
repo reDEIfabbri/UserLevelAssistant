@@ -125,7 +125,9 @@ const internalWebTokenSecretName = "ula_web_operator_token"
 var snapshotHashRe = regexp.MustCompile(`\bhash=([0-9a-fA-F]{7,40})\b`)
 
 type Daemon struct {
-	cfg       DaemonConfig
+	cfg DaemonConfig
+	// bindMu serializes load-modify-save of secrets.bind.
+	bindMu    sync.Mutex
 	scrubber  *dlp.Scrubber
 	store     *store.Store
 	vaultPath string
@@ -1140,11 +1142,42 @@ func (d *Daemon) RemoveSecret(name string) bool {
 	removed := d.scrubber.RemoveSecret(name)
 	if removed {
 		_ = d.scrubber.SaveVault(d.vaultPath)
-		_, _ = dlp.RemoveBindings(dlp.BindingsPath(d.vaultPath), name, "")
+		_, _ = d.UnbindSecret(name, "")
 		d.rebuildBrainFromVault()
 		d.refreshContextFiles()
 	}
 	return removed
+}
+
+// SecretBindings lists the operator's secret bindings (names, targets, SSIDs
+// and EAP domains; never values). Shared by the operator socket and Web UI.
+func (d *Daemon) SecretBindings() []dlp.Binding {
+	d.bindMu.Lock()
+	defer d.bindMu.Unlock()
+	bs, _ := dlp.LoadBindings(dlp.BindingsPath(d.vaultPath))
+	if bs == nil {
+		bs = []dlp.Binding{}
+	}
+	return bs
+}
+
+// BindSecret binds a stored secret to an /etc target glob and SSID. The
+// secret must exist; dlp.NormalizeBinding checks every field.
+func (d *Daemon) BindSecret(b dlp.Binding) (dlp.Binding, error) {
+	if !hasVaultSecret(d.scrubber, b.Name) || b.Name == internalWebTokenSecretName {
+		return b, fmt.Errorf("%w: no secret named %q (set it first with: ula secret set %s --stdin)", webui.ErrUnknownSecret, b.Name, b.Name)
+	}
+	d.bindMu.Lock()
+	defer d.bindMu.Unlock()
+	return dlp.AddBinding(dlp.BindingsPath(d.vaultPath), b)
+}
+
+// UnbindSecret removes the bindings of name (all of them when target is
+// empty) and returns how many were removed.
+func (d *Daemon) UnbindSecret(name, target string) (int, error) {
+	d.bindMu.Lock()
+	defer d.bindMu.Unlock()
+	return dlp.RemoveBindings(dlp.BindingsPath(d.vaultPath), name, target)
 }
 
 // validPrefKey keeps keys rendered into the fact sheet's PREF=[k=v,...]
@@ -2954,11 +2987,7 @@ func (d *Daemon) handleOpSecretSet(w http.ResponseWriter, r *http.Request) {
 func (d *Daemon) handleOpSecretList(w http.ResponseWriter, r *http.Request) {
 	names := d.scrubber.ListNames()
 	sort.Strings(names)
-	bindings, _ := dlp.LoadBindings(dlp.BindingsPath(d.vaultPath))
-	if bindings == nil {
-		bindings = []dlp.Binding{}
-	}
-	writeScrubbedJSON(w, http.StatusOK, map[string]any{"names": names, "bindings": bindings}, d.scrubber)
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{"names": names, "bindings": d.SecretBindings()}, d.scrubber)
 }
 
 // handleOpSecretBind lets the operator bind a secret to an /etc target glob
@@ -2973,11 +3002,11 @@ func (d *Daemon) handleOpSecretBind(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
-	if !hasVaultSecret(d.scrubber, req.Name) || req.Name == internalWebTokenSecretName {
-		http.Error(w, fmt.Sprintf("no secret named %q (set it first with: ula secret set %s --stdin)", req.Name, req.Name), http.StatusNotFound)
+	b, err := d.BindSecret(req)
+	if errors.Is(err, webui.ErrUnknownSecret) {
+		http.Error(w, strings.TrimPrefix(err.Error(), webui.ErrUnknownSecret.Error()+": "), http.StatusNotFound)
 		return
 	}
-	b, err := dlp.AddBinding(dlp.BindingsPath(d.vaultPath), req)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -2998,7 +3027,7 @@ func (d *Daemon) handleOpSecretUnbind(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "name required", http.StatusBadRequest)
 		return
 	}
-	n, err := dlp.RemoveBindings(dlp.BindingsPath(d.vaultPath), req.Name, req.Target)
+	n, err := d.UnbindSecret(req.Name, req.Target)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

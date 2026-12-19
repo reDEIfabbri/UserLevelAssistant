@@ -401,8 +401,8 @@ fi
 PREF_OUT="$($ULA_CMD pref set ui_theme dark)"
 
 OP_TOK="$($ULA_CMD token 2>/dev/null || true)"
-PRIV_CHECK="$(python3 - "$RUN_DIR/worker.sock" "$WEB_ADDR" "$SECRET_VAL" "$EXPORT_TGZ" "$OP_TOK" <<'PYEOF'
-import http.client, json, socket, sys, tarfile, urllib.request
+PRIV_CHECK="$(python3 - "$RUN_DIR/worker.sock" "$WEB_ADDR" "$SECRET_VAL" "$EXPORT_TGZ" "$OP_TOK" "$RUN_DIR/operator.sock" <<'PYEOF'
+import http.client, json, socket, sys, tarfile, urllib.error, urllib.request
 
 worker_sock, web_addr, secret_val, tgz_path, op_tok = sys.argv[1:6]
 
@@ -437,6 +437,30 @@ assert secret_val not in api_raw, "Secret leaked in Web UI /api/tasks"
 data = json.loads(api_raw)
 assert "wifi_psk" in data.get("secret_names", []), "secret name missing in Web UI"
 assert "ARCH" in data.get("facts", {}), "FactSheet missing in Web UI"
+assert {"name": "wifi_psk", "target": "wpa_supplicant.conf", "ssid": "ULA-POC"} in data.get("secret_bindings", []), \
+    f"CLI binding missing in Web UI snapshot: {data.get('secret_bindings')}"
+
+def web_post(path, body, tok=op_tok):
+    req = urllib.request.Request(f"http://{web_addr}{path}", data=json.dumps(body).encode(),
+                                 headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+st, _ = web_post("/api/secret/bind", {"name": "wifi_psk", "target": "NetworkManager/system-connections/Lab.nmconnection", "ssid": "Lab"}, tok="wrong")
+assert st == 401, f"web bind without the operator token: {st}"
+st, _ = web_post("/api/secret/bind", {"name": "no_such", "target": "wpa_supplicant.conf", "ssid": "X"})
+assert st == 404, f"web bind of an unknown secret: {st}"
+st, body = web_post("/api/secret/bind", {"name": "wifi_psk", "target": "/etc/NetworkManager/system-connections/Lab.nmconnection", "ssid": "Lab"})
+assert st == 200 and body["binding"]["target"] == "NetworkManager/system-connections/Lab.nmconnection", f"web bind: {st} {body}"
+c = UnixConn(sys.argv[6]); c.request("GET", "/v1/secret/list"); lst = json.loads(c.getresponse().read()); c.close()
+assert any(b["ssid"] == "Lab" for b in lst["bindings"]), f"web binding not visible to ula secret list: {lst}"
+st, body = web_post("/api/secret/unbind", {"name": "wifi_psk", "target": "NetworkManager/system-connections/Lab.nmconnection"})
+assert st == 200 and body["removed"] == 1, f"web unbind: {st} {body}"
+caps = json.loads(urllib.request.urlopen(urllib.request.Request(f"http://{web_addr}/api/capabilities", headers={"Authorization": f"Bearer {op_tok}"})).read())
+assert "vault_bind" in caps["features"], f"vault_bind not advertised: {caps}"
 
 with tarfile.open(tgz_path, "r:gz") as tf:
     names = tf.getnames()
@@ -451,7 +475,7 @@ PYEOF
 )"
 
 if [[ "$PRIV_CHECK" == "PRIV_WEB_EXPORT_OK" && "$PREF_OUT" == *"PREF_SET ui_theme=dark"* ]]; then
-    pass "worker.sock isolation (403 on secrets/approve), Web UI, pref, & sanitized .tar.gz export"
+    pass "worker.sock isolation (403 on secrets/approve), Web UI (+ secret bind/unbind), pref, & sanitized .tar.gz export"
 else
     fail "worker/webui/export check" "result=$PRIV_CHECK pref=$PREF_OUT"
 fi

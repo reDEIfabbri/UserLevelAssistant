@@ -40,7 +40,7 @@ ula secret list        # names and bindings; values are never shown
 ula secret rm wifi_psk
 ```
 
-You can also store and remove secrets on the **Vault & DLP** page of the dashboard.
+You can also store and remove secrets on the **Vault & DLP** page of the dashboard. Dashboard versions that support it can also add and remove bindings there; they use the same checks as `ula secret bind`.
 
 ## Using a secret in a task
 

@@ -2,7 +2,9 @@ package webui
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -75,6 +77,9 @@ type StateProvider interface {
 	ConfigureBrain(cfg BrainConfig) error
 	SetSecret(name, value string) error
 	RemoveSecret(name string) bool
+	SecretBindings() []dlp.Binding
+	BindSecret(b dlp.Binding) (dlp.Binding, error)
+	UnbindSecret(name, target string) (int, error)
 	SetPref(key, value string) error
 	ExportTaskBytes(taskID string) ([]byte, error)
 	DirectGUIAction(tool string, args []string) (string, int, error)
@@ -193,6 +198,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/brain", s.handleBrain)
 	s.mux.HandleFunc("/api/secret", s.handleSecret)
 	s.mux.HandleFunc("/api/secret/rm", s.handleSecretRm)
+	s.mux.HandleFunc("/api/secret/bind", s.handleSecretBind)
+	s.mux.HandleFunc("/api/secret/unbind", s.handleSecretUnbind)
 	s.mux.HandleFunc("/api/pref", s.handlePref)
 	s.mux.HandleFunc("/api/gui", s.handleGUI)
 	if s.streamer != nil {
@@ -232,12 +239,13 @@ func (s *Server) snapshot() map[string]any {
 		viewers = s.streamer.ActiveViewers()
 	}
 	return map[string]any{
-		"tasks":          tasks,
-		"facts":          facts,
-		"secret_names":   s.provider.SecretNames(),
-		"prefs":          prefs,
-		"brain":          br,
-		"active_viewers": viewers,
+		"tasks":           tasks,
+		"facts":           facts,
+		"secret_names":    s.provider.SecretNames(),
+		"secret_bindings": s.provider.SecretBindings(),
+		"prefs":           prefs,
+		"brain":           br,
+		"active_viewers":  viewers,
 	}
 }
 
@@ -449,6 +457,76 @@ func (s *Server) handleSecretRm(w http.ResponseWriter, r *http.Request) {
 	}
 	removed := s.provider.RemoveSecret(req.Name)
 	writeScrubbedJSON(w, http.StatusOK, map[string]any{"removed": removed, "name": req.Name}, s.scrubber)
+}
+
+// ErrUnknownSecret is returned by BindSecret when no secret has that name.
+var ErrUnknownSecret = errors.New("unknown secret")
+
+// handleSecretBind binds a stored secret to an /etc target glob and SSID
+// (feature vault_bind). Same validation as `ula secret bind`. The EAP server
+// domain may be sent as "domain" or "eap_domain".
+func (s *Server) handleSecretBind(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.requireOperatorAuth(w, r) {
+		return
+	}
+	var req struct {
+		Name      string `json:"name"`
+		Target    string `json:"target"`
+		SSID      string `json:"ssid"`
+		Domain    string `json:"domain"`
+		EAPDomain string `json:"eap_domain"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8*1024)).Decode(&req); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	domain := req.Domain
+	if domain == "" {
+		domain = req.EAPDomain
+	} else if req.EAPDomain != "" && req.EAPDomain != req.Domain {
+		http.Error(w, "domain and eap_domain differ; send one of them", http.StatusBadRequest)
+		return
+	}
+	b, err := s.provider.BindSecret(dlp.Binding{Name: req.Name, Target: req.Target, SSID: req.SSID, Domain: domain})
+	if errors.Is(err, ErrUnknownSecret) {
+		http.Error(w, s.scrubber.Scrub(strings.TrimPrefix(err.Error(), ErrUnknownSecret.Error()+": ")), http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, s.scrubber.Scrub(err.Error()), http.StatusBadRequest)
+		return
+	}
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{"ok": true, "binding": b}, s.scrubber)
+}
+
+// handleSecretUnbind removes a secret's bindings: the one for target, or all
+// of them when target is empty.
+func (s *Server) handleSecretUnbind(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.requireOperatorAuth(w, r) {
+		return
+	}
+	var req struct {
+		Name   string `json:"name"`
+		Target string `json:"target"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8*1024)).Decode(&req); err != nil || req.Name == "" {
+		http.Error(w, "name is required", http.StatusBadRequest)
+		return
+	}
+	n, err := s.provider.UnbindSecret(req.Name, req.Target)
+	if err != nil {
+		http.Error(w, s.scrubber.Scrub(err.Error()), http.StatusInternalServerError)
+		return
+	}
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{"removed": n, "name": req.Name}, s.scrubber)
 }
 
 func (s *Server) handlePref(w http.ResponseWriter, r *http.Request) {
