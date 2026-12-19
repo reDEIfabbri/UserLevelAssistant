@@ -24,14 +24,18 @@ Applies validated templates to an explicit allowlist of configuration files unde
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
 ```text
-ula-etc-patch --target </etc/<allowlisted path>> --template <file under /home/ula, /tmp/ula-work or task patches/> [--mode 0644|0600]
-ula-etc-patch --target </etc/...> --diff <unified-diff-file>
-ula-etc-patch --grub-rebuild
+ula-etc-patch --target </etc/<allowlisted path>> --template <file under /home/ula, /tmp/ula-work or task patches/> [--mode 0644|0600] [--sha256 <hex>]
+ula-etc-patch --diff --target </etc/...> --template <file> [--mode 0644|0600]
+ula-etc-patch --grub-rebuild   (not implemented)
 ```
 
 - `--mode` accepts only `0644` or `0600`; when `{{ULA_SECRET:<name>}}` is detected, or the target is a Wi-Fi profile, the output mode is forced to `0600 root:root`.
 - The template is opened with `O_NOFOLLOW` and its resolved path (`/proc/self/fd`) must lie under `/home/ula/`, `/tmp/ula-work/` or `/var/log/ula/tasks/`, so root cannot be tricked into copying `/etc/shadow` into a readable target.
-- `/boot/grub/` is not writable (`grub.cfg` is generated); `--diff` and `--grub-rebuild` are not implemented yet.
+- `/boot/grub/` is not writable (`grub.cfg` is generated); `--grub-rebuild` is not implemented yet.
+- **`--diff` (preview, implemented 2026-12-19)**: runs every check a write runs (allowlist, symlinks, template root, line validators, secret placement, bindings, vault lookup), writes nothing, and prints `ETC_DIFF target=… status=new|changed|unchanged mode_before=… mode_after=… added=N removed=M secrets=[…] sha256=<template>` followed by a unified diff (3 lines of context, at most 400 lines) of the current file against the template. Placeholders stay unresolved. In the Wi-Fi targets every value whose key looks secret (`psk`, `pass`, `secret`, `key`, `pin`, `token`, except `key-mgmt` and similar) and every value in a `[*-secrets]` section is shown as `<value hidden>`, on both sides: the current file may be any NetworkManager profile (VPN, WireGuard) with secrets the vault does not know. URL credentials (`scheme://user:pass@`) are hidden in every target. Files over 256 KiB, or too long to compare line by line, are shown as a full replacement.
+- **`ulad` preflight**: when an `ula-etc-patch` step needs approval, `ulad` resolves its paths, runs `--diff` through the broker, records a `patch_preview` audit event, appends the output to the approval request (`pending_command`) and adds `--sha256 <template hash>` to the approved command. A preview failure is the step's result (no approval asked).
+- **`--sha256 <hex>`**: the write refuses (exit `3`) a template whose SHA-256 differs, so the AI cannot swap the template between approval and write. Hashing is in-process (`helpers/common/ula_sha256.c`).
+- The earlier plan for `--diff <unified-diff-file>` (apply a diff as root) was dropped: the validators need the whole file anyway, and a root-side patch parser only adds attack surface.
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 

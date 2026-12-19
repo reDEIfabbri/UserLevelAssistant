@@ -139,6 +139,17 @@ PATCH_STATE="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["state
 # Default approval_policy is tier_c_all: ula-etc-patch must pause for the operator.
 if [[ "$PATCH_STATE" == "awaiting_approval" ]]; then
     pass "default approval_policy (tier_c_all) pauses ula-etc-patch for operator approval"
+    # ulad previews the change (ula-etc-patch --diff) and pins the template hash.
+    PATCH_PENDING="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("pending_command",""))' "$PATCH_RES")"
+    PATCH_TMPL="$LOG_DIR/tasks/$PATCH_ID/patches/wifi_demo.tmpl"
+    TMPL_SHA="$(sha256sum "$PATCH_TMPL" | cut -d' ' -f1)"
+    if [[ "$PATCH_PENDING" == *"--sha256 $TMPL_SHA"* && "$PATCH_PENDING" == *"ETC_DIFF target=$ETC_ROOT/wpa_supplicant.conf status=new"* && \
+          "$PATCH_PENDING" == *'+  psk="{{ULA_SECRET:wifi_psk}}"'* && "$PATCH_PENDING" != *"$SECRET_VAL"* ]] && \
+          grep -q '"event":"patch_preview"' "$LOG_DIR/tasks/$PATCH_ID/audit.jsonl"; then
+        pass "ula-etc-patch approval shows ulad's diff preview and pins the template SHA-256"
+    else
+        fail "ula-etc-patch preview" "pending=$PATCH_PENDING"
+    fi
     PATCH_RES="$($ULA_CMD --json approve "$PATCH_ID")"
     PATCH_STATE="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["state"])' "$PATCH_RES")"
 else
@@ -159,6 +170,21 @@ if ! grep -rnF "$SECRET_VAL" "$TASK_PATCH_DIR" "$WORK_DIR/ulad.stdout.log" >/dev
     pass "DLP scrubbed secret from all logs/cast/audit/patches/reproduce.sh"
 else
     fail "DLP artifact leak check" "secret leaked or placeholder/reproduce missing in $TASK_PATCH_DIR"
+fi
+
+# 4b. A template changed after the preview is refused at write time.
+SWAP_RES="$($ULA_CMD --json ask --wait "patch wifi config using secret")"
+SWAP_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$SWAP_RES")"
+SWAP_TMPL="$LOG_DIR/tasks/$SWAP_ID/patches/wifi_demo.tmpl"
+BEFORE_SWAP="$(sha256sum "$PATCHED_FILE" | cut -d' ' -f1)"
+printf 'network={\n  ssid="ULA-POC"\n  psk="{{ULA_SECRET:wifi_psk}}"\n  priority=99\n}\n' > "$SWAP_TMPL" 2>/dev/null || true
+$ULA_CMD --json approve "$SWAP_ID" >/dev/null 2>&1 || true
+SWAP_AUDIT="$LOG_DIR/tasks/$SWAP_ID/audit.jsonl"
+if [[ "$(sha256sum "$PATCHED_FILE" | cut -d' ' -f1)" == "$BEFORE_SWAP" ]] && \
+   grep '"event":"tool_exec"' "$SWAP_AUDIT" | grep '"tool":"ula-etc-patch"' | grep -q '"exit_code":3'; then
+    pass "ula-etc-patch refuses a template swapped after the approved preview (exit 3, target unchanged)"
+else
+    fail "ula-etc-patch template pin" "audit=$(cat "$SWAP_AUDIT" 2>/dev/null)"
 fi
 
 # 5. Run default hardware probe + >30-line dmesg slicer + kernel pointer redaction.

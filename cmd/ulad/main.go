@@ -1686,7 +1686,28 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 		preRC := -1
 		preOut := ""
 		approvalDetail := ""
-		if inspectedInstall[toolBase] && len(dec.Args) > 0 && dec.Args[0] == "install" {
+		// ula-etc-patch: ulad previews the change itself (ula-etc-patch
+		// --diff, run as root through the broker) so the operator approves
+		// the actual diff, and pins the template's SHA-256 so the AI cannot
+		// swap the template between approval and write.
+		if toolBase == "ula-etc-patch" && !hasArg(dec.Args, "--diff") &&
+			(dec.NeedsApproval || d.requiresApproval(toolBase, dec.Args)) {
+			pinned, report, failOut, failRC := d.etcPatchPreflight(rec, dec.Args)
+			if failRC != 0 {
+				preOut, preRC = failOut, failRC
+			} else {
+				dec.Args = pinned
+				approvalDetail = report
+				_ = rec.RecordStep(replay.AuditEntry{
+					Step:     step,
+					Event:    "patch_preview",
+					Tool:     toolBase,
+					Args:     pinned,
+					ExitCode: 0,
+					Summary:  d.scrubber.Scrub(firstLineWithPrefix(report, "ETC_DIFF ")),
+				})
+			}
+		} else if inspectedInstall[toolBase] && len(dec.Args) > 0 && dec.Args[0] == "install" {
 			pinned, report, failOut, failRC := d.installPreflight(toolBase, dec.Args, rec.Dir())
 			if failRC != 0 {
 				preOut, preRC = failOut, failRC
@@ -2111,6 +2132,64 @@ func (d *Daemon) installPreflight(tool string, args []string, taskDir string) (p
 		return append(pinned, src), report, "", 0
 	}
 	return []string{"install", "--sha256", sha, src}, report, "", 0
+}
+
+// etcPatchPreflight runs "ula-etc-patch --diff" for a patch request. It
+// returns the patch args (paths resolved as for the real run) with --sha256
+// pinned to the template ulad just previewed, and the diff for the approval
+// request. If the preview fails (the real write would fail the same way), or
+// the AI passed a different --sha256, it returns the output and exit code to
+// report as the step's result instead; no approval is asked.
+func (d *Daemon) etcPatchPreflight(rec *replay.Recorder, args []string) (pinned []string, report, failOut string, failRC int) {
+	resolved, err := d.prepareHelperArgs(rec, "ula-etc-patch", args)
+	if err != nil {
+		return nil, "", err.Error(), 1
+	}
+	var wantSHA string
+	base := make([]string, 0, len(resolved)+2)
+	for i := 0; i < len(resolved); i++ {
+		if resolved[i] == "--sha256" && i+1 < len(resolved) {
+			wantSHA = strings.ToLower(resolved[i+1])
+			i++
+			continue
+		}
+		base = append(base, resolved[i])
+	}
+	out, rc := d.runHelper("ula-etc-patch", append([]string{"--diff"}, base...), rec.Dir())
+	if rc != 0 {
+		return nil, "", out, rc
+	}
+	sha := ""
+	for _, f := range strings.Fields(firstLineWithPrefix(out, "ETC_DIFF ")) {
+		if v, ok := strings.CutPrefix(f, "sha256="); ok && len(v) == 64 {
+			sha = v
+		}
+	}
+	if sha == "" {
+		return nil, "", "ula-etc-patch --diff did not report a SHA-256\n" + out, 1
+	}
+	if wantSHA != "" && wantSHA != sha {
+		return nil, "", fmt.Sprintf("SECURITY_DENY: template changed since preview (sha256 %s, requested %s)\n", sha, wantSHA), 3
+	}
+	return append(base, "--sha256", sha), out, "", 0
+}
+
+func hasArg(args []string, want string) bool {
+	for _, a := range args {
+		if a == want {
+			return true
+		}
+	}
+	return false
+}
+
+func firstLineWithPrefix(text, prefix string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			return line
+		}
+	}
+	return ""
 }
 
 // inspectSummary keeps the one-line facts of an inspect report.

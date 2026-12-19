@@ -33,6 +33,30 @@ ula approve --deny TASK-ID      # refuse it
 
 `ula status TASK-ID` prints the pending action under `awaiting approval for:`. In the dashboard, waiting tasks appear in the approval inbox on **Overview** and on the **Tasks** page, with buttons to approve or deny.
 
+## Changes to /etc
+
+When the assistant wants to change a file in `/etc` (a Wi-Fi profile, a module option, a sysctl, a package mirror), ULA first previews the change itself, without writing anything, and puts the result under the command in the approval request:
+
+```text
+ula-etc-patch --target /etc/NetworkManager/system-connections/Home.nmconnection --template ... --sha256 7481…
+
+ETC_DIFF target=/etc/NetworkManager/system-connections/Home.nmconnection status=changed mode_before=0644 mode_after=0600 added=2 removed=1 secrets=[wifi_psk] sha256=7481…
+--- /etc/NetworkManager/system-connections/Home.nmconnection
++++ /etc/NetworkManager/system-connections/Home.nmconnection (after patch)
+@@ -8,3 +8,4 @@
+ [wifi-security]
+ key-mgmt=wpa-psk
+-psk=<value hidden>
++psk={{ULA_SECRET:wifi_psk}}
+```
+
+- Lines starting with `-` are removed, lines starting with `+` are added; `status=new` means the file does not exist yet.
+- Values of password and key settings are shown as `<value hidden>`, and passwords inside URLs as `<credentials hidden>`, both in the current file and in the new one. Secrets from the vault stay as `{{ULA_SECRET:<name>}}`; they are filled in only when the file is written.
+- `mode_before`/`mode_after` show a permission change (Wi-Fi profiles are always written `0600`).
+- The request pins the SHA-256 of the template ULA previewed. If the template changes before the write, ULA refuses it, so what you approved is what gets written.
+
+If the preview fails (a target that is not allowed, a line a validator rejects, a secret without a binding), the change is refused without asking you, exactly as the write would have been.
+
 ## Packages the assistant built
 
 Sometimes the fix is a package that is not in your distribution's repositories: an AUR package, or a DKMS driver built from source. The assistant builds it as the unprivileged user `ula`, installs any dependencies from the repositories (a normal package approval), then asks to install the archive it built with `ula-pkg-local`.

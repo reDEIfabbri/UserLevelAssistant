@@ -109,7 +109,9 @@ as a JSON object).
 If the task is waiting for approval, the pending action follows under
 \f[B]awaiting approval for:\f[R]; for \f[B]ula\-pkg\-local\f[R] this
 includes ulad\(aqs inspection of the package with the full text of its
-install scripts.
+install scripts, for \f[B]ula\-fw\-install\f[R] the firmware\(aqs
+provenance and target, and for \f[B]ula\-etc\-patch\f[R] a diff of the
+\f[I]/etc\f[R] change with secret values hidden.
 Otherwise show the daemon PID, active LLM backend, Web UI address, and
 one line per known task with its state, step counter, last tool used,
 and summary.

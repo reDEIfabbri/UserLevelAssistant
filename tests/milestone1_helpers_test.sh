@@ -389,6 +389,43 @@ else
     echo "[FAIL] ula-etc-patch blind secret injection + sanitized patch verified"; FAIL=$((FAIL + 1))
 fi
 
+# --diff: preview for the approval request. Validates like a real write,
+# writes nothing, hides secret values, reports the template's SHA-256;
+# --sha256 then refuses any other template.
+mkdir -p "$TMP_DIR/etc/sysctl.d" "$TMP_DIR/etc/modprobe.d"
+WS_NM="$TMP_DIR/etc/NetworkManager/system-connections/WorkshopNet.nmconnection"
+WS_BEFORE="$(sha256sum "$WS_NM" | cut -d' ' -f1)"
+NM_SHA="$(sha256sum "$TMP_DIR/nm.tmpl" | cut -d' ' -f1)"
+DRC=0; DOUT="$("$BIN_DIR/ula-etc-patch" --diff --target "$WS_NM" --template "$TMP_DIR/nm.tmpl" 2>&1)" || DRC=$?
+if [ "$DRC" -eq 0 ] && echo "$DOUT" | grep -q "^ETC_DIFF target=$WS_NM status=changed .* secrets=\[wifi_psk\] sha256=$NM_SHA$" && \
+   echo "$DOUT" | grep -qx -- '-psk=<value hidden>' && echo "$DOUT" | grep -qx -- '+psk={{ULA_SECRET:wifi_psk}}' && \
+   ! echo "$DOUT" | grep -q "MyUltraSecretPassphrase99" && [ "$(sha256sum "$WS_NM" | cut -d' ' -f1)" = "$WS_BEFORE" ]; then
+    echo "[PASS] ula-etc-patch --diff previews the change, hides the current psk, writes nothing"; PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-etc-patch --diff previews the change, hides the current psk, writes nothing"; echo "$DOUT"; FAIL=$((FAIL + 1))
+fi
+printf 'net.ipv4.ip_forward = 1\n' > "$TMP_DIR/sysctl.tmpl"
+DOUT="$("$BIN_DIR/ula-etc-patch" --diff --target "$TMP_DIR/etc/sysctl.d/90-test.conf" --template "$TMP_DIR/sysctl.tmpl" 2>&1)" || true
+if echo "$DOUT" | grep -q "status=new mode_before=none mode_after=0644" && echo "$DOUT" | grep -qx -- '--- /dev/null' && \
+   echo "$DOUT" | grep -qx '+net.ipv4.ip_forward = 1' && [ ! -e "$TMP_DIR/etc/sysctl.d/90-test.conf" ]; then
+    echo "[PASS] ula-etc-patch --diff shows a new file without creating it"; PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-etc-patch --diff shows a new file without creating it"; echo "$DOUT"; FAIL=$((FAIL + 1))
+fi
+printf '[connection]\nid=VPN\n[wireguard]\nprivate-key=WgPrivKeyMarker42\n[vpn-secrets]\nusername=vpnuser-marker\n' > "$TMP_DIR/etc/NetworkManager/system-connections/WorkshopNet.nmconnection"
+DOUT="$("$BIN_DIR/ula-etc-patch" --diff --target "$WS_NM" --template "$TMP_DIR/nm.tmpl" 2>&1)" || true
+if ! echo "$DOUT" | grep -q "WgPrivKeyMarker42\|vpnuser-marker" && echo "$DOUT" | grep -qx -- '-private-key=<value hidden>'; then
+    echo "[PASS] ula-etc-patch --diff hides key settings and [*-secrets] sections of the current profile"; PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-etc-patch --diff hides key settings and [*-secrets] sections of the current profile"; echo "$DOUT"; FAIL=$((FAIL + 1))
+fi
+printf 'install evil /bin/sh -c id\n' > "$TMP_DIR/modprobe-evil.tmpl"
+assert_exit 3 "ula-etc-patch --diff rejects content a write would reject" "$BIN_DIR/ula-etc-patch" --diff --target "$TMP_DIR/etc/modprobe.d/evil.conf" --template "$TMP_DIR/modprobe-evil.tmpl"
+assert_exit 3 "ula-etc-patch refuses a template whose SHA-256 differs from --sha256" "$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/sysctl.d/90-test.conf" --template "$TMP_DIR/sysctl.tmpl" --sha256 "$NM_SHA"
+assert_exit 2 "ula-etc-patch rejects a malformed --sha256" "$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/sysctl.d/90-test.conf" --template "$TMP_DIR/sysctl.tmpl" --sha256 ABC
+assert_ok "ula-etc-patch writes when --sha256 matches the template" "$BIN_DIR/ula-etc-patch" --target "$TMP_DIR/etc/sysctl.d/90-test.conf" --template "$TMP_DIR/sysctl.tmpl" --sha256 "$(sha256sum "$TMP_DIR/sysctl.tmpl" | cut -d' ' -f1)"
+"$BIN_DIR/ula-etc-patch" --target "$WS_NM" --template "$TMP_DIR/nm.tmpl" >/dev/null 2>&1 || true
+
 export ULA_GIT_DIR="$TMP_DIR/git"
 export ULA_ETC_ROOT="$TMP_DIR/etc"
 echo "safe_setting=1" > "$TMP_DIR/etc/ula-safe.conf"

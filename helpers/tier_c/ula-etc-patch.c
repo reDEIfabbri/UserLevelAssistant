@@ -1,10 +1,12 @@
 #define _GNU_SOURCE
 #include "ula_sandbox.h"
+#include "ula_sha256.h"
 
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <fnmatch.h>
+#include <stdint.h>
 #include <libgen.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,7 +16,10 @@
 
 static void print_usage(void) {
     fprintf(stderr,
-        "Usage: ula-etc-patch --target </etc/...> --template <file> [--mode 0644|0600]\n"
+        "Usage: ula-etc-patch --target </etc/...> --template <file> [--mode 0644|0600] [--sha256 <hex>]\n"
+        "       ula-etc-patch --diff --target </etc/...> --template <file> [--mode 0644|0600]\n"
+        "  --diff    validate everything, write nothing, print the change (secrets hidden)\n"
+        "            and the template's SHA-256; --sha256 then refuses any other template\n"
         "Writable targets (relative to /etc, each with a content validator):\n"
         "  NetworkManager/system-connections/*.nmconnection  wpa_supplicant.conf\n"
         "  wpa_supplicant/*.conf  modprobe.d/*.conf  sysctl.d/*.conf  resolv.conf\n"
@@ -851,6 +856,343 @@ static int lookup_vault_secret(const char *vault_path, const char *name, char *o
     return found;
 }
 
+/* ---- --diff: preview the change for the approval request ---------------
+ * Prints a unified diff between the current target and the template, with
+ * {{ULA_SECRET:...}} placeholders left unresolved and the values of
+ * password-type keys (and URL passwords) hidden on both sides: the current
+ * file may hold secrets the vault does not know, and this output goes to the
+ * operator's approval view and the task log. Nothing is written. */
+
+#define DIFF_MAX_CUR_BYTES (256 * 1024)
+#define DIFF_MAX_CELLS 4000000UL
+#define DIFF_CONTEXT 3
+#define DIFF_MAX_OUT_LINES 400
+
+struct text_lines {
+    char *buf;
+    size_t len;
+    char **line;
+    unsigned char *in_secrets; /* line lies in a [*-secrets] section */
+    int n;
+};
+
+static void free_lines(struct text_lines *t) {
+    if (t->buf) explicit_bzero(t->buf, t->len);
+    free(t->buf);
+    free(t->line);
+    free(t->in_secrets);
+    t->buf = NULL;
+    t->line = NULL;
+    t->in_secrets = NULL;
+    t->n = 0;
+}
+
+/* Splits a copy of src into lines (without '\n' or a trailing '\r'). */
+static int split_lines(const char *src, size_t len, struct text_lines *t) {
+    t->buf = malloc(len + 1);
+    t->len = len;
+    t->n = 0;
+    t->line = NULL;
+    if (!t->buf) return -1;
+    memcpy(t->buf, src, len);
+    t->buf[len] = '\0';
+    int cap = 1;
+    for (size_t i = 0; i < len; i++) if (t->buf[i] == '\n') cap++;
+    t->line = calloc((size_t)cap, sizeof(char *));
+    t->in_secrets = calloc((size_t)cap, 1);
+    if (!t->line || !t->in_secrets) return -1;
+    char *p = t->buf;
+    int secrets_section = 0;
+    while (*p) {
+        char *nl = strchr(p, '\n');
+        if (nl) *nl = '\0';
+        size_t n = strlen(p);
+        if (n > 0 && p[n - 1] == '\r') p[n - 1] = '\0';
+        const char *q = skip_ws(p);
+        if (*q == '[') {
+            const char *close = strchr(q, ']');
+            secrets_section = close && close - q > 8 && strncmp(close - 8, "-secrets", 8) == 0;
+        }
+        t->in_secrets[t->n] = (unsigned char)secrets_section;
+        t->line[t->n++] = p;
+        if (!nl) break;
+        p = nl + 1;
+    }
+    return 0;
+}
+
+/* Keys in secret-bearing targets whose values are hidden in previews. The
+ * current file may be any NetworkManager profile (VPN, WireGuard, 802.1X),
+ * not only one ULA wrote, so match broadly: a hidden path costs nothing, a
+ * shown key leaks it to the approval view and the task log. */
+static int looks_secret_key(const char *k, size_t n) {
+    static const char *const keep[] = { "key-mgmt", "key_mgmt", "wep-key-type", "wep_tx_keyidx",
+                                        "wep-tx-keyidx", "psk-flags", "password-flags", NULL };
+    for (size_t i = 0; keep[i]; i++) {
+        if (strlen(keep[i]) == n && strncmp(k, keep[i], n) == 0) return 0;
+    }
+    static const char *const sub[] = { "psk", "pass", "secret", "key", "pin", "token", NULL };
+    char low[128];
+    if (n >= sizeof(low)) return 1;
+    for (size_t i = 0; i < n; i++) low[i] = (char)tolower((unsigned char)k[i]);
+    low[n] = '\0';
+    for (size_t i = 0; sub[i]; i++) {
+        if (strstr(low, sub[i])) return 1;
+    }
+    return 0;
+}
+
+/* Copies line to out, hiding secret values: in secret-bearing targets every
+ * `key=value` whose key looks secret or that sits in a [*-secrets] section
+ * (unless the value is a placeholder), and in every target the userinfo of
+ * `scheme://user:pass@host` URLs. */
+static void redact_line(const struct etc_target *t, const char *line, int in_secrets, char *out, size_t out_sz) {
+    if (t->secret_keys) {
+        const char *p = skip_ws(line);
+        const char *eq = strchr(p, '=');
+        if (eq && *p != '[' && *p != '#') {
+            const char *ke = eq;
+            while (ke > p && (ke[-1] == ' ' || ke[-1] == '\t')) ke--;
+            const char *v = skip_ws(eq + 1);
+            if (*v == '"') v++;
+            if ((in_secrets || looks_secret_key(p, (size_t)(ke - p))) &&
+                strncmp(v, "{{ULA_SECRET:", 13) != 0 && *v != '\0') {
+                snprintf(out, out_sz, "%.*s<value hidden>", (int)(eq + 1 - line), line);
+                return;
+            }
+        }
+    }
+    size_t o = 0;
+    const char *p = line;
+    while (*p && o + 1 < out_sz) {
+        const char *s = strstr(p, "://");
+        if (!s) break;
+        const char *u = s + 3;
+        size_t span = strcspn(u, "/ \t\"'");
+        const char *at = memchr(u, '@', span);
+        if (!at) {
+            size_t n = (size_t)(u - p);
+            if (n > out_sz - 1 - o) n = out_sz - 1 - o;
+            memcpy(out + o, p, n);
+            o += n;
+            p = u;
+            continue;
+        }
+        size_t n = (size_t)(u - p);
+        if (n > out_sz - 1 - o) n = out_sz - 1 - o;
+        memcpy(out + o, p, n);
+        o += n;
+        int w = snprintf(out + o, out_sz - o, "<credentials hidden>");
+        if (w > 0) o += (size_t)w < out_sz - o ? (size_t)w : out_sz - 1 - o;
+        p = at;
+    }
+    snprintf(out + o, out_sz - o, "%s", p);
+}
+
+struct diff_op {
+    char kind; /* ' ', '-', '+' */
+    int a, b;  /* line index in old / new (whichever applies) */
+    int apos, bpos; /* lines of old / new consumed before this op */
+};
+
+/* LCS edit script; returns the op count, or -1 if the files are too large
+ * to compare line by line (the caller then shows a full replacement). */
+static int diff_ops(const struct text_lines *A, const struct text_lines *B, struct diff_op **out) {
+    int n = A->n, m = B->n;
+    if ((unsigned long)(n + 1) * (unsigned long)(m + 1) > DIFF_MAX_CELLS || n > 65000 || m > 65000) return -1;
+    uint16_t *L = calloc((size_t)(n + 1) * (size_t)(m + 1), sizeof(uint16_t));
+    struct diff_op *ops = calloc((size_t)(n + m + 1), sizeof(struct diff_op));
+    if (!L || !ops) {
+        free(L);
+        free(ops);
+        return -1;
+    }
+#define LCS(i, j) L[(size_t)(i) * (size_t)(m + 1) + (size_t)(j)]
+    for (int i = n - 1; i >= 0; i--) {
+        for (int j = m - 1; j >= 0; j--) {
+            if (strcmp(A->line[i], B->line[j]) == 0) LCS(i, j) = (uint16_t)(LCS(i + 1, j + 1) + 1);
+            else LCS(i, j) = LCS(i + 1, j) >= LCS(i, j + 1) ? LCS(i + 1, j) : LCS(i, j + 1);
+        }
+    }
+    int i = 0, j = 0, k = 0;
+    while (i < n || j < m) {
+        ops[k].apos = i;
+        ops[k].bpos = j;
+        if (i < n && j < m && strcmp(A->line[i], B->line[j]) == 0) {
+            ops[k].kind = ' '; ops[k].a = i++; ops[k].b = j++;
+        } else if (j >= m || (i < n && LCS(i + 1, j) >= LCS(i, j + 1))) {
+            ops[k].kind = '-'; ops[k].a = i++; ops[k].b = -1;
+        } else {
+            ops[k].kind = '+'; ops[k].a = -1; ops[k].b = j++;
+        }
+        k++;
+    }
+#undef LCS
+    free(L);
+    *out = ops;
+    return k;
+}
+
+static int emit_line(int *budget, char kind, const struct etc_target *t, const char *line, int in_secrets) {
+    if (*budget <= 0) return 0;
+    char red[1200];
+    redact_line(t, line, in_secrets, red, sizeof(red));
+    printf("%c%s\n", kind, red);
+    (*budget)--;
+    return 1;
+}
+
+static void print_hunks(const struct etc_target *t, const struct text_lines *A, const struct text_lines *B,
+                        const struct diff_op *ops, int nops, int *budget) {
+    int s = 0;
+    while (s < nops) {
+        while (s < nops && ops[s].kind == ' ') s++;
+        if (s >= nops) break;
+        int start = s - DIFF_CONTEXT < 0 ? 0 : s - DIFF_CONTEXT;
+        int e = s;
+        for (;;) {
+            while (e < nops && ops[e].kind != ' ') e++;
+            int next = e;
+            while (next < nops && ops[next].kind == ' ') next++;
+            if (next < nops && next - e <= 2 * DIFF_CONTEXT) {
+                e = next;
+                continue;
+            }
+            break;
+        }
+        int end = e + DIFF_CONTEXT > nops ? nops : e + DIFF_CONTEXT;
+        int ac = 0, bc = 0;
+        for (int x = start; x < end; x++) {
+            if (ops[x].kind != '+') ac++;
+            if (ops[x].kind != '-') bc++;
+        }
+        int as = ac ? ops[start].apos + 1 : ops[start].apos;
+        int bs = bc ? ops[start].bpos + 1 : ops[start].bpos;
+        if (*budget <= 0) return;
+        printf("@@ -%d,%d +%d,%d @@\n", as, ac, bs, bc);
+        (*budget)--;
+        for (int x = start; x < end; x++) {
+            int fromB = ops[x].kind == '+';
+            const char *line = fromB ? B->line[ops[x].b] : A->line[ops[x].a];
+            int sec = fromB ? B->in_secrets[ops[x].b] : A->in_secrets[ops[x].a];
+            if (!emit_line(budget, ops[x].kind, t, line, sec)) return;
+        }
+        s = end;
+    }
+}
+
+/* Reads the current target (if any) into *cur. Returns 0 on success, 1 when
+ * it does not exist, -1 on error (message printed). */
+static int read_current(const char *target, char **cur, size_t *cur_len, mode_t *cur_mode, int *too_large, int *binary) {
+    *cur = NULL;
+    *cur_len = 0;
+    *too_large = 0;
+    *binary = 0;
+    int fd = open(target, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+    if (fd < 0) {
+        if (errno == ENOENT) return 1;
+        fprintf(stderr, "Cannot read current %s: %s\n", target, strerror(errno));
+        return -1;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(fd);
+        fprintf(stderr, "SECURITY_DENY: current %s is not a regular file\n", target);
+        return -2;
+    }
+    *cur_mode = st.st_mode & 07777;
+    if (st.st_size > DIFF_MAX_CUR_BYTES) {
+        *too_large = 1;
+        *cur_len = (size_t)st.st_size;
+        close(fd);
+        return 0;
+    }
+    char *b = malloc((size_t)st.st_size + 1);
+    if (!b) {
+        close(fd);
+        return -1;
+    }
+    size_t got = 0;
+    while (got < (size_t)st.st_size) {
+        ssize_t r = read(fd, b + got, (size_t)st.st_size - got);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) break;
+        got += (size_t)r;
+    }
+    close(fd);
+    b[got] = '\0';
+    if (memchr(b, '\0', got)) *binary = 1;
+    *cur = b;
+    *cur_len = got;
+    return 0;
+}
+
+static int print_etc_diff(const char *target, const struct etc_target *t, const char *tmpl, size_t tlen,
+                          mode_t new_mode, const char *secrets, const char *sha) {
+    char *cur = NULL;
+    size_t cur_len = 0;
+    mode_t cur_mode = 0;
+    int too_large = 0, binary = 0;
+    int rc = read_current(target, &cur, &cur_len, &cur_mode, &too_large, &binary);
+    if (rc == -2) return ULA_EXIT_POLICY;
+    if (rc < 0) return ULA_EXIT_ERR;
+    int exists = rc == 0;
+
+    struct text_lines A = {0}, B = {0};
+    if (split_lines(tmpl, tlen, &B) != 0 ||
+        split_lines(exists && !too_large && !binary ? cur : "", exists && !too_large && !binary ? cur_len : 0, &A) != 0) {
+        free_lines(&A);
+        free_lines(&B);
+        if (cur) explicit_bzero(cur, cur_len);
+        free(cur);
+        return ULA_EXIT_ERR;
+    }
+    if (cur) explicit_bzero(cur, cur_len);
+    free(cur);
+
+    struct diff_op *ops = NULL;
+    int nops = (exists && (too_large || binary)) ? -1 : diff_ops(&A, &B, &ops);
+    int added = 0, removed = 0;
+    if (nops >= 0) {
+        for (int x = 0; x < nops; x++) {
+            if (ops[x].kind == '+') added++;
+            if (ops[x].kind == '-') removed++;
+        }
+    } else {
+        added = B.n;
+        removed = A.n;
+    }
+    const char *status = !exists ? "new" : (nops >= 0 && added == 0 && removed == 0 ? "unchanged" : "changed");
+    char before[8];
+    if (exists) snprintf(before, sizeof(before), "%04o", (unsigned)cur_mode);
+    else snprintf(before, sizeof(before), "none");
+
+    printf("ETC_DIFF target=%s status=%s mode_before=%s mode_after=%04o added=%d removed=%d secrets=[%s] sha256=%s\n",
+           target, status, before, (unsigned)new_mode, added, removed, secrets[0] ? secrets : "none", sha);
+    int budget = DIFF_MAX_OUT_LINES;
+    if (strcmp(status, "unchanged") != 0) {
+        printf("--- %s\n+++ %s (after patch)\n", exists ? target : "/dev/null", target);
+        if (nops >= 0) {
+            print_hunks(t, &A, &B, ops, nops, &budget);
+        } else {
+            if (too_large) printf("ETC_DIFF_NOTE current file is %zu bytes, too large to compare; it is replaced by:\n", cur_len);
+            else if (binary) printf("ETC_DIFF_NOTE current file is not text; it is replaced by:\n");
+            else printf("ETC_DIFF_NOTE files too large to compare line by line; full replacement:\n");
+            printf("@@ -%d,%d +1,%d @@\n", A.n ? 1 : 0, A.n, B.n);
+            for (int x = 0; x < A.n && emit_line(&budget, '-', t, A.line[x], A.in_secrets[x]); x++) {}
+            for (int x = 0; x < B.n && emit_line(&budget, '+', t, B.line[x], B.in_secrets[x]); x++) {}
+        }
+        if (budget <= 0) printf("ETC_DIFF_NOTE output cut after %d lines\n", DIFF_MAX_OUT_LINES);
+    }
+    if (t->secret_keys) {
+        printf("ETC_DIFF_NOTE values of password/key settings are hidden; {{ULA_SECRET:...}} placeholders are filled in only when the patch is written\n");
+    }
+    free(ops);
+    free_lines(&A);
+    free_lines(&B);
+    return ULA_EXIT_OK;
+}
+
 int main(int argc, char **argv) {
     if (ula_sandbox_init_no_new_privs() != 0) {
         return ULA_EXIT_ERR;
@@ -860,6 +1202,8 @@ int main(int argc, char **argv) {
     const char *tmpl_path = NULL;
     mode_t mode = 0644;
     int mode_explicit = 0;
+    int diff_mode = 0;
+    const char *want_sha = NULL;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--target") == 0 && i + 1 < argc) {
@@ -877,6 +1221,19 @@ int main(int argc, char **argv) {
                 return ULA_EXIT_POLICY;
             }
             mode_explicit = 1;
+        } else if (strcmp(argv[i], "--diff") == 0) {
+            diff_mode = 1;
+        } else if (strcmp(argv[i], "--sha256") == 0 && i + 1 < argc) {
+            want_sha = argv[++i];
+            size_t hl = strlen(want_sha);
+            int hex_ok = hl == 64;
+            for (size_t k = 0; k < hl && hex_ok; k++) {
+                hex_ok = (want_sha[k] >= '0' && want_sha[k] <= '9') || (want_sha[k] >= 'a' && want_sha[k] <= 'f');
+            }
+            if (!hex_ok) {
+                fprintf(stderr, "--sha256 needs 64 lowercase hex digits\n");
+                return ULA_EXIT_USAGE;
+            }
         } else {
             print_usage();
             return ULA_EXIT_USAGE;
@@ -953,6 +1310,14 @@ int main(int argc, char **argv) {
     close(tfd);
     tmpl_buf[tlen] = '\0';
 
+    char tmpl_sha[65];
+    ula_sha256_hex(tmpl_buf, tlen, tmpl_sha);
+    if (want_sha && strcmp(want_sha, tmpl_sha) != 0) {
+        fprintf(stderr, "SECURITY_DENY: template changed since it was previewed (sha256 %s, approved %s)\n",
+                tmpl_sha, want_sha);
+        return ULA_EXIT_POLICY;
+    }
+
     char why[256] = "";
     if (!validate_content(etc_target, tmpl_buf, tlen, why, sizeof(why))) {
         fprintf(stderr, "SECURITY_DENY: content rejected for %s (%s)\n", rel, why);
@@ -1028,6 +1393,15 @@ int main(int argc, char **argv) {
     }
     if (secrets_count > 0) {
         mode = 0600;
+    }
+
+    if (diff_mode) {
+        /* Secrets were resolved above only to fail exactly as a real write
+         * would (unknown name, control characters); the preview shows the
+         * template with placeholders. */
+        explicit_bzero(out_buf, sizeof(out_buf));
+        return print_etc_diff(target, etc_target, tmpl_buf, tlen, mode,
+                              secrets_count ? injected_names : "", tmpl_sha);
     }
 
     /* Atomic write via O_EXCL temp file + chmod + rename */
