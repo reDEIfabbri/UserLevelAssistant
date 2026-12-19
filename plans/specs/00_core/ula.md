@@ -56,8 +56,8 @@ ula auth login <provider> [--device-url <url>] [--token-url <url>] [--client-id 
 | :--- | :--- |
 | **Linux** | `/run/ula/operator.sock` (`0660 root:ula-operator`), `/var/lib/ula/secrets.vault` (`0600 ulad`, written by `ulad`) |
 | **FreeBSD / OpenBSD** | `/var/run/ula/operator.sock` (`0660 root:ula-operator`), `/usr/local/etc/ula/secrets.vault` |
-| **macOS** | `/var/run/ula/operator.sock` (group `ula-operator`), macOS System Keychain / `0600` vault |
-| **Windows** | `\\.\pipe\ula-operator` (ACL: Administrators only), Windows DPAPI `CRYPTPROTECT_LOCAL_MACHINE` vault |
+| **macOS** | `/var/run/ula/operator.sock` (group `ula-operator`), one `0600 _ulad` vault file (plaintext, as on Linux) |
+| **Windows** | `\\.\pipe\ula-operator` (DACL: local group `ula-operators` + token check, like the Linux `ula-operator` group), vault file ACL'd to SYSTEM + `NT SERVICE\ulad` (machine-scope DPAPI is decryptable by every local process, so it is not described as protection) |
 
 ## 8. Verification & Security Test Cases
 

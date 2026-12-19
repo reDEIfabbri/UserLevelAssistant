@@ -75,6 +75,7 @@ Implementation-ready engineering specifications for all **40 executables** plus 
 - **[plans/POC_PLAN.md](POC_PLAN.md)** — Locked-in tech stack (`Go` daemon/CLI + tiny static `C` Landlock/`seccomp` helpers), 24-executable vertical-slice scope (3 Go core + 2 X11 scripts + 19 C helpers), `demo` + `http_api`/`local_lan` `BrainBackend`, disposable Docker sandbox + `install.sh` + `watch-poc.sh`, repository directory tree, and 4-milestone execution & verification sequence.
 
 ### Phase 2 Linux + BSD MVP Implementation Plan
+- **[plans/CROSS_PLATFORM_PLAN.md](CROSS_PLATFORM_PLAN.md)** — BSD, macOS and Windows plans derived from the hardened Linux design: invariants, per-platform mechanisms and gaps, contradictions in older platform rows, Linux groundwork, readiness gates.
 - **[plans/MVP_PLAN.md](MVP_PLAN.md)** — Production hardening roadmap: persistent task recovery, quota pause/resume, Web UI auth & approval/rollback, RFC 8628 `oauth_device`, all 37 Tier A/B/C helpers, FreeBSD/OpenBSD PAL (`doas`/`pf`/`rc.d`), `ula doctor`, `.pkg.tar.zst`/`.deb` packaging, and `archiso`/`debian-live` ISO profiles across 5 milestones.
 
 ### Presentation & 5-Minute Live Demo (`plans/presentation/`)

@@ -111,7 +111,7 @@ On a block, stderr carries `SECURITY_DENY: <first reason>`.
 | **Linux** | `ula-pkg-local` via `ula-tierc-broker` |
 | **FreeBSD / OpenBSD** | `pkg add` / `pkg_add` of an inspected local `.pkg`/`.tgz` via `ula-tierc-broker` (rc.d root daemon, jobs from `UID ulad` only, always approved). No `doas` rule |
 | **macOS** | `launchd` broker verb `pkg-local`: `pkgutil --check-signature` / `--payload-files` report, then `installer -pkg` of the staged copy |
-| **Windows** | `ulad-svc` Named Pipe verb `pkg-local` checking the Authenticode signature before a silent `.msi`/`.msix` install |
+| **Windows** | `ulad-svc` verb `pkg-local` with the same inspect → pin → provenance → approval flow: `.msi` `CustomAction` (deferred actions run as SYSTEM, the scriptlet analogue), `ServiceInstall`, `File` and `Registry` tables read with a restricted token; the Authenticode result is reported, not trusted; then `msiexec /i <staged> /qn /norestart`. No offline-install equivalent yet (open decision in `plans/CROSS_PLATFORM_PLAN.md` §4.4) |
 
 ## 9. Verification (`tests/milestone1_helpers_test.sh`, `tests/milestone2_daemon_test.sh`)
 

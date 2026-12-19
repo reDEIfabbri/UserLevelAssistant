@@ -50,8 +50,8 @@ ula-pkg-install upgrade-safe [-- <pkg1> ...]
 | :--- | :--- |
 | **Linux (Debian/Arch)** | `/usr/local/libexec/ula/ula-pkg-install` wrapping `apt-get` / `pacman` |
 | **FreeBSD / OpenBSD** | Same helper via `ula-tierc-broker` (rc.d root daemon, jobs from `UID ulad` only): `pkg install -n` dry-run → `pkg install -y` / `pkg_add -I`. No `doas` rule |
-| **macOS** | `brew install` (unprivileged where supported; `launchd` `pkg-install` verb only for system updates/root formulas) |
-| **Windows** | `ulad-svc` Named Pipe verb `pkg-install` (`winget install --silent --accept-*` / `choco install -y`) |
+| **macOS** | Homebrew refuses root, and a prefix owned by `ula` would let the AI replace programs the human runs, so either a separate brew-owner account driven only by the broker, or `.pkg` installs through the `pkg-local` flow (open decision, `plans/CROSS_PLATFORM_PLAN.md` §4.4) |
+| **Windows** | `winget download` through `ulad`'s fetch policy into the workspace, then the `pkg-local` verb (inspect, pin, approval): every Windows install becomes a local install, because any installer may run SYSTEM code |
 
 ## 8. Verification & Security Test Cases
 

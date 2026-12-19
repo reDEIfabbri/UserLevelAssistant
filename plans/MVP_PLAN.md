@@ -75,7 +75,9 @@ UserLevelAssistant/
 │   └── debian-live/                    # Debian live-build ISO profile (amd64/i386)
 └── tests/
     ├── mvp_milestone1_controlplane_test.sh
-    ├── mvp_milestone2_tierc_test.sh
+    ├── milestone1_helpers_test.sh          # helper behaviour incl. Tier C inspect/install (Milestone 2)
+    ├── milestone2_daemon_test.sh           # ulad flows: approval, preflight, provenance, rollback
+    ├── security_boundary_test.sh
     ├── mvp_milestone3_tierb_test.sh
     ├── mvp_milestone4_bsd_test.sh
     └── mvp_milestone5_packaging_test.sh

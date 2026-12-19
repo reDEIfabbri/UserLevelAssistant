@@ -51,7 +51,7 @@ ula-kmod reload <module-name> [param=val ...]
 | **Linux** | `/usr/local/libexec/ula/ula-kmod` (Tier C via `ula-tierc-broker`, always approved by the operator; keeps only `CAP_SYS_MODULE` + `finit_module` + Landlock `/lib/modules`) |
 | **FreeBSD / OpenBSD** | **Tier C**: `ula-kmod` via `ula-tierc-broker` (rc.d root daemon, jobs from `UID ulad` only, always approved); `kldload` only of `/boot/kernel/*.ko` / `/boot/modules/*.ko`. No `doas` rule (`doas` cannot pin a path pattern, and a raw `kldload` rule loads any module) |
 | **macOS** | Unprivileged inspection (`kextstat`); third-party kext loading handled via Tier C `kmutil` / signed system extension |
-| **Windows** | (Always operator-approved, like Linux `ula-kmod`, under every `approval_policy`) Scoped `SeLoadDriverPrivilege` / PnP driver enable-disable for signed drivers in DriverStore |
+| **Windows** | `ulad-svc` verb `kmod` (always operator-approved, like Linux, under every `approval_policy`): PnP enable/disable of signed drivers already in the DriverStore. `SeLoadDriverPrivilege` is held by `ulad-svc` only, never by the `ula` token or a Tier B service (kernel code without approval); see `plans/CROSS_PLATFORM_PLAN.md` §4.5 |
 
 ## 8. Verification & Security Test Cases
 

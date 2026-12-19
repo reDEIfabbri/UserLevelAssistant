@@ -56,8 +56,8 @@ ula-etc-patch --grub-rebuild
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-etc-patch` via `ula-tierc-broker` |
 | **FreeBSD / OpenBSD** | Same binary via `ula-tierc-broker` (rc.d root daemon, jobs from `UID ulad` only) covering `/etc`, `/usr/local/etc`, `/boot/loader.conf`. No `doas` rule |
-| **macOS** | `launchd` XPC verb `etc-patch` (Keychain secret injection into plist/config files) |
-| **Windows** | `ulad-svc` Named Pipe RPC verb `etc-patch` (DPAPI secret injection into `ProgramData` / `HKLM`) |
+| **macOS** | Root `launchd` broker running the same helper with a macOS allowlist (`/etc/hosts`, `/etc/resolver/*`, Wi-Fi via `networksetup`); `/Library/LaunchDaemons`, `LaunchAgents`, `sudoers` and `periodic` are never targets (they name root programs). Secrets come from the single `ulad` vault, bound to targets as on Linux |
+| **Windows** | `ulad-svc` verb `etc-patch` with **typed per-key setters** (value name, type, validator), never `.reg` text: a raw registry import is a SYSTEM write primitive (`Run`, `Services\*\ImagePath`, IFEO `Debugger`, `AppInit_DLLs`, `Winlogon`). Wi-Fi via `netsh wlan add profile` XML from a template, the secret bound to the SSID. Decisions on the canonical final path of the opened handle; see `plans/CROSS_PLATFORM_PLAN.md` §4.3 |
 
 ## 8. Verification & Security Test Cases
 

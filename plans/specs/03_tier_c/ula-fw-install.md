@@ -95,7 +95,7 @@ FW_REMOVED dest=<fwroot>/updates/<rel> status=removed|absent [initramfs=...]
 | **Linux** | `ula-fw-install` via `ula-tierc-broker` (`<fwroot>/updates/` + `update-initramfs`/`mkinitcpio`/`dracut`) |
 | **FreeBSD / OpenBSD** | Same model via `ula-tierc-broker` (rc.d root daemon, jobs from `UID ulad` only, always approved): FreeBSD firmware `.ko` from packages / `fwget`, OpenBSD `fw_update`. No `doas` rule |
 | **macOS** | Not applicable (firmware ships with macOS and signed driver extensions) |
-| **Windows** | `ulad-svc` Named Pipe verb `fw-install` running `pnputil /add-driver <signed.inf> /install` after an Authenticode check |
+| **Windows** | `ulad-svc` verb `fw-install` (always approved): the whole driver package (INF + CAT + SYS) is staged into a SYSTEM-only directory and hash-pinned like the Linux inspect step, then `pnputil /add-driver <staged>.inf /install`; the OS signature check is reported, not a substitute for approval. Rollback `pnputil /delete-driver oemNN.inf /uninstall` (recorded per task) |
 
 ## 8. Verification (`tests/milestone1_helpers_test.sh`, `tests/milestone2_daemon_test.sh`, `cmd/ulad/fetch_ledger_test.go`)
 

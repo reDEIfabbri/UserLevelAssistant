@@ -46,7 +46,7 @@
     - `meta skuid "ula"` → every socket owned by the worker user, in any cgroup (no boot-order dependency).
     - `socket cgroupv2 level 2 "ula.slice/ula-worker.slice"` AND `meta skgid != ula-net` → also catches UID 0 children started through `sudo` (Tier C helpers, package scriptlets). systemd treats `-` as slice hierarchy, so `ula-worker.slice` lives under `ula.slice`, never under `system.slice` (`systemd.slice(5)`).
   - **Loading**: `ula-worker.service` runs `ExecStartPre=+/usr/sbin/nft -f /etc/nftables.d/90-ula-egress.nft` on every start. `nft` resolves `socket cgroupv2` paths to a cgroup inode at load time, so the rules must be (re)loaded once the slice exists; distro default `/etc/nftables.conf` files do not include `nftables.d/` either. The file is idempotent (`table` + `delete table` + redefine), and the worker refuses to start if loading fails.
-  - Equivalent `pf` rules on FreeBSD/OpenBSD (`group != ula-net`), PF/SocketFilter on macOS, and Windows Filtering Platform (WFP) rules on Windows.
+  - Equivalent rules elsewhere (derivation in `plans/CROSS_PLATFORM_PLAN.md` §4.6): `pf` `block out quick proto {tcp udp} user ula` on FreeBSD/OpenBSD/macOS (`pf` `user` matches TCP/UDP only; ICMP/raw stay closed because unprivileged users cannot open them on the BSDs, while macOS allows unprivileged ICMP, an open decision); persistent WFP filters at the ALE connect/accept layers matching the `ula` user on Windows.
 
 ## 6a. Fetch Policy (`[fetch]` in `/etc/ula/config.toml`)
 - **Modes**: `off` (no downloads), `allowlist` (only `allowed_hosts`), `sources` (default: hosts named in `/etc/apt/sources.list{,.d/*.list,.d/*.sources}`, `/etc/pacman.d/mirrorlist`, `/etc/pacman.conf`, re-read every 30 s, plus `allowed_hosts`), `any` (any public host).

@@ -36,6 +36,8 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
    - Binaries never invoke `/bin/sh -c` or pass user-supplied strings to shell interpreters (`execve` takes strictly validated `argv[]` vectors).
 5. **Reproducible Replay Integration**:
    - Verified state-mutating invocations (`ula-kmod`, `ula-svc`, `ula-gui`, `ula-etc-patch`, `ula-pkg-install`, `ula-pkg-local`, `ula-fw-install`, `ula-cert-op`) emit deterministic idempotent commands into `reproduce.sh` / `reproduce.ps1` (retaining `{{ULA_SECRET:<name>}}` handles).
+6. **Non-Linux PAL rows are derived, not invented**:
+   - Every FreeBSD/OpenBSD, macOS and Windows row in a spec names the account that runs it and the invariant from [`plans/CROSS_PLATFORM_PLAN.md`](../CROSS_PLATFORM_PLAN.md) §3 it meets. A platform that cannot meet one says so and ships less (helper absent, or exit `4`). Rows written before that plan are being audited (its §5 lists the known contradictions).
 
 ---
 
@@ -47,7 +49,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ulad` | `/usr/local/sbin/ulad` | `UID ulad`, `GID ula-net` (`ulad.service`) | [ulad.md](00_core/ulad.md) |
 | `ula-worker` | `/usr/local/sbin/ula-worker` | `UID ula`, `GID ula` (`ula-worker.service` / `:99` X11 owner) | [ula-worker.md](00_core/ula-worker.md) |
 | `ula` | `/usr/local/bin/ula` | Operator CLI (`ula-operator` socket + root vault/auth) | [ula.md](00_core/ula.md) |
-| `ulad-svc` | `ulad-svc.exe` / XPC helper | Windows Named Pipe (`\\.\pipe\ula-tier-c`) / macOS `launchd` Tier C broker | [ulad-svc.md](00_core/ulad-svc.md) |
+| `ulad-svc` | `ulad-svc.exe` | Windows Tier C broker (Named Pipe `\\.\pipe\ula-tier-c`); macOS uses the Go `ula-tierc-broker` instead (planning spec) | [ulad-svc.md](00_core/ulad-svc.md) |
 
 ### B. Tier A Unprivileged Binaries (`01_tier_a/`) — 7 Binaries
 *(Installed in `/usr/local/libexec/ula/`, `root:ula` `0750`, zero `UID 0`, zero `setcap`)*
