@@ -4,3 +4,4 @@ d /run/ula/x11 0755 ula ula -
 d /var/lib/ula-net 0700 ulad ula-net -
 d /var/lib/ula/workspace 0770 ula ula-net -
 d /var/cache/ula/pkg-local 0711 root root -
+d /var/cache/ula/fw-stage 0711 root root -

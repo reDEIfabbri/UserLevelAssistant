@@ -71,6 +71,8 @@ export ULA_MOCK_DRYRUN_OUTPUT="Inst pipewire (0.3.80 mock)"
 # ula-pkg-local test mode (unprivileged): archive root, staging dir, fake apt-get.
 PKG_ROOT="$WORK_DIR/pkgroot"; mkdir -p "$PKG_ROOT" "$WORK_DIR/pkgstage" "$WORK_DIR/pkgbin"
 printf '#!/bin/sh\necho "Inst hello-ula (1.0 local)"\n' > "$WORK_DIR/pkgbin/apt-get"; chmod 0755 "$WORK_DIR/pkgbin/apt-get"
+FW_SRC="$WORK_DIR/fwsrc"; FW_ROOT="$WORK_DIR/fwroot"; mkdir -p "$FW_SRC" "$WORK_DIR/fwstage" "$FW_ROOT"
+export ULA_TEST_FW_SRC_ROOT="$FW_SRC" ULA_TEST_FW_STAGE="$WORK_DIR/fwstage" ULA_TEST_FW_ROOT="$FW_ROOT"
 export ULA_TEST_PKG_LOCAL_ROOT="$PKG_ROOT" ULA_TEST_PKG_LOCAL_STAGE="$WORK_DIR/pkgstage" ULA_TEST_PKG_BIN_DIR="$WORK_DIR/pkgbin"
 "$BIN_DIR/ulad" \
     --run-dir "$RUN_DIR" \
@@ -234,7 +236,7 @@ if [ "$(id -u)" != "0" ] && command -v dpkg-deb >/dev/null 2>&1; then
     PL_AUDIT="$LOG_DIR/tasks/$PL_ID/audit.jsonl"
     if [[ "$PL_INFO" == "awaiting_approval 2"* && "$PL_INFO" == *"ula-pkg-local install --sha256 $DEB_SHA "* && \
           "$PL_INFO" == *"PACKAGE name=hello-ula version=1.0"* && "$PL_INFO" == *"| echo postinst-marker-7731"* && \
-          "$PL_FINAL" == "done" ]] && grep -q '"event":"pkg_local_inspect"' "$PL_AUDIT" && \
+          "$PL_FINAL" == "done" ]] && grep -q '"event":"install_inspect"' "$PL_AUDIT" && \
           grep '"event":"tool_exec"' "$PL_AUDIT" | grep -q "\"--sha256\",\"$DEB_SHA\""; then
         pass "ula-pkg-local: inspect needs no approval; install approval shows ulad's report and pins the SHA-256"
     else
@@ -242,6 +244,28 @@ if [ "$(id -u)" != "0" ] && command -v dpkg-deb >/dev/null 2>&1; then
     fi
 else
     echo "  (skipping ula-pkg-local ulad flow: needs dpkg-deb and a non-root run)"
+fi
+
+# 8a-2. ula-fw-install: approval shows provenance + pinned hash; the file
+#       lands in <fw root>/updates/; ula rollback removes it again.
+if [ "$(id -u)" != "0" ]; then
+    head -c 4096 /dev/urandom > "$FW_SRC/blob.bin"
+    FW_SHA="$(sha256sum "$FW_SRC/blob.bin" | cut -d' ' -f1)"
+    FW_RES="$($ULA_CMD --json ask --wait "install firmware $FW_SRC/blob.bin as rtl_bt/rtl8761bu_fw.bin")"
+    FW_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$FW_RES")"
+    FW_INFO="$(python3 -c 'import json,sys; t=json.loads(sys.argv[1]); print(t["state"], t["step"]); print(t.get("pending_command",""))' "$FW_RES")"
+    FW_DONE="$($ULA_CMD --json approve "$FW_ID")"
+    FW_FINAL="$(python3 -c 'import json,sys; t=json.loads(sys.argv[1]); print(t["state"], t.get("can_rollback", False))' "$FW_DONE")"
+    FW_FILE="$FW_ROOT/updates/rtl_bt/rtl8761bu_fw.bin"
+    FW_INSTALLED="$(sha256sum "$FW_FILE" 2>/dev/null | cut -d' ' -f1)"
+    $ULA_CMD rollback "$FW_ID" >/dev/null 2>&1 || true
+    if [[ "$FW_INFO" == "awaiting_approval 2"* && "$FW_INFO" == *"ula-fw-install install --sha256 $FW_SHA --dest rtl_bt/rtl8761bu_fw.bin "* && \
+          "$FW_INFO" == *"PROVENANCE NOT downloaded by ula-fetch"* && "$FW_INFO" == *"FW_TARGET "*"status=new"* && \
+          "$FW_FINAL" == "done True" && "$FW_INSTALLED" == "$FW_SHA" && ! -e "$FW_FILE" ]]; then
+        pass "ula-fw-install: approval shows provenance and pins the SHA-256; file in updates/; rollback removes it"
+    else
+        fail "ula-fw-install ulad flow" "info=$FW_INFO final=$FW_FINAL installed=$FW_INSTALLED exists_after_rollback=$([ -e "$FW_FILE" ] && echo yes || echo no)"
+    fi
 fi
 
 # 8b. CLI: status <id>, logs -f on a finished task, exit codes 4 (offline) / 3 (no permission).

@@ -1,7 +1,11 @@
 #define _GNU_SOURCE
 #include "ula_pkg.h"
 
+#include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <sys/stat.h>
 #include <grp.h>
 #include <sched.h>
 #include <stdio.h>
@@ -112,3 +116,115 @@ int ula_pkg_plan_removes_essential(const char *plan_text) {
     }
     return 0;
 }
+
+#define STAGE_FMT_OK(buf, sz, ...) (snprintf((buf), (sz), __VA_ARGS__) < (int)(sz))
+
+static int under_any_root(const char *const *roots, const char *real) {
+    for (size_t i = 0; roots[i]; i++) {
+        char rr[PATH_MAX];
+        if (!realpath(roots[i], rr)) continue;
+        size_t n = strlen(rr);
+        if (strncmp(real, rr, n) == 0 && real[n] == '/') return 1;
+    }
+    return 0;
+}
+
+int ula_stage_copy(const struct ula_stage_req *rq, const char *arg, char *staged, size_t staged_sz, char sha[65],
+                   char *base, size_t base_sz) {
+    char real[PATH_MAX];
+    if (!realpath(arg, real) || !under_any_root(rq->roots, real)) {
+        fprintf(stderr, "%s must be under an allowed directory\n", arg);
+        return 2;
+    }
+    /* O_PATH first: nothing is really opened (no FIFO hang, no device
+     * open side effects) until the inode is known to be a regular file
+     * owned by the build user. A directory component swapped for a symlink
+     * after realpath() can only point at another file that user owns. */
+    int pfd = open(real, O_PATH | O_NOFOLLOW | O_CLOEXEC);
+    if (pfd < 0) {
+        fprintf(stderr, "cannot open %s: %s\n", real, strerror(errno));
+        return 2;
+    }
+    struct stat st;
+    if (fstat(pfd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1 || (st.st_uid != rq->owner_uid && !(rq->has_alt_owner && st.st_uid == rq->alt_owner_uid)) ||
+        st.st_size <= 0 || st.st_size > rq->max_bytes) {
+        fprintf(stderr, "source must be a regular single-link file owned by ula (or ulad, for downloads), 1 byte..%lld bytes\n", rq->max_bytes);
+        close(pfd);
+        return 2;
+    }
+    char fdpath[64];
+    snprintf(fdpath, sizeof(fdpath), "/proc/self/fd/%d", pfd);
+    int in = open(fdpath, O_RDONLY | O_CLOEXEC);
+    close(pfd);
+    if (in < 0) {
+        fprintf(stderr, "cannot open %s: %s\n", real, strerror(errno));
+        return 2;
+    }
+    const char *slash = strrchr(real, '/');
+    if (!STAGE_FMT_OK(base, base_sz, "%s", slash ? slash + 1 : real)) base[base_sz - 1] = '\0';
+    for (char *p = base; *p; p++) {
+        if (!(isalnum((unsigned char)*p) || *p == '.' || *p == '_' || *p == '-' || *p == '+' || *p == ':')) *p = '_';
+    }
+
+    (void)mkdir(rq->stage_dir, 0711);
+    struct stat sd;
+    if (lstat(rq->stage_dir, &sd) != 0 || !S_ISDIR(sd.st_mode) || (sd.st_mode & 022) ||
+        (rq->stage_must_be_root && sd.st_uid != 0)) {
+        fprintf(stderr, "staging directory %s must be a root-owned directory not writable by others\n", rq->stage_dir);
+        close(in);
+        return 4;
+    }
+    char tmp[PATH_MAX];
+    if (!STAGE_FMT_OK(tmp, sizeof(tmp), "%s/.incoming-XXXXXX", rq->stage_dir)) {
+        close(in);
+        return 2;
+    }
+    int out = mkstemp(tmp);
+    if (out < 0) {
+        fprintf(stderr, "cannot create staging file in %s: %s\n", rq->stage_dir, strerror(errno));
+        close(in);
+        return 1;
+    }
+    char buf[65536];
+    ssize_t n;
+    long long total = 0;
+    int ok = 1;
+    while ((n = read(in, buf, sizeof(buf))) > 0) {
+        total += n;
+        if (total > rq->max_bytes || write(out, buf, (size_t)n) != n) {
+            ok = 0;
+            break;
+        }
+    }
+    if (n < 0) ok = 0;
+    close(in);
+    if (fchmod(out, 0644) != 0 || close(out) != 0) ok = 0;
+    if (!ok) {
+        unlink(tmp);
+        fprintf(stderr, "copy failed\n");
+        return 1;
+    }
+
+    char sum_out[256];
+    char *sum_argv[] = { "sha256sum", tmp, NULL };
+    if (ula_exec_capture("/usr/bin/sha256sum", sum_argv, sum_out, sizeof(sum_out), -1) != 0 ||
+        strlen(sum_out) < 64) {
+        unlink(tmp);
+        fprintf(stderr, "sha256sum failed\n");
+        return 4;
+    }
+    for (int i = 0; i < 64; i++) {
+        if (!isxdigit((unsigned char)sum_out[i])) {
+            unlink(tmp);
+            return 1;
+        }
+        sha[i] = (char)tolower((unsigned char)sum_out[i]);
+    }
+    sha[64] = '\0';
+    if (!STAGE_FMT_OK(staged, staged_sz, "%s/%s%s", rq->stage_dir, sha, rq->ext) || rename(tmp, staged) != 0) {
+        unlink(tmp);
+        return 1;
+    }
+    return 0;
+}
+

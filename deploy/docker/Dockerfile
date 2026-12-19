@@ -31,7 +31,7 @@ RUN groupadd -f ula && groupadd -f ula-net && groupadd -f ula-operator && groupa
     && mkdir -p /usr/local/libexec/ula /usr/local/share/man/man1 /usr/local/share/man/man5 /usr/local/share/man/man8 /etc/ula /etc/polkit-1/rules.d \
                 /etc/udev/rules.d /etc/nftables.d /etc/systemd/system /etc/tmpfiles.d \
                 /var/lib/ula/context /var/lib/ula/workspace /var/lib/ula/config-history.git \
-                /var/log/ula/tasks /run/ula /tmp/.X11-unix /var/cache/ula/pkg-local \
+                /var/log/ula/tasks /run/ula /tmp/.X11-unix /var/cache/ula/pkg-local /var/cache/ula/fw-stage \
     && chmod 1777 /tmp/.X11-unix
 
 COPY --from=builder /src/build/bin/ulad /usr/local/sbin/ulad
@@ -59,8 +59,8 @@ RUN chmod 0755 /usr/local/sbin/ulad /usr/local/sbin/ula-worker /usr/local/sbin/u
     && chmod 0644 /usr/local/share/man/man1/ula.1 /usr/local/share/man/man5/ula-config.5 /usr/local/share/man/man8/ulad.8 /usr/local/share/man/man8/ula-worker.8 /usr/local/share/man/man8/ula-tierc-broker.8 \
     && chown -R root:ula /usr/local/libexec/ula \
     && chmod 0750 /usr/local/libexec/ula/ula-* \
-    && chown root:root /usr/local/libexec/ula/ula-etc-snapshot /usr/local/libexec/ula/ula-etc-patch /usr/local/libexec/ula/ula-pkg-install /usr/local/libexec/ula/ula-pkg-local \
-    && chmod 0700 /usr/local/libexec/ula/ula-etc-snapshot /usr/local/libexec/ula/ula-etc-patch /usr/local/libexec/ula/ula-pkg-install /usr/local/libexec/ula/ula-pkg-local \
+    && chown root:root /usr/local/libexec/ula/ula-etc-snapshot /usr/local/libexec/ula/ula-etc-patch /usr/local/libexec/ula/ula-pkg-install /usr/local/libexec/ula/ula-pkg-local /usr/local/libexec/ula/ula-fw-install \
+    && chmod 0700 /usr/local/libexec/ula/ula-etc-snapshot /usr/local/libexec/ula/ula-etc-patch /usr/local/libexec/ula/ula-pkg-install /usr/local/libexec/ula/ula-pkg-local /usr/local/libexec/ula/ula-fw-install \
     && chmod 0755 /usr/local/libexec/ula/ula-x11-session /usr/local/libexec/ula/ula-x11-panel.py \
     && chgrp ula-uinput /usr/local/libexec/ula/ula-uinput \
     && chmod 2750 /usr/local/libexec/ula/ula-uinput /usr/local/libexec/ula/ula-journal \
@@ -73,7 +73,7 @@ RUN chmod 0755 /usr/local/sbin/ulad /usr/local/sbin/ula-worker /usr/local/sbin/u
     && { setcap cap_net_admin=ep /usr/local/libexec/ula/ula-fw-diag || true; } \
     && chown -R ulad:ula-net /var/lib/ula /var/log/ula /run/ula \
     && chown root:root /var/lib/ula/config-history.git && chmod 0700 /var/lib/ula/config-history.git \
-    && chown root:root /var/cache/ula/pkg-local && chmod 0711 /var/cache/ula/pkg-local \
+    && chown root:root /var/cache/ula/pkg-local /var/cache/ula/fw-stage && chmod 0711 /var/cache/ula/pkg-local /var/cache/ula/fw-stage \
     && chown ula:ula-net /var/lib/ula/workspace && chmod 0770 /var/lib/ula/workspace \
     && install -m 0600 -o ulad -g ula-net /dev/null /var/lib/ula/secrets.vault
 

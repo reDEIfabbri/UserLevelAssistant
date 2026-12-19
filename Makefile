@@ -38,7 +38,8 @@ TIER_C_BINS := \
 	$(BUILD_DIR)/ula-etc-snapshot \
 	$(BUILD_DIR)/ula-etc-patch \
 	$(BUILD_DIR)/ula-pkg-install \
-	$(BUILD_DIR)/ula-pkg-local
+	$(BUILD_DIR)/ula-pkg-local \
+	$(BUILD_DIR)/ula-fw-install
 
 ALL_HELPERS := $(TIER_A_BINS) $(TIER_B_BINS) $(TIER_C_BINS)
 

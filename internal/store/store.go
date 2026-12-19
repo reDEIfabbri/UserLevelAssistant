@@ -26,8 +26,11 @@ type TaskRecord struct {
 	QuotaPauses     int                  `json:"quota_pauses,omitempty"`
 	PreSnapshotHash string               `json:"pre_snapshot_hash,omitempty"`
 	PatchedFiles    []string             `json:"patched_files,omitempty"`
-	PausedUntil     *time.Time           `json:"paused_until,omitempty"`
-	UpdatedAt       time.Time            `json:"updated_at"`
+	// FirmwareFiles lists ula-fw-install --dest paths this task installed;
+	// a trailing "+initramfs" marks installs that rebuilt the initramfs.
+	FirmwareFiles []string   `json:"firmware_files,omitempty"`
+	PausedUntil   *time.Time `json:"paused_until,omitempty"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
 // State is the serialized on-disk task queue and sequence index.
@@ -149,6 +152,9 @@ func (s *Store) scrubState(in *State) *State {
 		if len(rec.PatchedFiles) > 0 {
 			cp.PatchedFiles = append([]string(nil), rec.PatchedFiles...)
 		}
+		if len(rec.FirmwareFiles) > 0 {
+			cp.FirmwareFiles = append([]string(nil), rec.FirmwareFiles...)
+		}
 		if len(rec.History) > 0 {
 			cp.History = make([]ulactx.TurnMessage, len(rec.History))
 			for i, h := range rec.History {
@@ -185,7 +191,7 @@ func RecoverState(st *State, now time.Time) (resumableQuota []string) {
 		if !ok || rec == nil {
 			continue
 		}
-		if rec.PreSnapshotHash != "" && len(rec.PatchedFiles) > 0 && rec.Snapshot.State != "rolled_back" {
+		if ((rec.PreSnapshotHash != "" && len(rec.PatchedFiles) > 0) || len(rec.FirmwareFiles) > 0) && rec.Snapshot.State != "rolled_back" {
 			rec.Snapshot.CanRollback = true
 		}
 		switch rec.Snapshot.State {

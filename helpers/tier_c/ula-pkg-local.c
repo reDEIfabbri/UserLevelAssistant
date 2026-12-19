@@ -49,7 +49,9 @@ struct ctx {
     const char *roots[4];   /* allowed archive directories */
     char stage_dir[PATH_MAX];
     char bin_dir[PATH_MAX]; /* where apt-get / pacman live */
-    uid_t owner_uid;        /* required owner of the archive */
+    uid_t owner_uid;        /* required owner of the archive ... */
+    uid_t alt_owner_uid;    /* ... or ulad (files ula-fetch downloaded) */
+    int has_alt_owner;
     long parse_uid;         /* uid for archive tools (nobody), -1 = keep */
 };
 
@@ -125,24 +127,16 @@ static int init_ctx(struct ctx *c) {
         }
         c->owner_uid = pw->pw_uid;
         c->parse_uid = NOBODY_UID;
+        if ((pw = getpwnam("ulad")) != NULL) {
+            c->alt_owner_uid = pw->pw_uid;
+            c->has_alt_owner = 1;
+        }
     }
     return ULA_EXIT_OK;
 }
 
-static int under_root(const struct ctx *c, const char *real) {
-    for (size_t i = 0; i < 4 && c->roots[i]; i++) {
-        char rr[PATH_MAX];
-        if (!realpath(c->roots[i], rr)) continue;
-        size_t n = strlen(rr);
-        if (strncmp(real, rr, n) == 0 && real[n] == '/') return 1;
-    }
-    return 0;
-}
-
-/* Copies the archive into the staging dir (0711 root; file 0644: the
- * contents are not secret, and the parse tools run as nobody) and returns
- * its SHA-256. The source is opened O_NOFOLLOW and must be a regular,
- * single-link file owned by ula, so a link cannot smuggle in another file. */
+/* Copies the archive into the root-owned staging dir and returns its
+ * SHA-256 (see ula_stage_copy). */
 static int stage_archive(const struct ctx *c, const char *arg, enum fmt *f, char *staged, size_t staged_sz,
                          char sha[65], char *base, size_t base_sz) {
     const char *ext;
@@ -150,101 +144,17 @@ static int stage_archive(const struct ctx *c, const char *arg, enum fmt *f, char
         fprintf(stderr, "not a package archive (.deb or .pkg.tar.*): %s\n", arg);
         return ULA_EXIT_USAGE;
     }
-    char real[PATH_MAX];
-    if (!realpath(arg, real) || !under_root(c, real)) {
-        fprintf(stderr, "archive must be under an allowed build directory: %s\n", arg);
-        return ULA_EXIT_USAGE;
-    }
-    /* O_PATH first: nothing is really opened (no FIFO hang, no device
-     * open side effects) until the inode is known to be a regular file
-     * owned by the build user. A directory component swapped for a symlink
-     * after realpath() can only point at another file that user owns. */
-    int pfd = open(real, O_PATH | O_NOFOLLOW | O_CLOEXEC);
-    if (pfd < 0) {
-        fprintf(stderr, "cannot open %s: %s\n", real, strerror(errno));
-        return ULA_EXIT_USAGE;
-    }
-    struct stat st;
-    if (fstat(pfd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1 || st.st_uid != c->owner_uid ||
-        st.st_size <= 0 || st.st_size > MAX_ARCHIVE_BYTES) {
-        fprintf(stderr, "archive must be a regular single-link file owned by the build user, 1 B..1 GiB\n");
-        close(pfd);
-        return ULA_EXIT_USAGE;
-    }
-    char fdpath[64];
-    snprintf(fdpath, sizeof(fdpath), "/proc/self/fd/%d", pfd);
-    int in = open(fdpath, O_RDONLY | O_CLOEXEC);
-    close(pfd);
-    if (in < 0) {
-        fprintf(stderr, "cannot open %s: %s\n", real, strerror(errno));
-        return ULA_EXIT_USAGE;
-    }
-    const char *slash = strrchr(real, '/');
-    if (!FMT_OK(base, base_sz, "%s", slash ? slash + 1 : real)) base[base_sz - 1] = '\0';
-    for (char *p = base; *p; p++) {
-        if (!(isalnum((unsigned char)*p) || *p == '.' || *p == '_' || *p == '-' || *p == '+' || *p == ':')) *p = '_';
-    }
-
-    (void)mkdir(c->stage_dir, 0711);
-    struct stat sd;
-    if (lstat(c->stage_dir, &sd) != 0 || !S_ISDIR(sd.st_mode) || (sd.st_mode & 022) ||
-        (!c->test_mode && sd.st_uid != 0)) {
-        fprintf(stderr, "staging directory %s must be a root-owned directory not writable by others\n", c->stage_dir);
-        close(in);
-        return ULA_EXIT_UNAVAIL;
-    }
-    char tmp[PATH_MAX];
-    if (!FMT_OK(tmp, sizeof(tmp), "%s/.incoming-XXXXXX", c->stage_dir)) {
-        close(in);
-        return ULA_EXIT_USAGE;
-    }
-    int out = mkstemp(tmp);
-    if (out < 0) {
-        fprintf(stderr, "cannot create staging file in %s: %s\n", c->stage_dir, strerror(errno));
-        close(in);
-        return ULA_EXIT_ERR;
-    }
-    char buf[65536];
-    ssize_t n;
-    long long total = 0;
-    int ok = 1;
-    while ((n = read(in, buf, sizeof(buf))) > 0) {
-        total += n;
-        if (total > MAX_ARCHIVE_BYTES || write(out, buf, (size_t)n) != n) {
-            ok = 0;
-            break;
-        }
-    }
-    if (n < 0) ok = 0;
-    close(in);
-    if (fchmod(out, 0644) != 0 || close(out) != 0) ok = 0;
-    if (!ok) {
-        unlink(tmp);
-        fprintf(stderr, "copy failed\n");
-        return ULA_EXIT_ERR;
-    }
-
-    char sum_out[256];
-    char *sum_argv[] = { "sha256sum", tmp, NULL };
-    if (ula_exec_capture("/usr/bin/sha256sum", sum_argv, sum_out, sizeof(sum_out), -1) != 0 ||
-        strlen(sum_out) < 64) {
-        unlink(tmp);
-        fprintf(stderr, "sha256sum failed\n");
-        return ULA_EXIT_UNAVAIL;
-    }
-    for (int i = 0; i < 64; i++) {
-        if (!isxdigit((unsigned char)sum_out[i])) {
-            unlink(tmp);
-            return ULA_EXIT_ERR;
-        }
-        sha[i] = (char)tolower((unsigned char)sum_out[i]);
-    }
-    sha[64] = '\0';
-    if (!FMT_OK(staged, staged_sz, "%s/%s%s", c->stage_dir, sha, ext) || rename(tmp, staged) != 0) {
-        unlink(tmp);
-        return ULA_EXIT_ERR;
-    }
-    return ULA_EXIT_OK;
+    struct ula_stage_req rq = {
+        .roots = c->roots,
+        .owner_uid = c->owner_uid,
+        .alt_owner_uid = c->alt_owner_uid,
+        .has_alt_owner = c->has_alt_owner,
+        .stage_dir = c->stage_dir,
+        .stage_must_be_root = !c->test_mode,
+        .ext = ext,
+        .max_bytes = MAX_ARCHIVE_BYTES,
+    };
+    return ula_stage_copy(&rq, arg, staged, staged_sz, sha, base, base_sz);
 }
 
 /* ---- inspection ------------------------------------------------------- */

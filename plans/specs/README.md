@@ -103,7 +103,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ula-etc-patch` | Validated `/etc` & `/boot/grub` patcher with in-memory `{{ULA_SECRET:<name>}}` substitution | [ula-etc-patch.md](03_tier_c/ula-etc-patch.md) |
 | `ula-pkg-install` | Non-interactive repository package installer (`apt-get`/`pacman`) with dry-run cascade guard | [ula-pkg-install.md](03_tier_c/ula-pkg-install.md) |
 | `ula-pkg-local` | Inspected, SHA-256-pinned install of a locally built DKMS `.deb` / AUR package | [ula-pkg-local.md](03_tier_c/ula-pkg-local.md) |
-| `ula-fw-install` | SHA-256 verified firmware blob installer into `/lib/firmware/` + initramfs rebuild | [ula-fw-install.md](03_tier_c/ula-fw-install.md) |
+| `ula-fw-install` | Inspected, SHA-256-pinned firmware install into `/lib/firmware/updates/`, with provenance and rollback | [ula-fw-install.md](03_tier_c/ula-fw-install.md) |
 | `ula-cert-op` | Root-side TLS/SSH/WireGuard keypair generator returning public key / fingerprint only | [ula-cert-op.md](03_tier_c/ula-cert-op.md) |
 | `ula-kmod` | Load/reload installed kernel modules with parameters (always asks the operator) | [ula-kmod.md](02_tier_b/ula-kmod.md) |
 | `ula-mount-ctl` | Read-only `.iso`/image/USB mounts under `/run/ula/mounts/<name>` | [ula-mount-ctl.md](02_tier_b/ula-mount-ctl.md) |

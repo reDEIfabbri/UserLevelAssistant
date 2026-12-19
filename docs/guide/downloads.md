@@ -7,6 +7,8 @@ There are two ways a download happens:
 - **Package installation.** `apt` and `pacman` started by ULA go through a proxy run by the daemon.
 - **The `ula-fetch` tool.** The assistant can save a single file (a driver, a tarball) to `/var/lib/ula/workspace/downloads`.
 
+The daemon records the SHA-256 and URL of every `ula-fetch` download in `/var/lib/ula/fetch-ledger.tsv`. When the assistant later asks to install a file, the approval request says whether that exact file was downloaded and from where, or that it was not. See [Approvals and rollback](approvals-and-rollback.md).
+
 ## Choosing how open to be
 
 | `mode` | Allowed hosts |

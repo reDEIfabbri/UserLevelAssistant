@@ -43,7 +43,17 @@ This always waits for you, even with `approval_policy = auto`. The package's ins
 - a count of its files, including any in `/etc`, systemd units, kernel modules and udev rules
 - the full text of every install script (`postinst`, `.INSTALL`, ...), each line starting with `| `
 
-Read the scripts before you approve. The request also pins the archive's SHA-256, so a different file cannot be installed in its place. ULA refuses on its own any package that contains a setuid program or files in sensitive places (sudoers, polkit, PAM, `/etc/shadow`, ULA's own files). Install scripts run without network access.
+The request also has a `PROVENANCE` line: the URL if `ula-fetch` downloaded this exact file, otherwise a warning that the AI built or copied it. Read the scripts before you approve. The request also pins the archive's SHA-256, so a different file cannot be installed in its place. ULA refuses on its own any package that contains a setuid program or files in sensitive places (sudoers, polkit, PAM, `/etc/shadow`, ULA's own files). Install scripts run without network access.
+
+## Firmware
+
+When a device needs firmware your distribution does not ship (`dmesg` shows `Direct firmware load for <name> failed`), the assistant can download it with `ula-fetch` and ask to install it with `ula-fw-install`. This always waits for you, even with `approval_policy = auto`: firmware runs on the device, and most devices can access memory directly. The request shows:
+
+- `PROVENANCE`: where the file was downloaded from, or a warning that the AI did not download it with `ula-fetch`
+- its SHA-256, size and type
+- where it goes (always `/lib/firmware/updates/<name>`) and which distribution file, if any, it overrides
+
+Only approve firmware from a source you trust, such as the `linux-firmware` repository or the device vendor. ULA never overwrites the distribution's firmware files and never installs CPU microcode, AMD security-processor firmware or `regulatory.db`; those come from packages.
 
 ## Rolling back
 
@@ -53,7 +63,7 @@ Before a task's first change to `/etc`, ULA takes a snapshot. To undo all of tha
 ula rollback TASK-ID
 ```
 
-The task's state becomes `rolled_back`. Installed packages are **not** removed by a rollback.
+The task's state becomes `rolled_back`. Firmware files the task installed are removed (and the initramfs rebuilt if the install rebuilt it). Installed packages are **not** removed by a rollback.
 
 ## Support bundles
 

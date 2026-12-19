@@ -390,7 +390,7 @@ These commands run natively without `sudo` or capabilities:
 | `ula-etc-patch` | `/usr/local/libexec/ula/ula-etc-patch` | `root:root` `0700` | Allowlisted, content-validated `/etc` edit + blind secret injection |
 | `ula-pkg-install` | `/usr/local/libexec/ula/ula-pkg-install` | `root:root` `0700` | Dry-run-checked repo package install/upgrade |
 | `ula-pkg-local` | `/usr/local/libexec/ula/ula-pkg-local` | `root:root` `0700` | Inspected, SHA-256-pinned local DKMS/AUR package install (always approved) |
-| `ula-fw-install` | `/usr/local/libexec/ula/ula-fw-install` | `root:root` `0700` | Verified firmware blob install + initramfs rebuild |
+| `ula-fw-install` | `/usr/local/libexec/ula/ula-fw-install` | `root:root` `0700` | Inspected, SHA-256-pinned firmware install into `<fwroot>/updates/` (always approved) |
 | `ula-cert-op` | `/usr/local/libexec/ula/ula-cert-op` | `root:root` `0700` | Root-side TLS/SSH/WG keygen returning pubkey/hash only |
 | `ula-kmod` | `/usr/local/libexec/ula/ula-kmod` | `root:root` `0700` | Load/reload installed kernel modules with params (always asks; see §3.2 #11) |
 | `ula-mount-ctl` | `/usr/local/libexec/ula/ula-mount-ctl` | `root:root` `0700` | `ro,nosuid,nodev,noexec` mounts under `/run/ula/mounts/` (see §3.2 #19) |
@@ -428,9 +428,11 @@ These commands run natively without `sudo` or capabilities:
   - `.deb` installs use `apt-get install --no-download`, which simulates first (essential-package removal refused) and never leaves a half-configured package; Arch uses `pacman -U --needed`. Both run with no proxy variables in an empty network namespace, so install scripts have no network.
 
 #### 5. `/usr/local/libexec/ula/ula-fw-install`
-- **Purpose**: Installs verified hardware firmware blobs (`.ucode`, `.bin`) into `/lib/firmware/` (`0644 root:root`) and rebuilds the initial ramdisk (`update-initramfs -u` or `mkinitcpio -P`).
+- **Purpose**: Installs one firmware file a driver requests (`inspect --dest <name> <file>`, then `install --sha256 <hex> --dest <name> <file>`), optionally rebuilding the initramfs (`update-initramfs`, `mkinitcpio` or `dracut`).
+- **Boundary**: firmware runs on devices that can usually reach host memory (DMA), so the operator's approval is the boundary. `ulad` always asks. It shows its own inspect report and the file's provenance (`downloaded by ula-fetch from <url>`, or "NOT downloaded by ula-fetch"), and pins the SHA-256.
 - **Hardcoded Restrictions**:
-  - Accepts only firmware artifacts matching known upstream extensions (`.ucode`, `.bin`, `.fw`) with verified SHA-256 checksums, rejecting executables or scripts and refusing writes outside `/lib/firmware/` (or `/usr/lib/firmware/`).
+  - Writes only to `<firmware root>/updates/<name>` (`0644 root:root`, created with `O_NOFOLLOW`), which the kernel searches first and no package owns: distribution files are never overwritten, and `remove` / `ula rollback` undoes the install.
+  - Refuses CPU microcode (`intel-ucode/`, `amd-ucode/`), AMD PSP firmware (`amd/`) and `regulatory.db`: those come from packages only. The source must be a regular, single-link file owned by `ula` or `ulad` in the AI's workspace.
 
 #### 6. `/usr/local/libexec/ula/ula-cert-op`
 - **Purpose**: Generates or installs TLS, SSH, and WireGuard private keys directly on the root side (`/etc/ssl/private/`, `/etc/wireguard/`, `/etc/ssh/`) with `0600 root:root` permissions.

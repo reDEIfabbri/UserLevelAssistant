@@ -70,6 +70,20 @@ func NewDemoBrain() *DemoBrain {
 	return &DemoBrain{}
 }
 
+// demoFirmwareArgs parses "install firmware <abs-path> as <rel-name>".
+func demoFirmwareArgs(goal string) (src, dest string) {
+	f := strings.Fields(goal)
+	for i, w := range f {
+		if strings.HasPrefix(w, "/") && src == "" {
+			src = w
+		}
+		if w == "as" && i+1 < len(f) {
+			dest = f[i+1]
+		}
+	}
+	return src, dest
+}
+
 // demoArchivePath returns the first absolute .deb / .pkg.tar.* path in goal.
 func demoArchivePath(goal string) string {
 	for _, f := range strings.Fields(goal) {
@@ -115,6 +129,25 @@ func (b *DemoBrain) Decide(_ context.Context, req Request) (Decision, error) {
 				Summary: fmt.Sprintf("Completed 8-step workstation rescue & live GUI sequence (last=%s rc=%d).", req.LastTool, req.LastExit),
 				GUIMode: true,
 			}, nil
+		}
+	}
+
+	// Firmware file: inspect it, then install it into <fw root>/updates/
+	// (ulad re-inspects, shows provenance and pins the SHA-256).
+	if strings.Contains(lower, "install firmware") {
+		if src, dest := demoFirmwareArgs(req.Goal); src != "" && dest != "" {
+			switch req.Step {
+			case 1:
+				return Decision{Thought: "Inspect the firmware file before asking to install it.", Tool: "ula-fw-install", Args: []string{"inspect", "--dest", dest, src}}, nil
+			case 2:
+				return Decision{Thought: "Install the inspected firmware (always needs operator approval).", Tool: "ula-fw-install", Args: []string{"install", "--dest", dest, src}}, nil
+			default:
+				return Decision{
+					Thought: "Firmware install finished.",
+					Done:    true,
+					Summary: fmt.Sprintf("Inspected and installed the firmware via ula-fw-install (rc=%d).", req.LastExit),
+				}, nil
+			}
 		}
 	}
 

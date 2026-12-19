@@ -80,6 +80,7 @@ var allowedHelpers = map[string]bool{
 	"ula-etc-patch":    true,
 	"ula-pkg-install":  true,
 	"ula-pkg-local":    true,
+	"ula-fw-install":   true,
 	"ula-fetch":        true, // executed by ulad itself (internal/fetch), not a binary
 }
 
@@ -98,6 +99,7 @@ type taskRecord struct {
 	quotaPauses     int
 	preSnapshotHash string
 	patchedFiles    []string
+	firmwareFiles   []string
 	pausedUntil     *time.Time
 }
 
@@ -130,10 +132,14 @@ type Daemon struct {
 	prefsPath string
 	webToken  string
 	fetchPol  *fetch.Policy
-	facts     *ulactx.FactSheet
-	brain     brain.Backend
-	brainCfg  webui.BrainConfig
-	streamer  *stream.Streamer
+	// fetchLedger maps the SHA-256 of every ula-fetch download to where it
+	// came from, so approvals can show a file's provenance.
+	ledgerMu    sync.Mutex
+	fetchLedger map[string]string
+	facts       *ulactx.FactSheet
+	brain       brain.Backend
+	brainCfg    webui.BrainConfig
+	streamer    *stream.Streamer
 
 	runCtx         context.Context
 	resumableQuota []string
@@ -488,6 +494,7 @@ func newDaemon(cfg DaemonConfig) (*Daemon, error) {
 		workerJobCh:    make(chan workerExecRequest, 16),
 		workerPending:  make(map[string]chan workerExecResult),
 	}
+	d.loadFetchLedger()
 	for id, rec := range st.Tasks {
 		if rec == nil {
 			continue
@@ -505,6 +512,7 @@ func newDaemon(cfg DaemonConfig) (*Daemon, error) {
 			quotaPauses:     rec.QuotaPauses,
 			preSnapshotHash: rec.PreSnapshotHash,
 			patchedFiles:    append([]string(nil), rec.PatchedFiles...),
+			firmwareFiles:   append([]string(nil), rec.FirmwareFiles...),
 			pausedUntil:     rec.PausedUntil,
 		}
 		if tr.snap.State != "paused_quota" {
@@ -1007,6 +1015,7 @@ func (d *Daemon) persistTasks() {
 			QuotaPauses:     tr.quotaPauses,
 			PreSnapshotHash: tr.preSnapshotHash,
 			PatchedFiles:    append([]string(nil), tr.patchedFiles...),
+			FirmwareFiles:   append([]string(nil), tr.firmwareFiles...),
 			UpdatedAt:       now,
 		}
 		if tr.pausedUntil != nil {
@@ -1284,13 +1293,31 @@ func (d *Daemon) RollbackTask(taskID string) (webui.TaskSnapshot, error) {
 	}
 	preHash := tr.preSnapshotHash
 	files := append([]string(nil), tr.patchedFiles...)
+	fwFiles := append([]string(nil), tr.firmwareFiles...)
 	artDir := tr.snap.ArtifactDir
 	step := tr.snap.Step
 	goal := tr.snap.Goal
 	tr.mu.Unlock()
 
-	if preHash == "" || len(files) == 0 {
+	if (preHash == "" || len(files) == 0) && len(fwFiles) == 0 {
 		return webui.TaskSnapshot{}, fmt.Errorf("task %q has no recorded pre-mutation snapshot or patched files", cleanID)
+	}
+	if preHash == "" {
+		files = nil
+	}
+
+	// Firmware first (newest first): remove what the task put in updates/.
+	for i := len(fwFiles) - 1; i >= 0; i-- {
+		dest, initramfs := strings.CutSuffix(fwFiles[i], "+initramfs")
+		args := []string{"remove", "--dest", dest}
+		if initramfs {
+			args = append(args, "--rebuild-initramfs")
+		}
+		out, rc := d.runHelper("ula-fw-install", args, artDir)
+		if rc != 0 {
+			return webui.TaskSnapshot{}, fmt.Errorf("ula-fw-install remove --dest %s failed (rc=%d): %s",
+				dest, rc, strings.TrimSpace(d.scrubber.Scrub(out)))
+		}
 	}
 
 	for i := len(files) - 1; i >= 0; i-- {
@@ -1302,13 +1329,30 @@ func (d *Daemon) RollbackTask(taskID string) (webui.TaskSnapshot, error) {
 		}
 	}
 
-	summary := fmt.Sprintf("Rolled back %d file(s) (%s) to snapshot %s", len(files), strings.Join(files, ", "), preHash)
+	var parts []string
+	if len(files) > 0 {
+		parts = append(parts, fmt.Sprintf("Rolled back %d file(s) (%s) to snapshot %s", len(files), strings.Join(files, ", "), preHash))
+	}
+	if len(fwFiles) > 0 {
+		names := make([]string, len(fwFiles))
+		for i, f := range fwFiles {
+			names[i], _ = strings.CutSuffix(f, "+initramfs")
+		}
+		parts = append(parts, fmt.Sprintf("Removed %d firmware file(s) (%s)", len(fwFiles), strings.Join(names, ", ")))
+	}
+	summary := strings.Join(parts, "; ")
+	auditTool, auditArgs := "ula-etc-snapshot", []string{"rollback", preHash}
+	if len(files) > 0 {
+		auditArgs = append(auditArgs, "--file", files[0])
+	} else {
+		auditTool, auditArgs = "ula-fw-install", []string{"remove", "--dest", fwFiles[0]}
+	}
 	if rec, err := replay.NewRecorder(filepath.Join(d.cfg.LogDir, "tasks"), cleanID, goal, d.scrubber); err == nil {
 		_ = rec.RecordStep(replay.AuditEntry{
 			Step:         step + 1,
 			Event:        "task_rollback",
-			Tool:         "ula-etc-snapshot",
-			Args:         []string{"rollback", preHash, "--file", files[0]},
+			Tool:         auditTool,
+			Args:         auditArgs,
 			ExitCode:     0,
 			SnapshotHash: preHash,
 			Summary:      summary,
@@ -1634,14 +1678,15 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			return
 		}
 
-		// ula-pkg-local install: ulad inspects the archive itself first, so
-		// the operator approves a report ulad produced (not the AI's word),
-		// and pins the SHA-256 so a different archive cannot be installed.
+		// ula-pkg-local / ula-fw-install install: ulad inspects the file
+		// itself first, so the operator approves a report ulad produced (not
+		// the AI's word), and pins the SHA-256 so a different file cannot be
+		// installed after approval.
 		preRC := -1
 		preOut := ""
 		approvalDetail := ""
-		if toolBase == "ula-pkg-local" && len(dec.Args) > 0 && dec.Args[0] == "install" {
-			pinned, report, failOut, failRC := d.pkgLocalPreflight(dec.Args, rec.Dir())
+		if inspectedInstall[toolBase] && len(dec.Args) > 0 && dec.Args[0] == "install" {
+			pinned, report, failOut, failRC := d.installPreflight(toolBase, dec.Args, rec.Dir())
 			if failRC != 0 {
 				preOut, preRC = failOut, failRC
 			} else {
@@ -1649,11 +1694,11 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 				approvalDetail = report
 				_ = rec.RecordStep(replay.AuditEntry{
 					Step:     step,
-					Event:    "pkg_local_inspect",
+					Event:    "install_inspect",
 					Tool:     toolBase,
-					Args:     []string{"inspect", pinned[len(pinned)-1]},
+					Args:     pinned,
 					ExitCode: 0,
-					Summary:  d.scrubber.Scrub(pkgLocalSummary(report)),
+					Summary:  d.scrubber.Scrub(inspectSummary(report)),
 				})
 			}
 		}
@@ -1763,6 +1808,10 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 		}
 		if toolBase == "ula-etc-patch" && rc == 0 {
 			d.recordPatchedTargetAndPostSnapshot(tr, resolvedArgs, rec.Dir())
+		}
+		if toolBase == "ula-fw-install" && rc == 0 && preRC < 0 && len(resolvedArgs) > 0 && resolvedArgs[0] == "install" &&
+			strings.Contains(rawOutForFW(scrubbedOut), "status=installed") {
+			d.recordFirmwareInstall(tr, resolvedArgs)
 		}
 
 		windowOut, slicedLog, sliceErr := ulactx.SliceOutput(rec.Dir(), step, scrubbedOut)
@@ -1991,28 +2040,54 @@ func (d *Daemon) recordPatchedTargetAndPostSnapshot(tr *taskRecord, resolvedArgs
 	}
 }
 
-// pkgLocalPreflight runs "ula-pkg-local inspect" for an install request and
-// returns the install args with --sha256 pinned to the archive ulad just
-// inspected, plus the inspect report for the approval request. If inspection
-// fails, or the AI passed a different --sha256, it returns the output and
-// exit code to report as the step's result instead (no approval is asked).
-func (d *Daemon) pkgLocalPreflight(args []string, taskDir string) (pinned []string, report, failOut string, failRC int) {
-	var archive, wantSHA string
-	switch {
-	case len(args) == 2:
-		archive = args[1]
-	case len(args) == 4 && args[1] == "--sha256":
-		wantSHA, archive = strings.ToLower(args[2]), args[3]
-	default:
-		return nil, "", "usage: ula-pkg-local install [--sha256 <hex>] <archive>", 2
+// inspectedInstall lists helpers whose "install" ulad inspects first.
+var inspectedInstall = map[string]bool{"ula-pkg-local": true, "ula-fw-install": true}
+
+// installPreflight runs "<tool> inspect" for an install request and returns
+// the install args with --sha256 pinned to the file ulad just inspected,
+// plus the inspect report (with the file's provenance) for the approval
+// request. If inspection fails, or the AI passed a different --sha256, it
+// returns the output and exit code to report as the step's result instead
+// (no approval is asked).
+func (d *Daemon) installPreflight(tool string, args []string, taskDir string) (pinned []string, report, failOut string, failRC int) {
+	usage := "usage: " + tool + " install [--sha256 <hex>] " + map[string]string{
+		"ula-pkg-local":  "<archive>",
+		"ula-fw-install": "--dest <rel-path> [--rebuild-initramfs] <file>",
+	}[tool]
+	var src, wantSHA, dest string
+	initramfs := false
+	for i := 1; i < len(args); i++ {
+		switch {
+		case args[i] == "--sha256" && i+1 < len(args):
+			wantSHA = strings.ToLower(args[i+1])
+			i++
+		case tool == "ula-fw-install" && args[i] == "--dest" && i+1 < len(args):
+			dest = args[i+1]
+			i++
+		case tool == "ula-fw-install" && args[i] == "--rebuild-initramfs":
+			initramfs = true
+		case !strings.HasPrefix(args[i], "-") && src == "":
+			src = args[i]
+		default:
+			return nil, "", usage, 2
+		}
 	}
-	out, rc := d.runHelper("ula-pkg-local", []string{"inspect", archive}, taskDir)
+	if src == "" || (tool == "ula-fw-install" && dest == "") {
+		return nil, "", usage, 2
+	}
+	inspectArgs := []string{"inspect", src}
+	okPrefix := "PKG_LOCAL_INSPECT_OK "
+	if tool == "ula-fw-install" {
+		inspectArgs = []string{"inspect", "--dest", dest, src}
+		okPrefix = "FW_INSPECT_OK "
+	}
+	out, rc := d.runHelper(tool, inspectArgs, taskDir)
 	if rc != 0 {
 		return nil, "", out, rc
 	}
 	sha := ""
 	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, "PKG_LOCAL_INSPECT_OK ") {
+		if strings.HasPrefix(line, okPrefix) {
 			for _, f := range strings.Fields(line) {
 				if v, ok := strings.CutPrefix(f, "sha256="); ok && len(v) == 64 {
 					sha = v
@@ -2021,19 +2096,27 @@ func (d *Daemon) pkgLocalPreflight(args []string, taskDir string) (pinned []stri
 		}
 	}
 	if sha == "" {
-		return nil, "", "ula-pkg-local inspect did not report a SHA-256\n" + out, 1
+		return nil, "", tool + " inspect did not report a SHA-256\n" + out, 1
 	}
 	if wantSHA != "" && wantSHA != sha {
-		return nil, "", fmt.Sprintf("SECURITY_DENY: archive changed since inspection (sha256 %s, requested %s)\n", sha, wantSHA), 3
+		return nil, "", fmt.Sprintf("SECURITY_DENY: file changed since inspection (sha256 %s, requested %s)\n", sha, wantSHA), 3
 	}
-	return []string{"install", "--sha256", sha, archive}, out, "", 0
+	report = "PROVENANCE " + d.provenance(sha) + "\n" + out
+	if tool == "ula-fw-install" {
+		pinned = []string{"install", "--sha256", sha, "--dest", dest}
+		if initramfs {
+			pinned = append(pinned, "--rebuild-initramfs")
+		}
+		return append(pinned, src), report, "", 0
+	}
+	return []string{"install", "--sha256", sha, src}, report, "", 0
 }
 
-// pkgLocalSummary keeps the one-line facts of an inspect report.
-func pkgLocalSummary(report string) string {
+// inspectSummary keeps the one-line facts of an inspect report.
+func inspectSummary(report string) string {
 	var keep []string
 	for _, line := range strings.Split(report, "\n") {
-		for _, p := range []string{"PACKAGE ", "DEPENDS ", "FILES ", "SCRIPTS "} {
+		for _, p := range []string{"PROVENANCE ", "PACKAGE ", "DEPENDS ", "FILES ", "SCRIPTS ", "FW_INSPECT ", "FW_TARGET "} {
 			if strings.HasPrefix(line, p) {
 				keep = append(keep, line)
 			}
@@ -2042,17 +2125,98 @@ func pkgLocalSummary(report string) string {
 	return strings.Join(keep, " | ")
 }
 
+// rawOutForFW returns the FW_OK line of ula-fw-install output.
+func rawOutForFW(out string) string {
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "FW_OK ") {
+			return line
+		}
+	}
+	return ""
+}
+
+// recordFirmwareInstall remembers a firmware file for "ula rollback".
+func (d *Daemon) recordFirmwareInstall(tr *taskRecord, args []string) {
+	dest, initramfs := "", false
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--dest" && i+1 < len(args) {
+			dest = args[i+1]
+		}
+		if args[i] == "--rebuild-initramfs" {
+			initramfs = true
+		}
+	}
+	if dest == "" {
+		return
+	}
+	if initramfs {
+		dest += "+initramfs"
+	}
+	tr.mu.Lock()
+	tr.firmwareFiles = append(tr.firmwareFiles, dest)
+	tr.snap.CanRollback = true
+	tr.mu.Unlock()
+}
+
+// ledgerPath is where the fetch ledger persists (sha256 TAB url TAB time).
+func (d *Daemon) ledgerPath() string { return filepath.Join(d.cfg.StateDir, "fetch-ledger.tsv") }
+
+func (d *Daemon) loadFetchLedger() {
+	d.ledgerMu.Lock()
+	defer d.ledgerMu.Unlock()
+	d.fetchLedger = map[string]string{}
+	data, err := os.ReadFile(d.ledgerPath())
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		f := strings.SplitN(line, "\t", 3)
+		if len(f) == 3 && len(f[0]) == 64 {
+			d.fetchLedger[f[0]] = f[1] + " at " + f[2]
+		}
+	}
+}
+
+func (d *Daemon) recordFetch(sha, url string) {
+	d.ledgerMu.Lock()
+	defer d.ledgerMu.Unlock()
+	if d.fetchLedger == nil {
+		d.fetchLedger = map[string]string{}
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	url = strings.ReplaceAll(strings.ReplaceAll(url, "\t", "%09"), "\n", "%0A")
+	d.fetchLedger[sha] = url + " at " + now
+	f, err := os.OpenFile(d.ledgerPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s\t%s\t%s\n", sha, url, now)
+}
+
+// provenance says where a file with this SHA-256 came from.
+func (d *Daemon) provenance(sha string) string {
+	d.ledgerMu.Lock()
+	src, ok := d.fetchLedger[sha]
+	d.ledgerMu.Unlock()
+	if ok {
+		return "downloaded by ula-fetch from " + src
+	}
+	return "NOT downloaded by ula-fetch: built, edited or copied by the AI. Check where it came from before approving"
+}
+
 // alwaysApprove lists helpers that run arbitrary third-party code as root or
 // in the kernel (package scriptlets, out-of-tree modules / DKMS). They wait
 // for the operator under every approval_policy, including "auto".
 var alwaysApprove = map[string]bool{
-	"ula-pkg-local": true,
-	"ula-kmod":      true,
+	"ula-pkg-local":  true,
+	"ula-fw-install": true, // firmware runs on devices that usually have DMA
+	"ula-kmod":       true,
 }
 
 func (d *Daemon) requiresApproval(toolBase string, args []string) bool {
-	// Inspecting a package archive changes nothing; installing it always asks.
-	if toolBase == "ula-pkg-local" && len(args) > 0 && args[0] == "inspect" {
+	// Inspecting a package or firmware file changes nothing; installing it always asks.
+	if inspectedInstall[toolBase] && len(args) > 0 && args[0] == "inspect" {
 		return false
 	}
 	if alwaysApprove[toolBase] {
@@ -2318,7 +2482,8 @@ func (d *Daemon) runHelper(toolBase string, args []string, taskDir string) (stri
 	}
 	// Unprivileged test runs only: the broker drops every ULA_TEST_* variable,
 	// and ula-pkg-local ignores them when it runs as root.
-	for _, k := range []string{"ULA_TEST_PKG_LOCAL_ROOT", "ULA_TEST_PKG_LOCAL_STAGE", "ULA_TEST_PKG_BIN_DIR"} {
+	for _, k := range []string{"ULA_TEST_PKG_LOCAL_ROOT", "ULA_TEST_PKG_LOCAL_STAGE", "ULA_TEST_PKG_BIN_DIR",
+		"ULA_TEST_FW_SRC_ROOT", "ULA_TEST_FW_STAGE", "ULA_TEST_FW_ROOT", "ULA_TEST_FW_INITRAMFS"} {
 		if v := os.Getenv(k); v != "" {
 			env = append(env, k+"="+v)
 		}
@@ -2832,5 +2997,6 @@ func (d *Daemon) runFetchTool(args []string) (string, int) {
 		return d.scrubber.Scrub("FETCH_ERROR: " + err.Error()), 1
 	}
 	log.Print(d.scrubber.Scrub(fmt.Sprintf("ula-fetch OK %s -> %s (%d bytes)", res.URL, res.Path, res.Size)))
+	d.recordFetch(res.SHA256, d.scrubber.Scrub(res.URL))
 	return d.scrubber.Scrub(fmt.Sprintf("FETCH_OK path=%s size=%d sha256=%s url=%s", res.Path, res.Size, res.SHA256, res.URL)), 0
 }

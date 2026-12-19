@@ -35,7 +35,7 @@ ula ask "Intel AX200 PCIe on DDR3 + Kali kernel 7+. BT works, Wi-Fi fails. Conne
 
 ### 2. Tier C Audited Repairs (`UID 0`, Inheriting `ula-worker.slice`)
 - **`ula-etc-patch`**: Snapshots `/etc` via `ula-etc-snapshot` (`/var/lib/ula/config-history.git`), enables `non-free-firmware` in `/etc/apt/sources.list`, and writes `/etc/modprobe.d/iwlwifi-ax200.conf` (`options iwlwifi power_save=0`, `options iwlmvm power_scheme=1`).
-- **`ula-pkg-install` / `ula-fw-install`**: Runs `apt-get -s` dry-run validation (guaranteeing essential packages and the active kernel are untouched), installs `firmware-iwlwifi` (or installs a verified `.ucode` blob with SHA-256 verification and `update-initramfs -u`, or adds a secondary LTS fallback kernel alongside Kernel 7+ if needed).
+- **`ula-pkg-install` / `ula-fw-install`**: Runs `apt-get -s` dry-run validation (guaranteeing essential packages and the active kernel are untouched), installs `firmware-iwlwifi` (or, if the packaged firmware is too old, installs a newer `.ucode` fetched with `ula-fetch` into `/lib/firmware/updates/` after the operator approves it with its provenance and pinned SHA-256, then `update-initramfs -u`, or adds a secondary LTS fallback kernel alongside Kernel 7+ if needed).
 
 ### 3. Live Verification, Service Checks & Blind Secret Injection
 - **Tier B Reload, Scan & Journal/Service Check (Zero `UID 0`)**: `ula-kmod reload iwlwifi power_save=0` → `ula-svc restart NetworkManager` → `ula-journal --unit NetworkManager --lines 30` (excludes `authpriv`/`sshd`/human logs) → `ula-net-ctl link-up wlan0` → `ula-net-ctl wifi-scan wlan0` confirms `'MyWorkshopNet'` is visible.

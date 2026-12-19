@@ -41,11 +41,11 @@ assert_exit() {
     fi
 }
 
-echo "=== 1. Binary Presence & Non-Empty Check (20 Helpers) ==="
+echo "=== 1. Binary Presence & Non-Empty Check (21 Helpers) ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs
     ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-fw-diag ula-journal ula-svc ula-uinput
-    ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local
+    ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install
 )
 for h in "${HELPERS[@]}"; do
     if test -x "$BIN_DIR/$h"; then
@@ -553,6 +553,64 @@ FAKEPM
         echo "SKIP: ula-pkg-local pacman tests (bsdtar/zstd not installed)"
     fi
     unset ULA_TEST_PKG_LOCAL_ROOT ULA_TEST_PKG_LOCAL_STAGE ULA_TEST_PKG_BIN_DIR
+fi
+
+# ula-fw-install (test mode: unprivileged; ULA_TEST_FW_ROOT stands in for
+# /lib/firmware, ULA_TEST_FW_INITRAMFS for update-initramfs/mkinitcpio).
+if [ "$(id -u)" != "0" ]; then
+    FW="$BIN_DIR/ula-fw-install"
+    FWS="$TMP_DIR/fw-src"; FWR="$TMP_DIR/fw-root"; FWST="$TMP_DIR/fw-stage"
+    mkdir -p "$FWS" "$FWR/rtl_bt" "$FWST" "$TMP_DIR/elsewhere"; chmod 0711 "$FWST"
+    printf '#!/bin/sh\necho rebuilt >> "%s/ir.log"\n' "$TMP_DIR" > "$TMP_DIR/fake-initramfs"; chmod 0755 "$TMP_DIR/fake-initramfs"
+    export ULA_TEST_FW_SRC_ROOT="$FWS" ULA_TEST_FW_STAGE="$FWST" ULA_TEST_FW_ROOT="$FWR" ULA_TEST_FW_INITRAMFS="$TMP_DIR/fake-initramfs"
+    head -c 4096 /dev/urandom > "$FWS/blob.bin"; echo distro > "$FWR/rtl_bt/rtl8761bu_fw.bin.zst"
+    FSHA="$(sha256sum "$FWS/blob.bin" | cut -d' ' -f1)"
+    OUT="$("$FW" inspect --dest rtl_bt/rtl8761bu_fw.bin "$FWS/blob.bin")"
+    if [[ "$OUT" == *"FW_INSPECT src=blob.bin sha256=$FSHA size=4096 type="* && \
+          "$OUT" == *"FW_TARGET dest=$FWR/updates/rtl_bt/rtl8761bu_fw.bin status=new shadows=$FWR/rtl_bt/rtl8761bu_fw.bin.zst"* && \
+          ! -e "$FWR/updates" && -z "$(ls -A "$FWST")" ]]; then
+        echo "[PASS] ula-fw-install inspect reports hash, type, target in updates/ and the distro file it shadows"; PASS=$((PASS + 1))
+    else
+        echo "[FAIL] ula-fw-install inspect: $OUT"; FAIL=$((FAIL + 1))
+    fi
+    OUT="$("$FW" install --sha256 "$FSHA" --dest rtl_bt/rtl8761bu_fw.bin --rebuild-initramfs "$FWS/blob.bin")"
+    OUT2="$("$FW" install --sha256 "$FSHA" --dest rtl_bt/rtl8761bu_fw.bin "$FWS/blob.bin")"
+    if [[ "$OUT" == *"FW_OK dest=$FWR/updates/rtl_bt/rtl8761bu_fw.bin sha256=$FSHA status=installed"*"initramfs=updated"* && \
+          "$OUT2" == *"status=unchanged"* && "$(sha256sum "$FWR/updates/rtl_bt/rtl8761bu_fw.bin" | cut -d' ' -f1)" == "$FSHA" && \
+          "$(stat -c %a "$FWR/updates/rtl_bt/rtl8761bu_fw.bin")" == "644" && "$(cat "$FWR/rtl_bt/rtl8761bu_fw.bin.zst")" == "distro" && \
+          "$(grep -c rebuilt "$TMP_DIR/ir.log")" == "1" ]]; then
+        echo "[PASS] ula-fw-install install writes 0644 into updates/ only, rebuilds initramfs on request, re-install is a no-op"; PASS=$((PASS + 1))
+    else
+        echo "[FAIL] ula-fw-install install: $OUT / $OUT2"; FAIL=$((FAIL + 1))
+    fi
+    assert_exit 3 "ula-fw-install install refuses a file changed since inspection" \
+        "$FW" install --sha256 "$(printf '%064d' 0)" --dest x.bin "$FWS/blob.bin"
+    assert_exit 2 "ula-fw-install install requires --sha256" "$FW" install --dest x.bin "$FWS/blob.bin"
+    for d in intel-ucode/06-55-04 amd-ucode/microcode_amd.bin amd/amd_sev_fam17h_model0xh.sbin regulatory.db updates/x.bin; do
+        assert_exit 3 "ula-fw-install refuses --dest $d (packages only)" "$FW" inspect --dest "$d" "$FWS/blob.bin"
+    done
+    for d in ../x.bin rtl_bt/../../x.bin .hidden /abs.bin 'a//b.bin' 'sp ace.bin'; do
+        assert_exit 2 "ula-fw-install rejects --dest '$d'" "$FW" inspect --dest "$d" "$FWS/blob.bin"
+    done
+    cp "$FWS/blob.bin" "$TMP_DIR/outside.bin"
+    assert_exit 2 "ula-fw-install refuses a source outside the allowed roots" "$FW" inspect --dest x.bin "$TMP_DIR/outside.bin"
+    ln -s "$TMP_DIR/elsewhere" "$FWR/updates/evil"
+    assert_exit 1 "ula-fw-install will not write through a symlinked directory in updates/" \
+        "$FW" install --sha256 "$FSHA" --dest evil/x.bin "$FWS/blob.bin"
+    if [ -z "$(ls -A "$TMP_DIR/elsewhere")" ]; then
+        echo "[PASS] ula-fw-install wrote nothing through the symlink"; PASS=$((PASS + 1))
+    else
+        echo "[FAIL] ula-fw-install wrote through the symlink"; FAIL=$((FAIL + 1))
+    fi
+    unlink "$FWR/updates/evil"
+    OUT="$("$FW" remove --dest rtl_bt/rtl8761bu_fw.bin)"; OUT2="$("$FW" remove --dest rtl_bt/rtl8761bu_fw.bin)"
+    if [[ "$OUT" == *"status=removed"* && "$OUT2" == *"status=absent"* && ! -e "$FWR/updates/rtl_bt/rtl8761bu_fw.bin" && \
+          -e "$FWR/rtl_bt/rtl8761bu_fw.bin.zst" ]]; then
+        echo "[PASS] ula-fw-install remove deletes only the updates/ copy and is idempotent"; PASS=$((PASS + 1))
+    else
+        echo "[FAIL] ula-fw-install remove: $OUT / $OUT2"; FAIL=$((FAIL + 1))
+    fi
+    unset ULA_TEST_FW_SRC_ROOT ULA_TEST_FW_STAGE ULA_TEST_FW_ROOT ULA_TEST_FW_INITRAMFS
 fi
 
 echo "=== MILESTONE 1 VERIFICATION SUMMARY: PASS=$PASS FAIL=$FAIL ==="

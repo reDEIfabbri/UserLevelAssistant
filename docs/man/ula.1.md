@@ -189,7 +189,7 @@ The **approval_policy** preference (initial value taken from **ula-config**(5)) 
 :   Package installation only (**ula-pkg-install**, **ula-pkg-local**).
 
 **auto**
-:   Do not ask, except for helpers that run third-party code as root or in the kernel (**ula-pkg-local**, **ula-kmod**), which always wait for approval. Use only on disposable machines.
+:   Do not ask, except for helpers that run third-party code as root or in the kernel (**ula-pkg-local**, **ula-fw-install**, **ula-kmod**), which always wait for approval. Use only on disposable machines.
 
 ## ENVIRONMENT
 
