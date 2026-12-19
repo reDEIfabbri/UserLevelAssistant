@@ -435,9 +435,10 @@ These commands run natively without `sudo` or capabilities:
   - Refuses CPU microcode (`intel-ucode/`, `amd-ucode/`), AMD PSP firmware (`amd/`) and `regulatory.db`: those come from packages only. The source must be a regular, single-link file owned by `ula` or `ulad` in the AI's workspace.
 
 #### 6. `/usr/local/libexec/ula/ula-cert-op`
-- **Purpose**: Generates or installs TLS, SSH, and WireGuard private keys directly on the root side (`/etc/ssl/private/`, `/etc/wireguard/`, `/etc/ssh/`) with `0600 root:root` permissions.
+- **Purpose**: Generates TLS keys (self-signed certificate or CSR), SSH keys and WireGuard keypairs on the root side, with `0600 root:root` private keys at fixed, ULA-prefixed paths: `/etc/wireguard/<iface>.key`, `/etc/ssl/private/ula-<name>.key` and `/etc/ssh/ula_<name>.key`. The `/etc` snapshot excludes all of them.
 - **Hardcoded Restrictions**:
-  - Never returns private key bytes, passphrases, or PEM private key blocks on stdout/stderr; returns **only** the public key, public certificate, or SHA-256 fingerprint to `ula`.
+  - Never returns private key bytes or PEM private key blocks; returns **only** the public key, certificate path and SHA-256 fingerprint, or the CSR. Generation tools' output is discarded, and the helper checks its own output before printing it.
+  - Never touches system host keys or existing keys. `--rotate` keeps the old key as `*.old-<time>.key`, and symlinked targets are refused. The CN is restricted to a DNS name, so it cannot inject subject fields.
 
 ---
 

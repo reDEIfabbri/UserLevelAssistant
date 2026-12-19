@@ -60,6 +60,10 @@ Secrets can only be placed as the password value of Wi-Fi configurations (Networ
 - Downloads whose URL contains a secret are refused, so the AI cannot leak one through a web request.
 - The worker that runs the AI's tools runs as a separate user that cannot read the vault.
 
+## Keys and certificates
+
+When a task needs a TLS certificate, an SSH key or a WireGuard key, the assistant asks `ula-cert-op` to create it as root. The private key stays in a root-only file (`/etc/ssl/private/ula-<name>.key`, `/etc/ssh/ula_<name>.key` or `/etc/wireguard/<iface>.key`); the assistant only gets the public key, the certificate path and its fingerprint, and refers to the key file by path in configs. These keys are not stored in the vault and are not copied into the `/etc` history. An existing key is never replaced unless the assistant asks to rotate it, which keeps the old one as `*.old-<time>.key`.
+
 ## Where the vault is
 
 The vault is `/var/lib/ula/secrets.vault`, owned by the `ulad` user with mode 0600. It is **not encrypted**; it is protected by file permissions and user separation. Anyone with root on the machine can read it. Do not store secrets on a machine whose root account you do not trust.

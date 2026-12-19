@@ -73,6 +73,7 @@ PKG_ROOT="$WORK_DIR/pkgroot"; mkdir -p "$PKG_ROOT" "$WORK_DIR/pkgstage" "$WORK_D
 printf '#!/bin/sh\necho "Inst hello-ula (1.0 local)"\n' > "$WORK_DIR/pkgbin/apt-get"; chmod 0755 "$WORK_DIR/pkgbin/apt-get"
 FW_SRC="$WORK_DIR/fwsrc"; FW_ROOT="$WORK_DIR/fwroot"; mkdir -p "$FW_SRC" "$WORK_DIR/fwstage" "$FW_ROOT"
 export ULA_TEST_FW_SRC_ROOT="$FW_SRC" ULA_TEST_FW_STAGE="$WORK_DIR/fwstage" ULA_TEST_FW_ROOT="$FW_ROOT"
+CERT_ETC="$WORK_DIR/cert-etc"; mkdir -p "$CERT_ETC"; export ULA_TEST_CERT_ETC="$CERT_ETC"
 export ULA_TEST_PKG_LOCAL_ROOT="$PKG_ROOT" ULA_TEST_PKG_LOCAL_STAGE="$WORK_DIR/pkgstage" ULA_TEST_PKG_BIN_DIR="$WORK_DIR/pkgbin"
 "$BIN_DIR/ulad" \
     --run-dir "$RUN_DIR" \
@@ -265,6 +266,28 @@ if [ "$(id -u)" != "0" ]; then
         pass "ula-fw-install: approval shows provenance and pins the SHA-256; file in updates/; rollback removes it"
     else
         fail "ula-fw-install ulad flow" "info=$FW_INFO final=$FW_FINAL installed=$FW_INSTALLED exists_after_rollback=$([ -e "$FW_FILE" ] && echo yes || echo no)"
+    fi
+fi
+
+# 8a-3. ula-cert-op: key generation waits for approval (tier_c_all), pubinfo
+#       does not; the private key appears nowhere in ULA's logs or artifacts.
+if [ "$(id -u)" != "0" ] && command -v openssl >/dev/null 2>&1; then
+    CO_RES="$($ULA_CMD --json ask --wait "generate wireguard key")"
+    CO_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$CO_RES")"
+    CO_STATE="$(python3 -c 'import json,sys; t=json.loads(sys.argv[1]); print(t["state"], t["step"])' "$CO_RES")"
+    CO_DONE="$($ULA_CMD --json approve "$CO_ID")"
+    CO_FINAL="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["state"])' "$CO_DONE")"
+    CO_DIR="$LOG_DIR/tasks/$CO_ID"
+    WG_PRIV="$(cat "$CERT_ETC/wireguard/wg0.key" 2>/dev/null || true)"
+    WG_PUB="$(cat "$CERT_ETC/wireguard/wg0.pub" 2>/dev/null || true)"
+    CO_APPROVALS="$(grep -c '"event":"approval_requested"' "$CO_DIR/audit.jsonl" 2>/dev/null || true)"
+    if [[ "$CO_STATE" == "awaiting_approval 1" && "$CO_FINAL" == "done" && -n "$WG_PRIV" && "$CO_APPROVALS" == "1" ]] && \
+       grep -q "PUBKEY $WG_PUB" "$CO_DIR/step-2.log" && \
+       ! grep -rqF "$WG_PRIV" "$CO_DIR" "$WORK_DIR/ulad.stdout.log" "$STATE_DIR" && \
+       [[ "$(stat -c %a "$CERT_ETC/wireguard/wg0.key")" == "600" ]]; then
+        pass "ula-cert-op: keygen approved once, pubinfo unapproved, private key absent from logs/audit/state (0600 on disk)"
+    else
+        fail "ula-cert-op ulad flow" "state=$CO_STATE final=$CO_FINAL approvals=$CO_APPROVALS priv_len=${#WG_PRIV}"
     fi
 fi
 

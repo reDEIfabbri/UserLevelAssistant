@@ -25,6 +25,22 @@ func TestRequiresApproval(t *testing.T) {
 			t.Errorf("policy=%q tool=%s: got %v, want %v", c.policy, c.tool, got, c.want)
 		}
 	}
+	// ula-cert-op pubinfo is read-only; key generation follows the policy.
+	for _, c := range []struct {
+		policy string
+		args   []string
+		want   bool
+	}{
+		{"tier_c_all", []string{"pubinfo", "--type", "tls", "--name", "lab"}, false},
+		{"tier_c_all", []string{"wireguard-gen", "--iface", "wg0"}, true},
+		{"tier_c_pkg", []string{"wireguard-gen", "--iface", "wg0"}, false},
+		{"auto", []string{"tls-selfsigned", "--name", "x", "--cn", "x.lan"}, false},
+	} {
+		d := &Daemon{prefs: map[string]string{"approval_policy": c.policy}}
+		if got := d.requiresApproval("ula-cert-op", c.args); got != c.want {
+			t.Errorf("policy=%q ula-cert-op %v: got %v, want %v", c.policy, c.args, got, c.want)
+		}
+	}
 	// Inspecting a local package changes nothing; installing it always asks.
 	for _, policy := range []string{"auto", "tier_c_pkg", "tier_c_all"} {
 		d := &Daemon{prefs: map[string]string{"approval_policy": policy}}

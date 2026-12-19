@@ -132,6 +132,22 @@ func (b *DemoBrain) Decide(_ context.Context, req Request) (Decision, error) {
 		}
 	}
 
+	// Key generation on the root side: only public material comes back.
+	if strings.Contains(lower, "wireguard key") {
+		switch req.Step {
+		case 1:
+			return Decision{Thought: "Generate the WireGuard keypair as root; only the public key is returned.", Tool: "ula-cert-op", Args: []string{"wireguard-gen", "--iface", "wg0"}}, nil
+		case 2:
+			return Decision{Thought: "Read back the public key (no approval needed).", Tool: "ula-cert-op", Args: []string{"pubinfo", "--type", "wireguard", "--name", "wg0"}}, nil
+		default:
+			return Decision{
+				Thought: "WireGuard key ready.",
+				Done:    true,
+				Summary: fmt.Sprintf("Generated the wg0 keypair via ula-cert-op; the private key stayed on the root side (rc=%d).", req.LastExit),
+			}, nil
+		}
+	}
+
 	// Firmware file: inspect it, then install it into <fw root>/updates/
 	// (ulad re-inspects, shows provenance and pins the SHA-256).
 	if strings.Contains(lower, "install firmware") {

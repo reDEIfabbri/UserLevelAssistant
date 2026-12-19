@@ -41,11 +41,11 @@ assert_exit() {
     fi
 }
 
-echo "=== 1. Binary Presence & Non-Empty Check (21 Helpers) ==="
+echo "=== 1. Binary Presence & Non-Empty Check (22 Helpers) ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs
     ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-fw-diag ula-journal ula-svc ula-uinput
-    ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install
+    ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op
 )
 for h in "${HELPERS[@]}"; do
     if test -x "$BIN_DIR/$h"; then
@@ -611,6 +611,72 @@ if [ "$(id -u)" != "0" ]; then
         echo "[FAIL] ula-fw-install remove: $OUT / $OUT2"; FAIL=$((FAIL + 1))
     fi
     unset ULA_TEST_FW_SRC_ROOT ULA_TEST_FW_STAGE ULA_TEST_FW_ROOT ULA_TEST_FW_INITRAMFS
+fi
+
+# ula-cert-op (test mode: ULA_TEST_CERT_ETC stands in for /etc). Needs openssl
+# and ssh-keygen; prints only public material.
+if [ "$(id -u)" != "0" ] && command -v openssl >/dev/null 2>&1 && command -v ssh-keygen >/dev/null 2>&1; then
+    CO="$BIN_DIR/ula-cert-op"; CE="$TMP_DIR/cert-etc"; mkdir -p "$CE"; export ULA_TEST_CERT_ETC="$CE"
+    WG_OUT="$("$CO" wireguard-gen --iface wg0)"
+    TLS_OUT="$("$CO" tls-selfsigned --name lab --cn lab.internal --days 30)"
+    CSR_OUT="$("$CO" tls-csr --name web --cn '*.example.org')"
+    SSH_OUT="$("$CO" ssh-keygen --name backup)"
+    ALL_OUT="$WG_OUT$TLS_OUT$CSR_OUT$SSH_OUT"
+    WG_PRIV="$(cat "$CE/wireguard/wg0.key")"
+    if [[ "$ALL_OUT" != *"PRIVATE KEY"* && "$ALL_OUT" != *"$WG_PRIV"* && \
+          "$ALL_OUT" != *"$(sed -n 2p "$CE/ssl/private/ula-lab.key")"* && \
+          "$ALL_OUT" != *"$(sed -n 2p "$CE/ssh/ula_backup.key")"* && \
+          "$CSR_OUT" == *"BEGIN CERTIFICATE REQUEST"* && "$SSH_OUT" == *"PUBKEY ssh-ed25519 "* ]]; then
+        echo "[PASS] ula-cert-op prints only public keys, fingerprints and the CSR (no private material)"; PASS=$((PASS + 1))
+    else
+        echo "[FAIL] ula-cert-op output leaked private material or missed public parts"; FAIL=$((FAIL + 1))
+    fi
+    MODES="$(stat -c '%a' "$CE/wireguard/wg0.key" "$CE/ssl/private/ula-lab.key" "$CE/ssl/private/ula-web.key" "$CE/ssh/ula_backup.key" | tr '\n' ' ')"
+    PMODES="$(stat -c '%a' "$CE/wireguard/wg0.pub" "$CE/ssl/certs/ula-lab.crt" "$CE/ssl/certs/ula-web.csr" "$CE/ssh/ula_backup.key.pub" "$CE/ssl/certs" | tr '\n' ' ')"
+    if [ "$MODES" = "600 600 600 600 " ] && [ "$PMODES" = "644 644 644 644 755 " ] && [ "$(stat -c %a "$CE/ssl/private")" = "700" ]; then
+        echo "[PASS] ula-cert-op private keys 0600 (ssl/private 0700), public files 0644"; PASS=$((PASS + 1))
+    else
+        echo "[FAIL] ula-cert-op modes: private=$MODES public=$PMODES"; FAIL=$((FAIL + 1))
+    fi
+    # The WireGuard public key must be the X25519 public key of the private key.
+    { printf '\060\056\002\001\000\060\005\006\003\053\145\156\004\042\004\040'; printf '%s' "$WG_PRIV" | base64 -d; } > "$TMP_DIR/wg.der"
+    DERIVED="$(openssl pkey -inform DER -in "$TMP_DIR/wg.der" -pubout -outform DER | tail -c 32 | base64)"
+    if [[ "$WG_OUT" == *"pubkey=$DERIVED "* && "$(cat "$CE/wireguard/wg0.pub")" == "$DERIVED" && "${#WG_PRIV}" == "44" ]]; then
+        echo "[PASS] ula-cert-op WireGuard key is a valid X25519 pair in wg format"; PASS=$((PASS + 1))
+    else
+        echo "[FAIL] ula-cert-op WireGuard pair mismatch: $WG_OUT / derived=$DERIVED"; FAIL=$((FAIL + 1))
+    fi
+    if openssl x509 -in "$CE/ssl/certs/ula-lab.crt" -noout -ext subjectAltName 2>/dev/null | grep -q 'DNS:lab.internal' && \
+       [[ "$TLS_OUT" == *"sha256=$(openssl x509 -in "$CE/ssl/certs/ula-lab.crt" -noout -fingerprint -sha256 | cut -d= -f2) "* ]]; then
+        echo "[PASS] ula-cert-op TLS certificate has the SAN and the reported fingerprint"; PASS=$((PASS + 1))
+    else
+        echo "[FAIL] ula-cert-op TLS certificate: $TLS_OUT"; FAIL=$((FAIL + 1))
+    fi
+    assert_exit 3 "ula-cert-op refuses to replace an existing key without --rotate" "$CO" wireguard-gen --iface wg0
+    OLD_PUB="$(cat "$CE/wireguard/wg0.pub")"
+    "$CO" wireguard-gen --iface wg0 --rotate >/dev/null
+    if [ "$(cat "$CE/wireguard/wg0.pub")" != "$OLD_PUB" ] && ls "$CE"/wireguard/wg0.old-*.key >/dev/null 2>&1 && \
+       [ "$(stat -c %a "$CE"/wireguard/wg0.old-*.key)" = "600" ]; then
+        echo "[PASS] ula-cert-op --rotate makes a new key and keeps the old one as wg0.old-<time>.key (0600)"; PASS=$((PASS + 1))
+    else
+        echo "[FAIL] ula-cert-op --rotate"; FAIL=$((FAIL + 1))
+    fi
+    ln -s "$TMP_DIR/elsewhere-key" "$CE/ssh/ula_evil.key"
+    assert_exit 3 "ula-cert-op refuses to write through a symlinked key path" "$CO" ssh-keygen --name evil
+    for bad in "tls-selfsigned --name x --cn a/O=evil" "tls-selfsigned --name x --cn a,b" "tls-selfsigned --name ../x --cn a.b" \
+               "tls-selfsigned --name x --cn a.b --days 9999" "ssh-keygen --name x --type dsa" "wireguard-gen --iface wg0/../x"; do
+        # shellcheck disable=SC2086
+        assert_exit 2 "ula-cert-op rejects: $bad" "$CO" $bad
+    done
+    OUT="$("$CO" pubinfo --type tls --name lab)"
+    if [[ "$OUT" == "CERT_INFO type=tls name=lab key_present=yes cert=$CE/ssl/certs/ula-lab.crt sha256="* && "$OUT" != *"PRIVATE"* ]]; then
+        echo "[PASS] ula-cert-op pubinfo reports public facts only"; PASS=$((PASS + 1))
+    else
+        echo "[FAIL] ula-cert-op pubinfo: $OUT"; FAIL=$((FAIL + 1))
+    fi
+    unset ULA_TEST_CERT_ETC
+else
+    echo "SKIP: ula-cert-op tests (needs openssl + ssh-keygen, non-root)"
 fi
 
 echo "=== MILESTONE 1 VERIFICATION SUMMARY: PASS=$PASS FAIL=$FAIL ==="

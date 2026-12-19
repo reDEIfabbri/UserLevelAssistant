@@ -21,7 +21,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb i3-wm suckless-tools tmux xterm x11-xserver-utils xauth x11vnc ffmpeg \
-    git libcap2-bin sudo acl ca-certificates python3 python3-tk man-db libarchive-tools \
+    git libcap2-bin sudo acl ca-certificates python3 python3-tk man-db libarchive-tools openssl openssh-client \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd -f ula && groupadd -f ula-net && groupadd -f ula-operator && groupadd -f ula-uinput \
@@ -59,8 +59,8 @@ RUN chmod 0755 /usr/local/sbin/ulad /usr/local/sbin/ula-worker /usr/local/sbin/u
     && chmod 0644 /usr/local/share/man/man1/ula.1 /usr/local/share/man/man5/ula-config.5 /usr/local/share/man/man8/ulad.8 /usr/local/share/man/man8/ula-worker.8 /usr/local/share/man/man8/ula-tierc-broker.8 \
     && chown -R root:ula /usr/local/libexec/ula \
     && chmod 0750 /usr/local/libexec/ula/ula-* \
-    && chown root:root /usr/local/libexec/ula/ula-etc-snapshot /usr/local/libexec/ula/ula-etc-patch /usr/local/libexec/ula/ula-pkg-install /usr/local/libexec/ula/ula-pkg-local /usr/local/libexec/ula/ula-fw-install \
-    && chmod 0700 /usr/local/libexec/ula/ula-etc-snapshot /usr/local/libexec/ula/ula-etc-patch /usr/local/libexec/ula/ula-pkg-install /usr/local/libexec/ula/ula-pkg-local /usr/local/libexec/ula/ula-fw-install \
+    && chown root:root /usr/local/libexec/ula/ula-etc-snapshot /usr/local/libexec/ula/ula-etc-patch /usr/local/libexec/ula/ula-pkg-install /usr/local/libexec/ula/ula-pkg-local /usr/local/libexec/ula/ula-fw-install /usr/local/libexec/ula/ula-cert-op \
+    && chmod 0700 /usr/local/libexec/ula/ula-etc-snapshot /usr/local/libexec/ula/ula-etc-patch /usr/local/libexec/ula/ula-pkg-install /usr/local/libexec/ula/ula-pkg-local /usr/local/libexec/ula/ula-fw-install /usr/local/libexec/ula/ula-cert-op \
     && chmod 0755 /usr/local/libexec/ula/ula-x11-session /usr/local/libexec/ula/ula-x11-panel.py \
     && chgrp ula-uinput /usr/local/libexec/ula/ula-uinput \
     && chmod 2750 /usr/local/libexec/ula/ula-uinput /usr/local/libexec/ula/ula-journal \

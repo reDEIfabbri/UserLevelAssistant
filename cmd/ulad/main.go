@@ -81,6 +81,7 @@ var allowedHelpers = map[string]bool{
 	"ula-pkg-install":  true,
 	"ula-pkg-local":    true,
 	"ula-fw-install":   true,
+	"ula-cert-op":      true,
 	"ula-fetch":        true, // executed by ulad itself (internal/fetch), not a binary
 }
 
@@ -2219,6 +2220,10 @@ func (d *Daemon) requiresApproval(toolBase string, args []string) bool {
 	if inspectedInstall[toolBase] && len(args) > 0 && args[0] == "inspect" {
 		return false
 	}
+	// Reading public keys and fingerprints changes nothing.
+	if toolBase == "ula-cert-op" && len(args) > 0 && args[0] == "pubinfo" {
+		return false
+	}
 	if alwaysApprove[toolBase] {
 		return true
 	}
@@ -2483,7 +2488,7 @@ func (d *Daemon) runHelper(toolBase string, args []string, taskDir string) (stri
 	// Unprivileged test runs only: the broker drops every ULA_TEST_* variable,
 	// and ula-pkg-local ignores them when it runs as root.
 	for _, k := range []string{"ULA_TEST_PKG_LOCAL_ROOT", "ULA_TEST_PKG_LOCAL_STAGE", "ULA_TEST_PKG_BIN_DIR",
-		"ULA_TEST_FW_SRC_ROOT", "ULA_TEST_FW_STAGE", "ULA_TEST_FW_ROOT", "ULA_TEST_FW_INITRAMFS"} {
+		"ULA_TEST_FW_SRC_ROOT", "ULA_TEST_FW_STAGE", "ULA_TEST_FW_ROOT", "ULA_TEST_FW_INITRAMFS", "ULA_TEST_CERT_ETC"} {
 		if v := os.Getenv(k); v != "" {
 			env = append(env, k+"="+v)
 		}
