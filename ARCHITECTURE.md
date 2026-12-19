@@ -141,7 +141,7 @@ Even when run non-interactively as root, package managers can hang on `[Y/n]` pr
   # Step 2: Audited official repo install via Tier C ula-pkg-install
   ula-pkg-install -- <pkg>   # sent by ulad to ula-tierc-broker
   ```
-  - Because Arch's `makepkg` refuses to run as `root`, `ula` builds AUR PKGBUILDs unprivileged and runs `PACMAN="/usr/local/libexec/ula/ula-pkg-local-shim" makepkg -si --noconfirm`, which delegates the final `pacman -U` step through `ula-pkg-local` (run by `ula-tierc-broker` on `ulad`'s request) where scriptlets, dry-run dependencies, and signatures are verified before installation.
+  - Because Arch's `makepkg` refuses to run as `root`, `ula` builds AUR PKGBUILDs unprivileged with plain `makepkg` (no `-s`/`-i`), installs any dependencies with `ula-pkg-install`, then runs `ula-pkg-local inspect` and `ula-pkg-local install` on the built archive (the same for locally built DKMS `.deb` files). `ulad` always asks the operator before `ula-pkg-local install`, shows its own inspect report (metadata, files, full install scripts) in the request, and pins the archive's SHA-256. The helper refuses setuid files and files in protected paths, and installs offline in an empty network namespace.
 
 #### 4. Deny-by-Default Polkit Rule (`/etc/polkit-1/rules.d/90-ula.rules`)
 Polkit authorizes the **user**, not the calling program. Anything the rule grants to `UID ula` is also available from the AI's own `:99` shell (`systemctl`, `nmcli`, `busctl`), so helper-side checks in `ula-svc` are convenience, not a boundary. The rule therefore **denies everything for `ula`** except a short list of grants that are safe when called directly (full rule: [`configs/90-ula.rules.polkit`](configs/90-ula.rules.polkit)):

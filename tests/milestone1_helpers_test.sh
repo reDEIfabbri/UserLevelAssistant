@@ -41,11 +41,11 @@ assert_exit() {
     fi
 }
 
-echo "=== 1. Binary Presence & Non-Empty Check (19 Helpers) ==="
+echo "=== 1. Binary Presence & Non-Empty Check (20 Helpers) ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs
     ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-fw-diag ula-journal ula-svc ula-uinput
-    ula-etc-snapshot ula-etc-patch ula-pkg-install
+    ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local
 )
 for h in "${HELPERS[@]}"; do
     if test -x "$BIN_DIR/$h"; then
@@ -442,6 +442,118 @@ fi
 assert_exit 3 "ula-pkg-install blocks Pre-Invoke injection" "$BIN_DIR/ula-pkg-install" install -- -oAPT::Update::Pre-Invoke=/bin/sh
 assert_exit 3 "ula-pkg-install aborts on essential systemd removal" env ULA_MOCK_DRYRUN_OUTPUT="Remv systemd [255]" "$BIN_DIR/ula-pkg-install" install -- foo-pkg
 assert_ok "ula-pkg-install passes safe dry-run" env ULA_MOCK_DRYRUN_OUTPUT="Inst jq [1.7]" "$BIN_DIR/ula-pkg-install" install -- jq
+
+# ula-pkg-local (test mode: unprivileged, archives under ULA_TEST_PKG_LOCAL_ROOT,
+# fake apt-get/pacman in ULA_TEST_PKG_BIN_DIR). Archives are built with the
+# real dpkg-deb / bsdtar; sections skip when a tool is missing.
+if [ "$(id -u)" != "0" ]; then
+    PL="$BIN_DIR/ula-pkg-local"
+    PLR="$TMP_DIR/pl-root"; PLS="$TMP_DIR/pl-stage"; PLB="$TMP_DIR/pl-bin"; PLSRC="$TMP_DIR/pl-src"
+    mkdir -p "$PLR" "$PLS" "$PLB" "$PLSRC"; chmod 0711 "$PLS"
+    export ULA_TEST_PKG_LOCAL_ROOT="$PLR" ULA_TEST_PKG_LOCAL_STAGE="$PLS" ULA_TEST_PKG_BIN_DIR="$PLB"
+    for pm in apt-get pacman; do
+        cat > "$PLB/$pm" <<FAKEPM
+#!/bin/sh
+echo "$pm \$* proxy=\${http_proxy:-none} ifaces=\$(tail -n +3 /proc/net/dev | wc -l)" >> "$PLB/log"
+case "\$*" in *" -s "*) printf '%s\n' "\${PL_SIM:-Inst hello-ula (1.0 local)}";; esac
+exit 0
+FAKEPM
+        chmod 0755 "$PLB/$pm"
+    done
+    # Run install where the helper may create an empty network namespace
+    # without root: a user namespace keeping its capabilities as ambient caps.
+    PL_NS=""
+    if unshare --user --map-user="$(id -u)" --map-group="$(id -g)" --keep-caps true 2>/dev/null; then
+        PL_NS="unshare --user --map-user=$(id -u) --map-group=$(id -g) --keep-caps"
+    fi
+
+    if command -v dpkg-deb >/dev/null 2>&1; then
+        mk_deb() { # name, extra setup run with $d = package tree
+            local d="$PLSRC/$1"; mkdir -p "$d/DEBIAN" "$d/usr/bin"
+            printf 'Package: %s\nVersion: 1.0\nArchitecture: all\nMaintainer: t <t@example.invalid>\nDepends: libc6\nDescription: t\n' "$1" > "$d/DEBIAN/control"
+            printf '#!/bin/sh\necho configured\n' > "$d/DEBIAN/postinst"; chmod 0755 "$d/DEBIAN/postinst"
+            printf '#!/bin/sh\n' > "$d/usr/bin/$1"; chmod 0755 "$d/usr/bin/$1"
+            eval "$2"
+            dpkg-deb --root-owner-group -b "$d" "$PLR/$1_1.0_all.deb" >/dev/null
+        }
+        mk_deb hello-ula ':'
+        mk_deb suid-ula 'chmod 4755 "$d/usr/bin/suid-ula"'
+        mk_deb sudo-ula 'mkdir -p "$d/etc/sudoers.d"; echo "x ALL=(ALL) ALL" > "$d/etc/sudoers.d/x"'
+        mk_deb link-ula 'mkdir -p "$d/usr/lib"; ln -s /etc/sudoers.d "$d/usr/lib/link-ula"'
+        mk_deb trip-ula 'printf "#!/bin/sh\ncat /var/lib/ula/secrets.vault\n" > "$d/DEBIAN/postinst"'
+        OUT="$("$PL" inspect "$PLR/hello-ula_1.0_all.deb")"
+        SHA="$(sha256sum "$PLR/hello-ula_1.0_all.deb" | cut -d' ' -f1)"
+        if [[ "$OUT" == *"PKG_LOCAL_INSPECT archive=hello-ula_1.0_all.deb sha256=$SHA format=deb"* && \
+              "$OUT" == *"PACKAGE name=hello-ula version=1.0 arch=all"* && "$OUT" == *"DEPENDS libc6"* && \
+              "$OUT" == *"FILES count=1 "*"setuid=0"* && "$OUT" == *"| echo configured"* && \
+              "$OUT" == *"PKG_LOCAL_INSPECT_OK"* && -z "$(ls -A "$PLS")" ]]; then
+            echo "[PASS] ula-pkg-local inspect reports deb metadata, files, full postinst text and the SHA-256"; PASS=$((PASS + 1))
+        else
+            echo "[FAIL] ula-pkg-local inspect deb: $OUT"; FAIL=$((FAIL + 1))
+        fi
+        assert_exit 3 "ula-pkg-local refuses a setuid file" "$PL" inspect "$PLR/suid-ula_1.0_all.deb"
+        assert_exit 3 "ula-pkg-local refuses files under /etc/sudoers.d" "$PL" inspect "$PLR/sudo-ula_1.0_all.deb"
+        assert_exit 3 "ula-pkg-local refuses a symlink into /etc/sudoers.d" "$PL" inspect "$PLR/link-ula_1.0_all.deb"
+        assert_exit 3 "ula-pkg-local scriptlet tripwire (secrets.vault)" "$PL" inspect "$PLR/trip-ula_1.0_all.deb"
+        assert_exit 3 "ula-pkg-local install refuses an archive changed since inspection" \
+            "$PL" install --sha256 "$(printf '%064d' 0)" "$PLR/hello-ula_1.0_all.deb"
+        assert_exit 2 "ula-pkg-local install requires --sha256" "$PL" install "$PLR/hello-ula_1.0_all.deb"
+        cp "$PLR/hello-ula_1.0_all.deb" "$TMP_DIR/outside.deb"
+        assert_exit 2 "ula-pkg-local refuses archives outside the build roots" "$PL" inspect "$TMP_DIR/outside.deb"
+        ln -s /etc/hostname "$PLR/link.deb"; mkfifo "$PLR/fifo.deb"; ln "$PLR/hello-ula_1.0_all.deb" "$PLR/hard.deb"
+        assert_exit 2 "ula-pkg-local refuses a symlinked archive" "$PL" inspect "$PLR/link.deb"
+        assert_exit 2 "ula-pkg-local refuses a FIFO (O_PATH check, no hang)" timeout 5 "$PL" inspect "$PLR/fifo.deb"
+        assert_exit 2 "ula-pkg-local refuses a hard-linked archive" "$PL" inspect "$PLR/hard.deb"
+        unlink "$PLR/link.deb"; unlink "$PLR/fifo.deb"; unlink "$PLR/hard.deb"
+        if [ -n "$PL_NS" ]; then
+            : > "$PLB/log"
+            OUT="$($PL_NS env http_proxy=http://127.0.0.1:3142 "$PL" install --sha256 "$SHA" "$PLR/hello-ula_1.0_all.deb" 2>&1)" || true
+            if [[ "$OUT" == *"PKG_LOCAL_OK archive=hello-ula_1.0_all.deb sha256=$SHA name=hello-ula version=1.0 status=installed scripts_network=none"* ]] && \
+               grep -q "^apt-get install -s -y --no-download $PLS/$SHA.deb proxy=none" "$PLB/log" && \
+               grep -q "^apt-get install -y --no-download $PLS/$SHA.deb proxy=none ifaces=1$" "$PLB/log" && \
+               [ -z "$(ls -A "$PLS")" ]; then
+                echo "[PASS] ula-pkg-local install: apt-get --no-download simulate, then install of the staged copy in an empty netns"; PASS=$((PASS + 1))
+            else
+                echo "[FAIL] ula-pkg-local install deb: $OUT / $(cat "$PLB/log")"; FAIL=$((FAIL + 1))
+            fi
+            assert_exit 3 "ula-pkg-local install aborts when apt would remove an essential package" \
+                $PL_NS env PL_SIM="Remv systemd [255]" "$PL" install --sha256 "$SHA" "$PLR/hello-ula_1.0_all.deb"
+        else
+            echo "SKIP: ula-pkg-local install (needs unprivileged user namespaces)"
+        fi
+    else
+        echo "SKIP: ula-pkg-local .deb tests (dpkg-deb not installed)"
+    fi
+
+    if command -v bsdtar >/dev/null 2>&1 && command -v zstd >/dev/null 2>&1; then
+        P="$PLSRC/pac"; mkdir -p "$P/usr/bin"
+        printf 'pkgname = hello-ula\npkgver = 1.0-1\narch = any\ndepend = glibc\ndepend = bash\n' > "$P/.PKGINFO"
+        printf 'post_install() {\n  echo pac-configured\n}\n' > "$P/.INSTALL"
+        printf '#!/bin/sh\n' > "$P/usr/bin/hello-ula"; chmod 0755 "$P/usr/bin/hello-ula"
+        (cd "$P" && bsdtar --zstd -cf "$PLR/hello-ula-1.0-1-any.pkg.tar.zst" .PKGINFO .INSTALL usr)
+        PSHA="$(sha256sum "$PLR/hello-ula-1.0-1-any.pkg.tar.zst" | cut -d' ' -f1)"
+        OUT="$("$PL" inspect "$PLR/hello-ula-1.0-1-any.pkg.tar.zst")"
+        if [[ "$OUT" == *"format=pacman"* && "$OUT" == *"PACKAGE name=hello-ula version=1.0-1 arch=any"* && \
+              "$OUT" == *"DEPENDS glibc,bash"* && "$OUT" == *"FILES count=1 "* && "$OUT" == *"|   echo pac-configured"* ]]; then
+            echo "[PASS] ula-pkg-local inspect reads .PKGINFO, file list and .INSTALL of a pacman package"; PASS=$((PASS + 1))
+        else
+            echo "[FAIL] ula-pkg-local inspect pacman: $OUT"; FAIL=$((FAIL + 1))
+        fi
+        if [ -n "$PL_NS" ]; then
+            : > "$PLB/log"
+            OUT="$($PL_NS "$PL" install --sha256 "$PSHA" "$PLR/hello-ula-1.0-1-any.pkg.tar.zst" 2>&1)" || true
+            if [[ "$OUT" == *"PKG_LOCAL_OK"*"status=installed"* ]] && \
+               grep -q "^pacman -U --noconfirm --needed $PLS/$PSHA.pkg.tar.zst proxy=none ifaces=1$" "$PLB/log"; then
+                echo "[PASS] ula-pkg-local install: pacman -U of the staged copy in an empty netns"; PASS=$((PASS + 1))
+            else
+                echo "[FAIL] ula-pkg-local install pacman: $OUT / $(cat "$PLB/log")"; FAIL=$((FAIL + 1))
+            fi
+        fi
+    else
+        echo "SKIP: ula-pkg-local pacman tests (bsdtar/zstd not installed)"
+    fi
+    unset ULA_TEST_PKG_LOCAL_ROOT ULA_TEST_PKG_LOCAL_STAGE ULA_TEST_PKG_BIN_DIR
+fi
 
 echo "=== MILESTONE 1 VERIFICATION SUMMARY: PASS=$PASS FAIL=$FAIL ==="
 test "$FAIL" -eq 0

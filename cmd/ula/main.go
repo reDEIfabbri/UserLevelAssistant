@@ -176,6 +176,14 @@ func cmdStatus(client *http.Client, args []string, jsonOut bool) {
 			return
 		}
 		printTaskLine(t)
+		if t.PendingApproval && t.PendingCommand != "" {
+			// For ula-pkg-local this includes ulad's inspect report with
+			// the package's install scripts: read it before approving.
+			fmt.Println("  awaiting approval for:")
+			for _, line := range strings.Split(t.PendingCommand, "\n") {
+				fmt.Println("    " + line)
+			}
+		}
 		return
 	}
 	if jsonOut {

@@ -24,7 +24,7 @@
    - **RFC 8628 OAuth Device-Code Flow (`internal/auth`, `ula auth login`)**: Headless device-code login storing refresh/access tokens exclusively inside `/var/lib/ula/secrets.vault` (written by `ulad`), refreshed inside `ulad` (`GID ula-net`) only.
    - **Smarter `ula-doc` & `DocProxy` Context-Retention Pipeline (`internal/docindex`, `internal/ipc`, `internal/context`, `helpers/tier_a/ula-doc.c`)**: Zero-dependency Go `compress/gzip` + `man(7)`/`mdoc(7)`/`info`/`/usr/share/doc`/whitelisted-wiki indexer behind `/run/ula/doc-proxy.sock` (dual JSON-line + legacy `WIKI` framing, `<= 8`-doc / `<512 KiB` lazy LRU, `strict_local_llm` zero-WAN air-gap & pre-flight DLP slug guard, `0750/0640 ulad:ula` `/var/cache/ula/docs-offline`), paired with single-turn `--match <pat>` / `--lines <A:B>` stanzas (`<= 28` lines), `SliceToolOutput` doc-safe fallback, and `SummarizeToolTurn` Line-1 synopsis retention in `[ACTION_LEDGER]`.
 2. **Full Linux + BSD Toolbelt (4 Go Core + 37 C Helpers = 41 UNIX Binaries)**:
-   - **Remaining 3 Tier C Helpers**: `ula-pkg-local` + `ula-pkg-local-shim` (AUR `makepkg` / `pacman -U` / `dpkg -i` verification), `ula-fw-install` (SHA-256 verified `/lib/firmware/` + initramfs rebuild), and `ula-cert-op` (TLS/SSH/WireGuard keygen returning public key / fingerprint only).
+   - **Remaining 3 Tier C Helpers**: `ula-pkg-local` (done: inspect report + SHA-256-pinned offline install of a locally built `.deb` / AUR package; no `makepkg` shim), `ula-fw-install` (SHA-256 verified `/lib/firmware/` + initramfs rebuild), and `ula-cert-op` (TLS/SSH/WireGuard keygen returning public key / fingerprint only).
    - **Remaining 15 Domain Helpers Across B1/B3/B4/B5/B6 (13 Tier B + Tier C `ula-kmod` and `ula-mount-ctl`)**: `ula-crash-irq-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-usb-ctl`, `ula-power-thermal`, `ula-gpu-diag`, `ula-kmod`, `ula-bt-ctl`, `ula-smart-diag`, `ula-fs-diag`, `ula-mount-ctl`, `ula-input-diag`, `ula-rt-test`, `ula-time-ctl`, and `ula-av-diag` (sound/camera metadata, replacing the `video`/`audio`/`render` groups).
    - **Go PAL Abstraction (`internal/pal/`) & BSD Configs**: Clean `PrivilegeBackend`, `VirtualDisplayBackend`, and `SystemPackageBackend` interfaces covering Linux and FreeBSD/OpenBSD (`90-ula.doas`, `90-ula-egress.pf`, `rc.d` units, and BSD `ula_sandbox` compilation paths).
 3. **Packaging, Self-Diagnostics & Bootable ISOs**:
@@ -62,7 +62,7 @@ UserLevelAssistant/
 │   │   └── ula_sandbox.c
 │   ├── tier_a/                         # + ula-doc.c upgrade (--match/--lines, single-inode Landlock, AF_UNIX seccomp)
 │   ├── tier_b/                         # + 15 remaining domain helpers (22 Tier B in total; ula-kmod and ula-mount-ctl are Tier C)
-│   └── tier_c/                         # + ula-pkg-local (+ shim), ula-fw-install, ula-cert-op (6 total)
+│   └── tier_c/                         # + ula-pkg-local, ula-fw-install, ula-cert-op (6 total)
 ├── configs/
 │   ├── 90-ula.doas                     # FreeBSD/OpenBSD Tier B doas rules (pinned args or ULA helpers; no Tier C)
 │   ├── 90-ula-egress.pf                # BSD pf group-scoped egress drop + lo:5900 VNC rule
@@ -102,7 +102,7 @@ UserLevelAssistant/
 
 ### Milestone 2 — Remaining 3 Tier C Helpers, Smarter `ula-doc` Context Pipeline & Full Replay Integration
 - **Scope**:
-  - Implement [`ula-pkg-local.c`](specs/03_tier_c/ula-pkg-local.md) + `ula-pkg-local-shim` (for unprivileged `makepkg -si --noconfirm` / `dpkg -i`), [`ula-fw-install.c`](specs/03_tier_c/ula-fw-install.md) (SHA-256 verification + `/lib/firmware/` staging + `mkinitcpio`/`update-initramfs`), and [`ula-cert-op.c`](specs/03_tier_c/ula-cert-op.md) (TLS/SSH/WireGuard keypair gen returning only pubkey/fingerprint).
+  - ~~Implement [`ula-pkg-local.c`](specs/03_tier_c/ula-pkg-local.md)~~ (done: `inspect` / `install --sha256`; `ulad` inspects before asking and pins the hash), [`ula-fw-install.c`](specs/03_tier_c/ula-fw-install.md) (SHA-256 verification + `/lib/firmware/` staging + `mkinitcpio`/`update-initramfs`), and [`ula-cert-op.c`](specs/03_tier_c/ula-cert-op.md) (TLS/SSH/WireGuard keypair gen returning only pubkey/fingerprint).
   - Wire the 6 package/config/firmware/key Tier C helpers into `internal/tierc` (broker allowlist), `cmd/ulad`, `cmd/ula-worker`, `scripts/install.sh`, and `internal/replay/replay.go` (`reproduce.sh` emission).
   - Implement `internal/docindex` (`compress/gzip`, `man(7)`/`mdoc(7)`/`info`/`/usr/share/doc`/whitelisted-wiki parser, bounded `<= 8`-doc / `<512 KiB` lazy LRU), dual JSON-line + legacy `WIKI` framing in `internal/ipc/ipc.go`, `strict_local_llm` / `offline_only` zero-WAN air-gap & pre-flight DLP slug checks, `/var/cache/ula/docs-offline` (`0750/0640 ulad:ula`) provisioning (`configs/ulad.service`, `configs/ula.tmpfiles`, `scripts/install.sh`, `deploy/docker/Dockerfile`), `helpers/tier_a/ula-doc.c` (`doc`, `--match`, `--lines`, `<= 28`-line cap, single-inode Landlock, `AF_UNIX`-only `seccomp`), and `SummarizeToolTurn` / `SliceToolOutput` in `internal/context/prompt.go` + `cmd/ulad/main.go`.
 - **Verification**:

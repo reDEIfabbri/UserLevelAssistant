@@ -31,7 +31,19 @@ ula approve TASK-ID             # allow it
 ula approve --deny TASK-ID      # refuse it
 ```
 
-In the dashboard, waiting tasks appear in the approval inbox on **Overview** and on the **Tasks** page, with buttons to approve or deny.
+`ula status TASK-ID` prints the pending action under `awaiting approval for:`. In the dashboard, waiting tasks appear in the approval inbox on **Overview** and on the **Tasks** page, with buttons to approve or deny.
+
+## Packages the assistant built
+
+Sometimes the fix is a package that is not in your distribution's repositories: an AUR package, or a DKMS driver built from source. The assistant builds it as the unprivileged user `ula`, installs any dependencies from the repositories (a normal package approval), then asks to install the archive it built with `ula-pkg-local`.
+
+This always waits for you, even with `approval_policy = auto`. The package's install scripts run as root, so no automatic check can make an arbitrary package safe. Before asking, ULA inspects the archive itself, and the request shows:
+
+- the package name, version and dependencies
+- a count of its files, including any in `/etc`, systemd units, kernel modules and udev rules
+- the full text of every install script (`postinst`, `.INSTALL`, ...), each line starting with `| `
+
+Read the scripts before you approve. The request also pins the archive's SHA-256, so a different file cannot be installed in its place. ULA refuses on its own any package that contains a setuid program or files in sensitive places (sudoers, polkit, PAM, `/etc/shadow`, ULA's own files). Install scripts run without network access.
 
 ## Rolling back
 

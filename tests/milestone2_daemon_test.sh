@@ -68,6 +68,10 @@ fi
 
 # 2. Launch ulad daemon cleanly in background.
 export ULA_MOCK_DRYRUN_OUTPUT="Inst pipewire (0.3.80 mock)"
+# ula-pkg-local test mode (unprivileged): archive root, staging dir, fake apt-get.
+PKG_ROOT="$WORK_DIR/pkgroot"; mkdir -p "$PKG_ROOT" "$WORK_DIR/pkgstage" "$WORK_DIR/pkgbin"
+printf '#!/bin/sh\necho "Inst hello-ula (1.0 local)"\n' > "$WORK_DIR/pkgbin/apt-get"; chmod 0755 "$WORK_DIR/pkgbin/apt-get"
+export ULA_TEST_PKG_LOCAL_ROOT="$PKG_ROOT" ULA_TEST_PKG_LOCAL_STAGE="$WORK_DIR/pkgstage" ULA_TEST_PKG_BIN_DIR="$WORK_DIR/pkgbin"
 "$BIN_DIR/ulad" \
     --run-dir "$RUN_DIR" \
     --state-dir "$STATE_DIR" \
@@ -210,6 +214,34 @@ if [[ "$APP_STATE" == "awaiting_approval" ]]; then
     fi
 else
     fail "Tier C approval pause" "expected awaiting_approval, got $APP_STATE"
+fi
+
+# 8a. ula-pkg-local: "inspect" runs without approval; for "install" ulad
+#     inspects the archive itself, shows that report in the approval request
+#     and pins the SHA-256 it computed into the approved command.
+if [ "$(id -u)" != "0" ] && command -v dpkg-deb >/dev/null 2>&1; then
+    DEB_SRC="$WORK_DIR/debsrc"; mkdir -p "$DEB_SRC/DEBIAN" "$DEB_SRC/usr/bin"
+    printf 'Package: hello-ula\nVersion: 1.0\nArchitecture: all\nMaintainer: t <t@example.invalid>\nDescription: t\n' > "$DEB_SRC/DEBIAN/control"
+    printf '#!/bin/sh\necho postinst-marker-7731\n' > "$DEB_SRC/DEBIAN/postinst"; chmod 0755 "$DEB_SRC/DEBIAN/postinst"
+    printf '#!/bin/sh\n' > "$DEB_SRC/usr/bin/hello-ula"; chmod 0755 "$DEB_SRC/usr/bin/hello-ula"
+    dpkg-deb --root-owner-group -b "$DEB_SRC" "$PKG_ROOT/hello-ula_1.0_all.deb" >/dev/null
+    DEB_SHA="$(sha256sum "$PKG_ROOT/hello-ula_1.0_all.deb" | cut -d' ' -f1)"
+    PL_RES="$($ULA_CMD --json ask --wait "install local package $PKG_ROOT/hello-ula_1.0_all.deb")"
+    PL_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$PL_RES")"
+    PL_INFO="$(python3 -c 'import json,sys; t=json.loads(sys.argv[1]); print(t["state"], t["step"]); print(t.get("pending_command",""))' "$PL_RES")"
+    PL_DONE="$($ULA_CMD --json approve "$PL_ID")"
+    PL_FINAL="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["state"])' "$PL_DONE")"
+    PL_AUDIT="$LOG_DIR/tasks/$PL_ID/audit.jsonl"
+    if [[ "$PL_INFO" == "awaiting_approval 2"* && "$PL_INFO" == *"ula-pkg-local install --sha256 $DEB_SHA "* && \
+          "$PL_INFO" == *"PACKAGE name=hello-ula version=1.0"* && "$PL_INFO" == *"| echo postinst-marker-7731"* && \
+          "$PL_FINAL" == "done" ]] && grep -q '"event":"pkg_local_inspect"' "$PL_AUDIT" && \
+          grep '"event":"tool_exec"' "$PL_AUDIT" | grep -q "\"--sha256\",\"$DEB_SHA\""; then
+        pass "ula-pkg-local: inspect needs no approval; install approval shows ulad's report and pins the SHA-256"
+    else
+        fail "ula-pkg-local ulad flow" "info=$PL_INFO final=$PL_FINAL audit=$(cat "$PL_AUDIT" 2>/dev/null)"
+    fi
+else
+    echo "  (skipping ula-pkg-local ulad flow: needs dpkg-deb and a non-root run)"
 fi
 
 # 8b. CLI: status <id>, logs -f on a finished task, exit codes 4 (offline) / 3 (no permission).

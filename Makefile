@@ -11,6 +11,8 @@ GO_BINS  := $(GO_BIN_DIR)/ulad $(GO_BIN_DIR)/ula $(GO_BIN_DIR)/ula-worker $(GO_B
 GO_SRCS  := $(shell find cmd internal -type f -name '*.go') $(shell find internal/webui/dist -type f 2>/dev/null) go.mod
 SANDBOX_SRC := helpers/common/ula_sandbox.c
 SANDBOX_HDR := helpers/common/ula_sandbox.h
+PKG_SRC := helpers/common/ula_pkg.c
+PKG_HDR := helpers/common/ula_pkg.h
 
 TIER_A_BINS := \
 	$(BUILD_DIR)/ula-see \
@@ -35,7 +37,8 @@ TIER_B_BINS := \
 TIER_C_BINS := \
 	$(BUILD_DIR)/ula-etc-snapshot \
 	$(BUILD_DIR)/ula-etc-patch \
-	$(BUILD_DIR)/ula-pkg-install
+	$(BUILD_DIR)/ula-pkg-install \
+	$(BUILD_DIR)/ula-pkg-local
 
 ALL_HELPERS := $(TIER_A_BINS) $(TIER_B_BINS) $(TIER_C_BINS)
 
@@ -71,8 +74,8 @@ $(BUILD_DIR)/%: helpers/tier_a/%.c $(SANDBOX_SRC) $(SANDBOX_HDR) | $(BUILD_DIR)
 $(BUILD_DIR)/%: helpers/tier_b/%.c $(SANDBOX_SRC) $(SANDBOX_HDR) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $< $(SANDBOX_SRC) -o $@ $(LDFLAGS)
 
-$(BUILD_DIR)/%: helpers/tier_c/%.c $(SANDBOX_SRC) $(SANDBOX_HDR) | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $< $(SANDBOX_SRC) -o $@ $(LDFLAGS)
+$(BUILD_DIR)/%: helpers/tier_c/%.c $(SANDBOX_SRC) $(SANDBOX_HDR) $(PKG_SRC) $(PKG_HDR) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $< $(SANDBOX_SRC) $(PKG_SRC) -o $@ $(LDFLAGS)
 
 test-milestone1: build-helpers
 	bash ./tests/milestone1_helpers_test.sh

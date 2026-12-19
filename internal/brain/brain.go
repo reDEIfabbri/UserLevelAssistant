@@ -70,6 +70,17 @@ func NewDemoBrain() *DemoBrain {
 	return &DemoBrain{}
 }
 
+// demoArchivePath returns the first absolute .deb / .pkg.tar.* path in goal.
+func demoArchivePath(goal string) string {
+	for _, f := range strings.Fields(goal) {
+		f = strings.Trim(f, "\"'`,;")
+		if strings.HasPrefix(f, "/") && (strings.HasSuffix(f, ".deb") || strings.Contains(f, ".pkg.tar")) {
+			return f
+		}
+	}
+	return ""
+}
+
 func (b *DemoBrain) Name() string {
 	return "demo"
 }
@@ -104,6 +115,25 @@ func (b *DemoBrain) Decide(_ context.Context, req Request) (Decision, error) {
 				Summary: fmt.Sprintf("Completed 8-step workstation rescue & live GUI sequence (last=%s rc=%d).", req.LastTool, req.LastExit),
 				GUIMode: true,
 			}, nil
+		}
+	}
+
+	// Locally built package: inspect it, then install it (ulad re-inspects,
+	// pins the SHA-256 and shows the report in the approval request).
+	if strings.Contains(lower, "local package") {
+		if archive := demoArchivePath(req.Goal); archive != "" {
+			switch req.Step {
+			case 1:
+				return Decision{Thought: "Inspect the locally built package before asking to install it.", Tool: "ula-pkg-local", Args: []string{"inspect", archive}}, nil
+			case 2:
+				return Decision{Thought: "Install the inspected package (always needs operator approval).", Tool: "ula-pkg-local", Args: []string{"install", archive}}, nil
+			default:
+				return Decision{
+					Thought: "Local package install finished.",
+					Done:    true,
+					Summary: fmt.Sprintf("Inspected and installed the local package via ula-pkg-local (rc=%d).", req.LastExit),
+				}, nil
+			}
 		}
 	}
 

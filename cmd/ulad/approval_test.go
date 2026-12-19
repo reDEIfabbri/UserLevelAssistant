@@ -25,4 +25,14 @@ func TestRequiresApproval(t *testing.T) {
 			t.Errorf("policy=%q tool=%s: got %v, want %v", c.policy, c.tool, got, c.want)
 		}
 	}
+	// Inspecting a local package changes nothing; installing it always asks.
+	for _, policy := range []string{"auto", "tier_c_pkg", "tier_c_all"} {
+		d := &Daemon{prefs: map[string]string{"approval_policy": policy}}
+		if d.requiresApproval("ula-pkg-local", []string{"inspect", "/home/ula/x.deb"}) {
+			t.Errorf("policy=%q: ula-pkg-local inspect should not need approval", policy)
+		}
+		if !d.requiresApproval("ula-pkg-local", []string{"install", "--sha256", "ab", "/home/ula/x.deb"}) {
+			t.Errorf("policy=%q: ula-pkg-local install must need approval", policy)
+		}
+	}
 }

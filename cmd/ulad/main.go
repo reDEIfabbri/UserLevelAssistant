@@ -79,6 +79,7 @@ var allowedHelpers = map[string]bool{
 	"ula-etc-snapshot": true,
 	"ula-etc-patch":    true,
 	"ula-pkg-install":  true,
+	"ula-pkg-local":    true,
 	"ula-fetch":        true, // executed by ulad itself (internal/fetch), not a binary
 }
 
@@ -1633,7 +1634,31 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			return
 		}
 
-		if dec.NeedsApproval || d.requiresApproval(toolBase, dec.Args) {
+		// ula-pkg-local install: ulad inspects the archive itself first, so
+		// the operator approves a report ulad produced (not the AI's word),
+		// and pins the SHA-256 so a different archive cannot be installed.
+		preRC := -1
+		preOut := ""
+		approvalDetail := ""
+		if toolBase == "ula-pkg-local" && len(dec.Args) > 0 && dec.Args[0] == "install" {
+			pinned, report, failOut, failRC := d.pkgLocalPreflight(dec.Args, rec.Dir())
+			if failRC != 0 {
+				preOut, preRC = failOut, failRC
+			} else {
+				dec.Args = pinned
+				approvalDetail = report
+				_ = rec.RecordStep(replay.AuditEntry{
+					Step:     step,
+					Event:    "pkg_local_inspect",
+					Tool:     toolBase,
+					Args:     []string{"inspect", pinned[len(pinned)-1]},
+					ExitCode: 0,
+					Summary:  d.scrubber.Scrub(pkgLocalSummary(report)),
+				})
+			}
+		}
+
+		if preRC < 0 && (dec.NeedsApproval || d.requiresApproval(toolBase, dec.Args)) {
 			cmdStr := d.scrubber.Scrub(toolBase + " " + strings.Join(dec.Args, " "))
 			_ = rec.RecordStep(replay.AuditEntry{
 				Step:     step,
@@ -1648,6 +1673,9 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			tr.snap.Step = step
 			tr.snap.PendingApproval = true
 			tr.snap.PendingCommand = cmdStr
+			if approvalDetail != "" {
+				tr.snap.PendingCommand = cmdStr + "\n\n" + d.scrubber.Scrub(approvalDetail)
+			}
 			waitSnap := tr.snap
 			tr.mu.Unlock()
 			d.persistTasks()
@@ -1704,12 +1732,19 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			return
 		}
 
-		if toolBase == "ula-etc-patch" || toolBase == "ula-pkg-install" {
+		isPkgLocalInstall := toolBase == "ula-pkg-local" && len(resolvedArgs) > 0 && resolvedArgs[0] == "install"
+		if preRC < 0 && (toolBase == "ula-etc-patch" || toolBase == "ula-pkg-install" || isPkgLocalInstall) {
 			d.ensurePreTaskSnapshot(tr, rec.Dir())
 		}
 
 		start := time.Now()
-		rawOut, rc := d.runHelper(toolBase, resolvedArgs, rec.Dir())
+		var rawOut string
+		var rc int
+		if preRC >= 0 {
+			rawOut, rc = preOut, preRC
+		} else {
+			rawOut, rc = d.runHelper(toolBase, resolvedArgs, rec.Dir())
+		}
 		durMs := time.Since(start).Milliseconds()
 
 		scrubbedOut := d.scrubber.Scrub(rawOut)
@@ -1956,6 +1991,57 @@ func (d *Daemon) recordPatchedTargetAndPostSnapshot(tr *taskRecord, resolvedArgs
 	}
 }
 
+// pkgLocalPreflight runs "ula-pkg-local inspect" for an install request and
+// returns the install args with --sha256 pinned to the archive ulad just
+// inspected, plus the inspect report for the approval request. If inspection
+// fails, or the AI passed a different --sha256, it returns the output and
+// exit code to report as the step's result instead (no approval is asked).
+func (d *Daemon) pkgLocalPreflight(args []string, taskDir string) (pinned []string, report, failOut string, failRC int) {
+	var archive, wantSHA string
+	switch {
+	case len(args) == 2:
+		archive = args[1]
+	case len(args) == 4 && args[1] == "--sha256":
+		wantSHA, archive = strings.ToLower(args[2]), args[3]
+	default:
+		return nil, "", "usage: ula-pkg-local install [--sha256 <hex>] <archive>", 2
+	}
+	out, rc := d.runHelper("ula-pkg-local", []string{"inspect", archive}, taskDir)
+	if rc != 0 {
+		return nil, "", out, rc
+	}
+	sha := ""
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "PKG_LOCAL_INSPECT_OK ") {
+			for _, f := range strings.Fields(line) {
+				if v, ok := strings.CutPrefix(f, "sha256="); ok && len(v) == 64 {
+					sha = v
+				}
+			}
+		}
+	}
+	if sha == "" {
+		return nil, "", "ula-pkg-local inspect did not report a SHA-256\n" + out, 1
+	}
+	if wantSHA != "" && wantSHA != sha {
+		return nil, "", fmt.Sprintf("SECURITY_DENY: archive changed since inspection (sha256 %s, requested %s)\n", sha, wantSHA), 3
+	}
+	return []string{"install", "--sha256", sha, archive}, out, "", 0
+}
+
+// pkgLocalSummary keeps the one-line facts of an inspect report.
+func pkgLocalSummary(report string) string {
+	var keep []string
+	for _, line := range strings.Split(report, "\n") {
+		for _, p := range []string{"PACKAGE ", "DEPENDS ", "FILES ", "SCRIPTS "} {
+			if strings.HasPrefix(line, p) {
+				keep = append(keep, line)
+			}
+		}
+	}
+	return strings.Join(keep, " | ")
+}
+
 // alwaysApprove lists helpers that run arbitrary third-party code as root or
 // in the kernel (package scriptlets, out-of-tree modules / DKMS). They wait
 // for the operator under every approval_policy, including "auto".
@@ -1964,7 +2050,11 @@ var alwaysApprove = map[string]bool{
 	"ula-kmod":      true,
 }
 
-func (d *Daemon) requiresApproval(toolBase string, _ []string) bool {
+func (d *Daemon) requiresApproval(toolBase string, args []string) bool {
+	// Inspecting a package archive changes nothing; installing it always asks.
+	if toolBase == "ula-pkg-local" && len(args) > 0 && args[0] == "inspect" {
+		return false
+	}
 	if alwaysApprove[toolBase] {
 		return true
 	}
@@ -2225,6 +2315,13 @@ func (d *Daemon) runHelper(toolBase string, args []string, taskDir string) (stri
 	}
 	if mockPkg := os.Getenv("ULA_MOCK_DRYRUN_OUTPUT"); mockPkg != "" {
 		env = append(env, "ULA_MOCK_DRYRUN_OUTPUT="+mockPkg)
+	}
+	// Unprivileged test runs only: the broker drops every ULA_TEST_* variable,
+	// and ula-pkg-local ignores them when it runs as root.
+	for _, k := range []string{"ULA_TEST_PKG_LOCAL_ROOT", "ULA_TEST_PKG_LOCAL_STAGE", "ULA_TEST_PKG_BIN_DIR"} {
+		if v := os.Getenv(k); v != "" {
+			env = append(env, k+"="+v)
+		}
 	}
 
 	// Tier C (root) helpers go through ula-tierc-broker, which only accepts

@@ -204,6 +204,11 @@ if [ -z "$DESTDIR" ]; then
     run_cmd chown root:root /var/lib/ula/config-history.git
     run_cmd chmod 0700 /var/lib/ula/config-history.git
     run_cmd chown -R ula:ula-net /var/lib/ula/workspace
+    # ula-pkg-local copies an archive here (root-owned) before hashing and
+    # installing it, so the AI cannot swap the file after approval.
+    run_cmd mkdir -p /var/cache/ula/pkg-local
+    run_cmd chown root:root /var/cache/ula/pkg-local
+    run_cmd chmod 0711 /var/cache/ula/pkg-local
     run_cmd chmod 0770 /var/lib/ula/workspace
     run_cmd chown -R ulad:ula /var/log/ula
     run_cmd chmod 2750 /var/log/ula /var/log/ula/tasks

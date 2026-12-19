@@ -389,7 +389,7 @@ These commands run natively without `sudo` or capabilities:
 | `ula-etc-snapshot` | `/usr/local/libexec/ula/ula-etc-snapshot` | `root:root` `0700` | Sanitized `/etc` & pkg-list git commit/rollback |
 | `ula-etc-patch` | `/usr/local/libexec/ula/ula-etc-patch` | `root:root` `0700` | Allowlisted, content-validated `/etc` edit + blind secret injection |
 | `ula-pkg-install` | `/usr/local/libexec/ula/ula-pkg-install` | `root:root` `0700` | Dry-run-checked repo package install/upgrade |
-| `ula-pkg-local` | `/usr/local/libexec/ula/ula-pkg-local` | `root:root` `0700` | Validated local DKMS/AUR (`pacman -U` / `dpkg -i`) install |
+| `ula-pkg-local` | `/usr/local/libexec/ula/ula-pkg-local` | `root:root` `0700` | Inspected, SHA-256-pinned local DKMS/AUR package install (always approved) |
 | `ula-fw-install` | `/usr/local/libexec/ula/ula-fw-install` | `root:root` `0700` | Verified firmware blob install + initramfs rebuild |
 | `ula-cert-op` | `/usr/local/libexec/ula/ula-cert-op` | `root:root` `0700` | Root-side TLS/SSH/WG keygen returning pubkey/hash only |
 | `ula-kmod` | `/usr/local/libexec/ula/ula-kmod` | `root:root` `0700` | Load/reload installed kernel modules with params (always asks; see §3.2 #11) |
@@ -420,10 +420,12 @@ These commands run natively without `sudo` or capabilities:
   - Downloads first through the fetch proxy (`--download-only` / `pacman -Sw`), then installs from the cache with no proxy variables in an empty network namespace, so package scripts have no network at all.
 
 #### 4. `/usr/local/libexec/ula/ula-pkg-local`
-- **Purpose**: Installs a locally built DKMS or AUR package (`pacman -U` / `dpkg -i` after unprivileged `makepkg` or build) and serves as the target for `PACMAN="/usr/local/libexec/ula/ula-pkg-local-shim"` during Arch AUR builds.
+- **Purpose**: Installs one package archive that `ula` built unprivileged (DKMS `.deb`, AUR `.pkg.tar.zst`, built with `makepkg` without `-s`/`-i`; dependencies come from the repositories through `ula-pkg-install`). `inspect <archive>` reports metadata, a file summary and the full text of every install script; `install --sha256 <hex> <archive>` installs the root-owned staged copy with that hash.
+- **Boundary**: the package's scripts run as root, so the operator's approval is the boundary. `ulad` always asks, under every `approval_policy`. It runs `inspect` itself first, shows that report in the approval request and pins the SHA-256, so a different archive cannot be installed after approval.
 - **Hardcoded Restrictions**:
-  - Validates archive structure, verifies package signatures when configured, inspects `preinst`/`postinst`/`.INSTALL` scriptlets against denylisted paths, and verifies dry-run dependency integrity before invoking `pacman -U` or `dpkg -i`.
-  - Runs strictly inside `ula-worker.slice` (no `ula-net` egress), and installs with no proxy variables in an empty network namespace, so package install scripts cannot exfiltrate data.
+  - The archive must be a regular, single-link file owned by `ula` under `/home/ula`, `/tmp/ula-work` or `/var/lib/ula/workspace`. It is opened `O_PATH|O_NOFOLLOW` and parsed by `dpkg-deb`/`bsdtar` running as `nobody`.
+  - Refuses (exit `3`) setuid/setgid files, files in protected paths (sudoers, polkit, PAM, `passwd`/`shadow`, `ld.so.preload`, ULA's own files and units) and `..` paths. A script-text tripwire (`secrets.vault`, `/dev/tcp/`, ...) catches careless scripts only.
+  - `.deb` installs use `apt-get install --no-download`, which simulates first (essential-package removal refused) and never leaves a half-configured package; Arch uses `pacman -U --needed`. Both run with no proxy variables in an empty network namespace, so install scripts have no network.
 
 #### 5. `/usr/local/libexec/ula/ula-fw-install`
 - **Purpose**: Installs verified hardware firmware blobs (`.ucode`, `.bin`) into `/lib/firmware/` (`0644 root:root`) and rebuilds the initial ramdisk (`update-initramfs -u` or `mkinitcpio -P`).
