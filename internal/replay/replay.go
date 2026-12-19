@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -195,41 +197,153 @@ func (r *Recorder) SavePatch(name, content string) (string, error) {
 	return path, nil
 }
 
-// CompileReproduceScript compiles an idempotent, secret-free reproduce.sh from recorded steps.
+// tierC lists the helpers that only run as root (0700 root:root).
+var tierC = map[string]bool{
+	"ula-etc-snapshot": true, "ula-etc-patch": true, "ula-pkg-install": true, "ula-pkg-local": true,
+	"ula-fw-install": true, "ula-cert-op": true, "ula-kmod": true, "ula-mount-ctl": true,
+}
+
+// replayPrelude is the fixed part of every reproduce.sh: options, the
+// run_step wrapper, and input(), which finds a recorded input file (template,
+// package, firmware), checks its pinned SHA-256 and stages a copy where the
+// helpers accept it. A missing or different file is reported with what was
+// expected and where it came from; the script stops (ON_MISSING=stop) or
+// skips that step (ON_MISSING=skip).
+const replayPrelude = `ULA_LIBEXEC="${ULA_LIBEXEC:-/usr/local/libexec/ula}"
+DRY_RUN="${DRY_RUN:-0}"
+ON_MISSING="${ON_MISSING:-stop}"
+BUNDLE_DIR="$(cd "$(dirname "$0")" && pwd)"
+ULA_INPUTS="${ULA_INPUTS:-$BUNDLE_DIR/inputs}"
+ULA_STAGE_DIR="${ULA_STAGE_DIR:-/tmp/ula-work}"
+STEP=0
+
+run_step() {
+  if [ "$DRY_RUN" = "1" ]; then
+    printf '[DRY-RUN] %s\n' "$*"
+  else
+    "$@"
+  fi
+}
+
+# input <path> <sha256|-> <what> <where it came from>
+# Sets INPUT to a staged copy of the file, or to "" if the step is skipped.
+# <path> is relative to the bundle; inputs/<name> is looked up in $ULA_INPUTS.
+input() {
+  INPUT=""
+  case "$1" in
+    inputs/*) src="$ULA_INPUTS/${1#inputs/}" ;;
+    *) src="$BUNDLE_DIR/$1" ;;
+  esac
+  if [ -f "$src" ]; then
+    if [ "$2" = "-" ] || [ "$(sha256sum "$src" | cut -d' ' -f1)" = "$2" ]; then
+      if [ "$DRY_RUN" = "1" ]; then INPUT="$src"; return 0; fi
+      if [ ! -d "$ULA_STAGE_DIR" ]; then
+        printf 'reproduce.sh: %s does not exist; is ULA installed on this machine?\n' "$ULA_STAGE_DIR" >&2
+        exit 1
+      fi
+      stage="$ULA_STAGE_DIR/replay-$$"
+      mkdir -p "$stage"
+      dst="$stage/$(basename "$src")"
+      cp "$src" "$dst"
+      if [ "$(id -u)" = "0" ]; then chown -R ula:ula "$stage"; fi
+      INPUT="$dst"
+      return 0
+    fi
+    printf 'MISSING_INPUT step %s: %s (%s) differs from the recorded file\n' "$STEP" "$src" "$3" >&2
+  else
+    printf 'MISSING_INPUT step %s: %s (%s) not found\n' "$STEP" "$src" "$3" >&2
+  fi
+  [ "$2" = "-" ] || printf '  expected sha256: %s\n' "$2" >&2
+  [ -z "$4" ] || printf '  %s\n' "$4" >&2
+  if [ "$DRY_RUN" = "1" ] || [ "$ON_MISSING" = "skip" ]; then
+    printf '  step %s skipped\n' "$STEP" >&2
+    return 0
+  fi
+  printf '  stopping: put the file there (or point ULA_INPUTS at it), or rerun with ON_MISSING=skip\n' >&2
+  exit 3
+}
+
+`
+
+// CompileReproduceScript compiles an idempotent, secret-free reproduce.sh
+// from the task's successful steps. Steps that need an input file (an /etc
+// template, a local package, a firmware file) replay only that exact file:
+// templates are kept in the task as patches/<sha256>.tmpl; packages and
+// firmware are not (export scrubs every file, which would corrupt binaries)
+// and are looked up in inputs/ by their pinned SHA-256.
 func (r *Recorder) CompileReproduceScript() (string, error) {
 	r.mu.Lock()
 	entries := append([]AuditEntry(nil), r.entries...)
 	goal := r.goal
 	r.mu.Unlock()
 
+	// Where each inspected file came from (install_inspect events).
+	provenance := map[string]string{}
+	for _, e := range entries {
+		if e.Event != "install_inspect" {
+			continue
+		}
+		if sha := argValue(e.Args, "--sha256"); sha != "" {
+			for _, part := range strings.Split(e.Summary, " | ") {
+				if p, ok := strings.CutPrefix(part, "PROVENANCE "); ok {
+					provenance[sha] = "source on the original machine: " + p
+				}
+			}
+		}
+	}
+
+	var steps strings.Builder
+	needRoot := false
+	secrets := map[string]bool{}
+	for _, e := range entries {
+		// Only steps that ran and succeeded replay (approval events carry the tool name too).
+		if e.Event != "tool_exec" || e.Tool == "" || e.ExitCode != 0 || !isReplayableEntry(e) {
+			continue
+		}
+		base := filepath.Base(e.Tool)
+		if tierC[base] {
+			needRoot = true
+		}
+		fmt.Fprintf(&steps, "# Step %d\nSTEP=%d\n", e.Step, e.Step)
+		switch base {
+		case "ula-etc-patch":
+			r.writeEtcPatchStep(&steps, e, secrets)
+		case "ula-pkg-local", "ula-fw-install":
+			r.writeInstallStep(&steps, e, provenance)
+		case "ula-cert-op":
+			r.writeCertStep(&steps, e)
+		default:
+			fmt.Fprintf(&steps, "run_step %s\n", r.stepCommand(base, e.Args))
+		}
+		steps.WriteString("\n")
+	}
+
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\n")
 	b.WriteString("# Auto-generated idempotent replay script for ULA task " + r.taskID + "\n")
 	b.WriteString("# Goal: " + strings.ReplaceAll(goal, "\n", " ") + "\n")
 	b.WriteString("# All secrets remain referenced solely via {{ULA_SECRET:<name>}} markers.\n")
-	b.WriteString("set -eu\n\n")
-	b.WriteString("ULA_LIBEXEC=\"${ULA_LIBEXEC:-/usr/local/libexec/ula}\"\n")
-	b.WriteString("DRY_RUN=\"${DRY_RUN:-0}\"\n\n")
-	b.WriteString("run_step() {\n")
-	b.WriteString("  if [ \"$DRY_RUN\" = \"1\" ]; then\n")
-	b.WriteString("    printf '[DRY-RUN] %s\\n' \"$*\"\n")
-	b.WriteString("  else\n")
-	b.WriteString("    \"$@\"\n")
-	b.WriteString("  fi\n")
-	b.WriteString("}\n\n")
-
-	for _, e := range entries {
-		// Approval and policy events carry the tool name too; only executed steps replay.
-		if e.Event != "tool_exec" || e.Tool == "" || !isReplayableEntry(e) {
-			continue
+	b.WriteString("#\n# Usage: sudo ./reproduce.sh   (DRY_RUN=1 to only print the steps)\n")
+	b.WriteString("#   Runs the task's successful steps on a machine with ULA installed.\n")
+	b.WriteString("#   Package and firmware files are not in the bundle: put them in ./inputs/\n")
+	b.WriteString("#   (or set ULA_INPUTS); each is checked against its recorded SHA-256.\n")
+	b.WriteString("#   ON_MISSING=skip skips steps whose input is missing instead of stopping.\n")
+	if len(secrets) > 0 {
+		names := make([]string, 0, len(secrets))
+		for n := range secrets {
+			names = append(names, n)
 		}
-		quoted := make([]string, 0, len(e.Args)+1)
-		quoted = append(quoted, fmt.Sprintf("\"$ULA_LIBEXEC/%s\"", shellSafeWord(filepath.Base(e.Tool))))
-		for _, a := range e.Args {
-			quoted = append(quoted, shellQuote(r.scrubber.Scrub(a)))
-		}
-		fmt.Fprintf(&b, "# Step %d (%s)\nrun_step %s\n\n", e.Step, e.Event, strings.Join(quoted, " "))
+		sort.Strings(names)
+		b.WriteString("#   Secrets needed on this machine (ula secret set + ula secret bind): " + strings.Join(names, ", ") + "\n")
 	}
+	b.WriteString("set -eu\n\n")
+	b.WriteString(replayPrelude)
+	if needRoot {
+		b.WriteString("if [ \"$DRY_RUN\" != \"1\" ] && [ \"$(id -u)\" != \"0\" ] && [ -z \"${ULA_TEST_ETC_ROOT:-}\" ]; then\n")
+		b.WriteString("  echo 'reproduce.sh: these steps run root-only ULA helpers; run it as root (or DRY_RUN=1 to preview)' >&2\n")
+		b.WriteString("  exit 1\nfi\n\n")
+	}
+	b.WriteString(steps.String())
 
 	scriptPath := filepath.Join(r.dir, "reproduce.sh")
 	scrubbed := r.scrubber.Scrub(b.String())
@@ -238,6 +352,129 @@ func (r *Recorder) CompileReproduceScript() (string, error) {
 	}
 	_ = os.Chmod(scriptPath, 0o750)
 	return scriptPath, nil
+}
+
+// stepCommand quotes a helper call for reproduce.sh. An argument equal to
+// "\x00INPUT" becomes "$INPUT", the staged copy set by input().
+func (r *Recorder) stepCommand(base string, args []string) string {
+	quoted := make([]string, 0, len(args)+1)
+	quoted = append(quoted, fmt.Sprintf("\"$ULA_LIBEXEC/%s\"", shellSafeWord(base)))
+	for _, a := range args {
+		if a == "\x00INPUT" {
+			quoted = append(quoted, "\"$INPUT\"")
+			continue
+		}
+		quoted = append(quoted, shellQuote(r.scrubber.Scrub(a)))
+	}
+	return strings.Join(quoted, " ")
+}
+
+func (r *Recorder) writeEtcPatchStep(b *strings.Builder, e AuditEntry, secrets map[string]bool) {
+	sha := argValue(e.Args, "--sha256")
+	tmpl := argValue(e.Args, "--template")
+	target := argValue(e.Args, "--target")
+	ref, want := "inputs/"+filepath.Base(tmpl), "-"
+	if sha != "" {
+		want = sha
+		if _, err := os.Stat(filepath.Join(r.dir, "patches", sha+".tmpl")); err == nil {
+			ref = "patches/" + sha + ".tmpl"
+		}
+	}
+	if ref == "inputs/"+filepath.Base(tmpl) {
+		if rel, err := filepath.Rel(r.dir, tmpl); err == nil && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel) {
+			ref = filepath.ToSlash(rel)
+		}
+	}
+	if !strings.HasPrefix(ref, "inputs/") {
+		if data, err := os.ReadFile(filepath.Join(r.dir, filepath.FromSlash(ref))); err == nil {
+			for _, m := range secretRefRe.FindAllStringSubmatch(string(data), -1) {
+				secrets[m[1]] = true
+			}
+		}
+	}
+	args := replaceArgValue(e.Args, "--template", "\x00INPUT")
+	fmt.Fprintf(b, "input %s %s %s ''\n", shellQuote(ref), shellQuote(want), shellQuote("template for "+r.scrubber.Scrub(target)))
+	fmt.Fprintf(b, "if [ -n \"$INPUT\" ]; then\n  run_step %s\nfi\n", r.stepCommand("ula-etc-patch", args))
+}
+
+func (r *Recorder) writeInstallStep(b *strings.Builder, e AuditEntry, provenance map[string]string) {
+	sha := argValue(e.Args, "--sha256")
+	if sha == "" {
+		sha = "-"
+	}
+	// The source file is the last positional argument of "install".
+	src := ""
+	idx := -1
+	for i := 1; i < len(e.Args); i++ {
+		switch e.Args[i] {
+		case "--sha256", "--dest":
+			i++
+		default:
+			if !strings.HasPrefix(e.Args[i], "-") {
+				src, idx = e.Args[i], i
+			}
+		}
+	}
+	args := append([]string(nil), e.Args...)
+	if idx >= 0 {
+		args[idx] = "\x00INPUT"
+	}
+	what := "package"
+	if filepath.Base(e.Tool) == "ula-fw-install" {
+		what = "firmware for " + argValue(e.Args, "--dest")
+	}
+	fmt.Fprintf(b, "input %s %s %s %s\n", shellQuote("inputs/"+filepath.Base(src)), shellQuote(sha),
+		shellQuote(r.scrubber.Scrub(what)), shellQuote(r.scrubber.Scrub(provenance[sha])))
+	fmt.Fprintf(b, "if [ -n \"$INPUT\" ]; then\n  run_step %s\nfi\n", r.stepCommand(filepath.Base(e.Tool), args))
+}
+
+// writeCertStep replays key generation without --rotate, and skips it when
+// the key already exists (a replay must never replace a key silently).
+func (r *Recorder) writeCertStep(b *strings.Builder, e AuditEntry) {
+	args := make([]string, 0, len(e.Args))
+	rotated := false
+	for _, a := range e.Args {
+		if a == "--rotate" {
+			rotated = true
+			continue
+		}
+		args = append(args, a)
+	}
+	typ, name := "tls", argValue(args, "--name")
+	switch args[0] {
+	case "wireguard-gen":
+		typ, name = "wireguard", argValue(args, "--iface")
+	case "ssh-keygen":
+		typ = "ssh"
+	}
+	if rotated {
+		b.WriteString("# The original step rotated an existing key; the replay never rotates.\n")
+	}
+	fmt.Fprintf(b, "if [ \"$DRY_RUN\" != \"1\" ] && \"$ULA_LIBEXEC/ula-cert-op\" pubinfo --type %s --name %s 2>/dev/null | grep -q 'key_present=yes'; then\n",
+		typ, shellQuote(name))
+	fmt.Fprintf(b, "  printf 'Step %%s: %s key %%s already present, skipped\\n' \"$STEP\" %s\nelse\n  run_step %s\nfi\n",
+		typ, shellQuote(name), r.stepCommand("ula-cert-op", args))
+}
+
+var secretRefRe = regexp.MustCompile(`\{\{ULA_SECRET:([A-Za-z0-9_.-]{1,64})\}\}`)
+
+func argValue(args []string, flag string) string {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == flag {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+func replaceArgValue(args []string, flag, val string) []string {
+	out := append([]string(nil), args...)
+	for i := 0; i+1 < len(out); i++ {
+		if out[i] == flag {
+			out[i+1] = val
+		}
+	}
+	return out
 }
 
 // Close flushes and closes open artifact handles.
@@ -273,8 +510,24 @@ func (r *Recorder) writeCastLocked(text string) {
 func isReplayableEntry(e AuditEntry) bool {
 	base := filepath.Base(e.Tool)
 	switch base {
-	case "ula-etc-patch", "ula-pkg-install", "ula-svc", "ula-net-ctl", "ula-etc-snapshot", "ula-gui":
+	case "ula-etc-patch":
+		return !hasFlag(e.Args, "--diff")
+	case "ula-etc-snapshot":
+		// A rollback names a snapshot that exists only on the original machine.
+		return len(e.Args) > 0 && e.Args[0] == "commit"
+	case "ula-pkg-install", "ula-svc", "ula-net-ctl", "ula-gui":
 		return true
+	case "ula-pkg-local", "ula-fw-install":
+		return len(e.Args) > 0 && e.Args[0] == "install"
+	case "ula-cert-op":
+		if len(e.Args) == 0 {
+			return false
+		}
+		switch e.Args[0] {
+		case "wireguard-gen", "tls-selfsigned", "tls-csr", "ssh-keygen":
+			return true
+		}
+		return false
 	case "ula-fs":
 		if len(e.Args) == 0 {
 			return false
@@ -288,6 +541,15 @@ func isReplayableEntry(e AuditEntry) bool {
 	default:
 		return false
 	}
+}
+
+func hasFlag(args []string, flag string) bool {
+	for _, a := range args {
+		if a == flag {
+			return true
+		}
+	}
+	return false
 }
 
 func shellSafeWord(s string) string {

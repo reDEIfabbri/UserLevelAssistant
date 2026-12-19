@@ -1193,6 +1193,41 @@ static int print_etc_diff(const char *target, const struct etc_target *t, const 
     return ULA_EXIT_OK;
 }
 
+/* Keeps the previewed template in the task's patches/ directory as
+ * <sha256>.tmpl, so reproduce.sh can replay exactly this template (it still
+ * holds {{ULA_SECRET:...}} placeholders, never resolved values). As root the
+ * task directory must lie under /var/log/ula/tasks/; the copy is created
+ * O_EXCL|O_NOFOLLOW and given to the directory's owner (ulad) to read.
+ * Failure only means no replay copy, so it is reported, not fatal. */
+static void save_template_copy(const char *tmpl, size_t tlen, const char *sha) {
+    const char *task_dir = getenv("ULA_TASK_DIR");
+    if (!task_dir || task_dir[0] != '/') return;
+    char real[4096];
+    if (!realpath(task_dir, real)) return;
+    if (geteuid() == 0 && strncmp(real, "/var/log/ula/tasks/", 19) != 0) {
+        fprintf(stderr, "ETC_DIFF_NOTE task directory outside /var/log/ula/tasks; no replay copy kept\n");
+        return;
+    }
+    int dfd = open(real, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (dfd < 0) return;
+    (void)mkdirat(dfd, "patches", 0750);
+    int pfd = openat(dfd, "patches", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    struct stat dst;
+    int have_owner = fstat(dfd, &dst) == 0;
+    close(dfd);
+    if (pfd < 0) return;
+    if (geteuid() == 0 && have_owner) (void)fchownat(pfd, "", dst.st_uid, dst.st_gid, AT_EMPTY_PATH);
+    char name[80];
+    snprintf(name, sizeof(name), "%s.tmpl", sha);
+    int fd = openat(pfd, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0640);
+    close(pfd);
+    if (fd < 0) return; /* EEXIST: same content already kept */
+    ssize_t w = write(fd, tmpl, tlen);
+    if (geteuid() == 0 && have_owner) (void)fchown(fd, dst.st_uid, dst.st_gid);
+    close(fd);
+    if (w != (ssize_t)tlen) fprintf(stderr, "ETC_DIFF_NOTE replay copy of the template is incomplete\n");
+}
+
 int main(int argc, char **argv) {
     if (ula_sandbox_init_no_new_privs() != 0) {
         return ULA_EXIT_ERR;
@@ -1400,8 +1435,10 @@ int main(int argc, char **argv) {
          * would (unknown name, control characters); the preview shows the
          * template with placeholders. */
         explicit_bzero(out_buf, sizeof(out_buf));
-        return print_etc_diff(target, etc_target, tmpl_buf, tlen, mode,
-                              secrets_count ? injected_names : "", tmpl_sha);
+        int drc = print_etc_diff(target, etc_target, tmpl_buf, tlen, mode,
+                                 secrets_count ? injected_names : "", tmpl_sha);
+        if (drc == ULA_EXIT_OK) save_template_copy(tmpl_buf, tlen, tmpl_sha);
+        return drc;
     }
 
     /* Atomic write via O_EXCL temp file + chmod + rename */

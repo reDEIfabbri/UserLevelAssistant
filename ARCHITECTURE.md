@@ -335,6 +335,7 @@ Every task receives an isolated artifact directory at `/var/log/ula/tasks/<task-
 3. **`reproduce.sh` / `reproduce.ps1` & `patches/`**:
    - Whenever a state-changing command (package install, `sysctl`, `modprobe`, service enablement, file edit, or deterministic config step) succeeds and passes verification, the harness emits an idempotent POSIX shell (or PowerShell on Windows) block retaining `{{ULA_SECRET:<name>}}` handles and stores unified diffs of modified `/etc` files in `patches/`.
    - Allows the operator to run `ula export <task-id> --out bundle.tar.gz` and extract `reproduce.sh` + `patches/` to replicate the exact setup on identical hardware **without invoking the AI again**.
+   - Only steps that succeeded are replayed; previews (`ula-etc-patch --diff`, `inspect`, `pubinfo`) and refused writes are not. Every input file is replayed by its approved SHA-256: `/etc` templates from the task's `patches/<sha256>.tmpl` copy (written by `ula-etc-patch --diff`), local packages and firmware from an `inputs/` directory (`ULA_INPUTS`) the operator supplies. A missing or different input prints `MISSING_INPUT` with the expected hash and its recorded provenance, then stops (exit 3) or, with `ON_MISSING=skip`, skips that step. `DRY_RUN=1` previews; real runs need root. `ula-cert-op` keys are generated anew (never copied, never rotated, kept if present), and the header lists the vault secrets the templates need.
 
 ---
 

@@ -1691,9 +1691,10 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 		// ula-etc-patch: ulad previews the change itself (ula-etc-patch
 		// --diff, run as root through the broker) so the operator approves
 		// the actual diff, and pins the template's SHA-256 so the AI cannot
-		// swap the template between approval and write.
-		if toolBase == "ula-etc-patch" && !hasArg(dec.Args, "--diff") &&
-			(dec.NeedsApproval || d.requiresApproval(toolBase, dec.Args)) {
+		// swap the template between approval and write. Done for every
+		// patch, approved or not: the preview also keeps the template as
+		// patches/<sha256>.tmpl for reproduce.sh.
+		if toolBase == "ula-etc-patch" && !hasArg(dec.Args, "--diff") {
 			pinned, report, failOut, failRC := d.etcPatchPreflight(rec, dec.Args)
 			if failRC != 0 {
 				preOut, preRC = failOut, failRC

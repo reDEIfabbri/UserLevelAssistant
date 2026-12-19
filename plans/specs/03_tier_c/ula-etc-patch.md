@@ -51,7 +51,7 @@ ula-etc-patch --grub-rebuild   (not implemented)
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
 - **Output**: `PATCH_OK target=/etc/NetworkManager/system-connections/MyWorkshopNet.nmconnection mode=0600 secrets_injected=[wifi_psk] git_pre=a12bc3 git_post=d45ef6`
-- **Replay & `patches/`**: Writes the **sanitized template/diff** (retaining `{{ULA_SECRET:wifi_psk}}`) to `/var/log/ula/tasks/<id>/patches/` and appends an idempotent `ula-etc-patch` / template block to `reproduce.sh`.
+- **Replay & `patches/`**: After a successful `--diff`, keeps a copy of the template (secrets still as `{{ULA_SECRET:wifi_psk}}`) as `$ULA_TASK_DIR/patches/<sha256>.tmpl` (`O_EXCL|O_NOFOLLOW`, `0640`, owned by the task directory's owner; as root only under `/var/log/ula/tasks/`; a failure to copy is not fatal). `ulad` runs the preview before every `ula-etc-patch` write, approval-gated or not, so each write has its copy. `reproduce.sh` replays the write with `--template` pointing at that copy and the same `--sha256` pin; the refused or failed writes and `--diff` previews are not replayed.
 - **Exit Codes**: `0` OK, `1` patch/write failed, `2` invalid arguments or unknown `{{ULA_SECRET:<name>}}`, `3` non-allowlisted target, rejected content, disallowed `--mode`, template outside the allowed roots, or symlink escape, `4` vault unavailable.
 
 ## 7. Cross-Platform PAL Mapping

@@ -94,7 +94,32 @@ The task's state becomes `rolled_back`. Firmware files the task installed are re
 To share what a task did, for example in a bug report, export a bundle. It contains the session log, the audit trail and a replay script, all with secrets replaced by handles:
 
 ```bash
-ula export TASK-ID --out /var/log/ula/TASK-ID-bundle.tar.gz
+ula export TASK-ID --out TASK-ID-bundle.tar.gz
 ```
 
-The daemon writes the file, so the path must be absolute and writable by the `ulad` user.
+`ula` writes the file as you, with mode 0600, and never overwrites an existing file. Without `--out` the file is `./TASK-ID-bundle.tar.gz`; `--out -` writes the archive to standard output.
+
+## Replaying a task on another machine
+
+The bundle's `reproduce.sh` repeats the task's successful changes without the AI. Steps that failed or were refused are left out, and so are previews such as `ula-etc-patch --diff`. ULA must be installed on the target machine, because the script calls the same helpers.
+
+Preview the steps first. Nothing is changed:
+
+```bash
+tar xzf TASK-ID-bundle.tar.gz
+DRY_RUN=1 sh TASK-ID/reproduce.sh
+```
+
+Then run it as root:
+
+```bash
+sudo sh TASK-ID/reproduce.sh
+```
+
+What the script needs from you:
+
+- **Secrets.** The header lists the secrets the `/etc` templates use. Add each one on the target machine with `ula secret set`, and bind it with `ula secret bind`, before replaying. The script never contains their values.
+- **Input files.** `/etc` templates are in the bundle under `patches/`. Local packages and firmware files are not: put them in an `inputs/` directory next to `reproduce.sh`, or set `ULA_INPUTS` to the directory that holds them. Every input is checked against the SHA-256 that was approved on the original machine. If a file is missing or different, the script prints `MISSING_INPUT` with the expected hash and where the file came from, then stops (exit 3).
+- **Skipping steps.** To continue past missing inputs, run with `ON_MISSING=skip`. Those steps are skipped and reported.
+
+Keys made by `ula-cert-op` are generated again on the new machine, not copied, and a key that already exists there is kept. A rotation is never replayed.

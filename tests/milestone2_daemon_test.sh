@@ -194,6 +194,26 @@ else
     fail "ula-etc-patch template pin" "audit=$(cat "$SWAP_AUDIT" 2>/dev/null)"
 fi
 
+# 4c. reproduce.sh replays the patch from the kept template copy, and never
+#     replays the refused (swapped) write.
+PATCH_SHA_COPY="$(ls "$TASK_PATCH_DIR"/patches/*.tmpl 2>/dev/null | grep -E '/[0-9a-f]{64}\.tmpl$' | head -n1 || true)"
+REPLAY_STAGE="$WORK_DIR/replay-stage"; mkdir -p "$REPLAY_STAGE"
+DRY_OUT="$(DRY_RUN=1 ULA_LIBEXEC="$LIBEXEC_DIR" sh "$TASK_PATCH_DIR/reproduce.sh" 2>&1)" && DRY_RC=0 || DRY_RC=$?
+cp -p "$PATCHED_FILE" "$WORK_DIR/patched.bak"
+unlink "$PATCHED_FILE"
+REPLAY_RC=0
+REPLAY_OUT="$(ULA_LIBEXEC="$LIBEXEC_DIR" ULA_TEST_ETC_ROOT="$ETC_ROOT/" ULA_ETC_ROOT="$ETC_ROOT" ULA_GIT_DIR="$STATE_DIR/etc-git" ULA_VAULT_PATH="$STATE_DIR/secrets.vault" \
+    ULA_STAGE_DIR="$REPLAY_STAGE" sh "$TASK_PATCH_DIR/reproduce.sh" 2>&1)" || REPLAY_RC=$?
+SWAP_REPLAY_STEPS="$(grep -c 'ULA_LIBEXEC/ula-etc-patch' "$LOG_DIR/tasks/$SWAP_ID/reproduce.sh" 2>/dev/null || true)"
+if [[ -n "$PATCH_SHA_COPY" && "$DRY_RC" == "0" && "$DRY_OUT" == *"[DRY-RUN]"*"ula-etc-patch"* && \
+      "$REPLAY_RC" == "0" && -f "$PATCHED_FILE" && "$(stat -c '%a' "$PATCHED_FILE")" == "600" ]] && \
+   grep -q "$SECRET_VAL" "$PATCHED_FILE" && [[ "$SWAP_REPLAY_STEPS" == "0" ]]; then
+    pass "reproduce.sh replays the etc patch from patches/<sha256>.tmpl (dry run + real), skips the refused write"
+else
+    fail "reproduce.sh replay" "copy=$PATCH_SHA_COPY dry_rc=$DRY_RC replay_rc=$REPLAY_RC swap_steps=$SWAP_REPLAY_STEPS out=$REPLAY_OUT dry=$DRY_OUT"
+fi
+[[ -f "$PATCHED_FILE" ]] || cp -p "$WORK_DIR/patched.bak" "$PATCHED_FILE"
+
 # 5. Run default hardware probe + >30-line dmesg slicer + kernel pointer redaction.
 DIAG_RES="$($ULA_CMD --json ask --wait "diagnose audio controller reset")"
 DIAG_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$DIAG_RES")"
@@ -365,6 +385,18 @@ if [ "$EXPORT_MODE" = "600" ] && [ "$OVERWRITE" = "refused" ] && [ "$STDOUT_LIST
     pass "ula export writes client-side (0600, no overwrite, --out -, default name); POST server-side write refused"
 else
     fail "ula export client-side" "mode=$EXPORT_MODE overwrite=$OVERWRITE stdout=$STDOUT_LIST default=$DEFAULT_NAME post=$POST_CODE"
+fi
+
+# 9b. The exported bundle replays on its own: the scrubbed template copy still
+#     matches its pinned SHA-256, so a dry run finds every input.
+BUNDLE_X="$WORK_DIR/bundle-extract"; mkdir -p "$BUNDLE_X"
+tar xzf "$EXPORT_TGZ" -C "$BUNDLE_X"
+BDRY_RC=0
+BDRY_OUT="$(DRY_RUN=1 ULA_LIBEXEC="$LIBEXEC_DIR" sh "$BUNDLE_X/$PATCH_ID/reproduce.sh" 2>&1)" || BDRY_RC=$?
+if [[ "$BDRY_RC" == "0" && "$BDRY_OUT" != *"MISSING_INPUT"* && "$BDRY_OUT" == *"--template $BUNDLE_X/$PATCH_ID/patches/"* ]]; then
+    pass "exported bundle: reproduce.sh dry run finds the template copy inside the bundle"
+else
+    fail "exported bundle replay" "rc=$BDRY_RC out=$BDRY_OUT"
 fi
 PREF_OUT="$($ULA_CMD pref set ui_theme dark)"
 
