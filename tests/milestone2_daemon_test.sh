@@ -74,6 +74,11 @@ printf '#!/bin/sh\necho "Inst hello-ula (1.0 local)"\n' > "$WORK_DIR/pkgbin/apt-
 FW_SRC="$WORK_DIR/fwsrc"; FW_ROOT="$WORK_DIR/fwroot"; mkdir -p "$FW_SRC" "$WORK_DIR/fwstage" "$FW_ROOT"
 export ULA_TEST_FW_SRC_ROOT="$FW_SRC" ULA_TEST_FW_STAGE="$WORK_DIR/fwstage" ULA_TEST_FW_ROOT="$FW_ROOT"
 CERT_ETC="$WORK_DIR/cert-etc"; mkdir -p "$CERT_ETC"; export ULA_TEST_CERT_ETC="$CERT_ETC"
+# ula-etc-patch --grub-rebuild test mode: a boot dir and a grub-mkconfig stub that logs its calls.
+BOOT_ROOT="$WORK_DIR/boot"; mkdir -p "$BOOT_ROOT/grub"; echo "original cfg" > "$BOOT_ROOT/grub/grub.cfg"
+printf '#!/bin/sh\necho "$*" >> "%s/mkconfig.calls"\n[ "$1" = "-o" ] && echo "generated from $(cat "%s/default/grub" | tr "\\n" " ")" > "$2"\n' \
+    "$WORK_DIR" "$ETC_ROOT" > "$WORK_DIR/grub-mkconfig"; chmod 0755 "$WORK_DIR/grub-mkconfig"
+export ULA_TEST_BOOT_ROOT="$BOOT_ROOT" ULA_TEST_GRUB_MKCONFIG="$WORK_DIR/grub-mkconfig"
 export ULA_TEST_PKG_LOCAL_ROOT="$PKG_ROOT" ULA_TEST_PKG_LOCAL_STAGE="$WORK_DIR/pkgstage" ULA_TEST_PKG_BIN_DIR="$WORK_DIR/pkgbin"
 "$BIN_DIR/ulad" \
     --run-dir "$RUN_DIR" \
@@ -320,6 +325,32 @@ if [ "$(id -u)" != "0" ]; then
     else
         fail "ula-fw-install ulad flow" "info=$FW_INFO final=$FW_FINAL installed=$FW_INSTALLED exists_after_rollback=$([ -e "$FW_FILE" ] && echo yes || echo no)"
     fi
+fi
+
+# 8a-2b. Boot settings: patch /etc/default/grub (approval), --grub-rebuild
+#        (approval), and a rollback restores the file and rebuilds grub.cfg.
+mkdir -p "$ETC_ROOT/default"
+printf 'GRUB_DEFAULT=saved\nGRUB_TIMEOUT=5\nGRUB_THEME="/usr/share/grub/themes/x/theme.txt"\n' > "$ETC_ROOT/default/grub"
+GR_RES="$($ULA_CMD --json ask --wait "set the grub timeout to 3")"
+GR_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$GR_RES")"
+GR_S1="$(python3 -c 'import json,sys; t=json.loads(sys.argv[1]); print(t["state"], t["step"], t.get("pending_tool",""))' "$GR_RES")"
+GR_RES2="$($ULA_CMD --json approve "$GR_ID")"
+GR_S2="$(python3 -c 'import json,sys; t=json.loads(sys.argv[1]); print(t["state"], t["step"]); print(t.get("pending_command",""))' "$GR_RES2")"
+GR_RES3="$($ULA_CMD --json approve "$GR_ID")"
+GR_S3="$(python3 -c 'import json,sys; t=json.loads(sys.argv[1]); print(t["state"], t.get("can_rollback", False))' "$GR_RES3")"
+GR_CFG_AFTER="$(cat "$BOOT_ROOT/grub/grub.cfg")"
+GR_PREV="$(cat "$BOOT_ROOT/grub/grub.cfg.ula-prev" 2>/dev/null)"
+GR_RB="$($ULA_CMD --json rollback "$GR_ID" 2>&1 || true)"
+GR_CFG_RB="$(cat "$BOOT_ROOT/grub/grub.cfg")"
+GR_CALLS="$(wc -l < "$WORK_DIR/mkconfig.calls" 2>/dev/null || echo 0)"
+GR_REPLAY="$(grep -cF "ula-etc-patch\" '--grub-rebuild'" "$LOG_DIR/tasks/$GR_ID/reproduce.sh" 2>/dev/null || true)"
+if [[ "$GR_S1" == "awaiting_approval 2 ula-etc-patch" && "$GR_S2" == "awaiting_approval 3"* && "$GR_S2" == *"--grub-rebuild"* && \
+      "$GR_S3" == "done True" && "$GR_CFG_AFTER" == *"GRUB_TIMEOUT=3"* && "$GR_PREV" == "original cfg" && \
+      "$GR_RB" == *"rebuilt grub.cfg"* && "$GR_CFG_RB" == *"GRUB_TIMEOUT=5"* && "$GR_CFG_RB" == *"GRUB_THEME"* && \
+      "$GR_CALLS" == "2" && "$GR_REPLAY" == "1" ]]; then
+    pass "ula-etc-patch --grub-rebuild: approved after the default/grub patch, keeps grub.cfg.ula-prev; rollback rebuilds; replayed"
+else
+    fail "grub rebuild flow" "s1=$GR_S1 s2=$GR_S2 s3=$GR_S3 after=$GR_CFG_AFTER prev=$GR_PREV rb=$GR_RB cfg_rb=$GR_CFG_RB calls=$GR_CALLS replay=$GR_REPLAY"
 fi
 
 # 8a-3. ula-cert-op: key generation waits for approval (tier_c_all), pubinfo

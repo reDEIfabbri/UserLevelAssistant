@@ -186,6 +186,25 @@ func (b *DemoBrain) Decide(_ context.Context, req Request) (Decision, error) {
 		}
 	}
 
+	// Boot settings: patch /etc/default/grub, then regenerate grub.cfg.
+	if strings.Contains(lower, "grub") {
+		switch req.Step {
+		case 1:
+			return Decision{Thought: "Snapshot /etc before changing boot settings.", Tool: "ula-etc-snapshot", Args: []string{"commit", "--reason", "pre-grub"}}, nil
+		case 2:
+			return Decision{Thought: "Write the new /etc/default/grub (validated line by line).", Tool: "ula-etc-patch",
+				Args: []string{"--target", "default/grub", "--template", "grub_demo.tmpl", "--mode", "0644"}}, nil
+		case 3:
+			return Decision{Thought: "Regenerate grub.cfg so the change takes effect.", Tool: "ula-etc-patch", Args: []string{"--grub-rebuild"}}, nil
+		default:
+			return Decision{
+				Thought: "Boot settings updated.",
+				Done:    true,
+				Summary: fmt.Sprintf("Patched /etc/default/grub and rebuilt grub.cfg via ula-etc-patch (rc=%d).", req.LastExit),
+			}, nil
+		}
+	}
+
 	// Interactive approval / Tier C demonstration workflow.
 	if strings.Contains(lower, "install") || strings.Contains(lower, "package") || strings.Contains(lower, "approve") {
 		switch req.Step {

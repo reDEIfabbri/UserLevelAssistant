@@ -219,6 +219,17 @@ printf 'install iwlwifi /bin/sh -c id\n' > "$WORK_DIR/tmpl-mod"
 assert_exit 3 "ula-etc-patch rejects modprobe install hooks" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/modprobe.d/x.conf" --template "$WORK_DIR/tmpl-mod"
 printf 'GRUB_CMDLINE_LINUX="quiet init=/bin/sh"\n' > "$WORK_DIR/tmpl-grub"
 assert_exit 3 "ula-etc-patch rejects init= in /etc/default/grub" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/default/grub" --template "$WORK_DIR/tmpl-grub"
+# grub-mkconfig sources /etc/default/grub as root: "KEY=v cmd" runs cmd.
+printf 'GRUB_TIMEOUT=5 touch %s/pwned\n' "$WORK_DIR" > "$WORK_DIR/tmpl-grubcmd"
+assert_exit 3 "ula-etc-patch rejects an unquoted GRUB value with a command after it" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/default/grub" --template "$WORK_DIR/tmpl-grubcmd"
+mkdir -p "$WORK_DIR/boot/grub"
+printf '#!/bin/sh\n. "%s/etc/default/grub"\necho ok > "$2"\n' "$WORK_DIR" > "$WORK_DIR/fake-mkconfig"; chmod 0755 "$WORK_DIR/fake-mkconfig"
+cp "$WORK_DIR/tmpl-grubcmd" "$WORK_DIR/etc/default/grub"
+assert_exit 3 "ula-etc-patch --grub-rebuild refuses a live default/grub that would run a command" env ULA_TEST_BOOT_ROOT="$WORK_DIR/boot" ULA_TEST_GRUB_MKCONFIG="$WORK_DIR/fake-mkconfig" "$LIBEXEC_DIR/ula-etc-patch" --grub-rebuild
+if [ -e "$WORK_DIR/pwned" ]; then fail "grub-mkconfig never ran the injected command" "$WORK_DIR/pwned exists"; else pass "grub-mkconfig never ran the injected command"; fi
+printf 'GRUB_TIMEOUT=5\nGRUB_THEME="/usr/share/grub/themes/x/theme.txt"\nGRUB_PRELOAD_MODULES="part_gpt part_msdos"\n' > "$WORK_DIR/etc/default/grub"
+assert_exit 0 "ula-etc-patch --grub-rebuild runs grub-mkconfig on a valid default/grub" env ULA_TEST_BOOT_ROOT="$WORK_DIR/boot" ULA_TEST_GRUB_MKCONFIG="$WORK_DIR/fake-mkconfig" "$LIBEXEC_DIR/ula-etc-patch" --grub-rebuild
+unlink "$WORK_DIR/etc/default/grub"
 printf 'options iwlwifi power_save=0\n' > "$WORK_DIR/tmpl-ok"
 assert_exit 3 "ula-etc-patch refuses --mode 4755" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/modprobe.d/x.conf" --template "$WORK_DIR/tmpl-ok" --mode 4755
 printf 'network={\n identity="{{ULA_SECRET:wifi_psk}}"\n}\n' > "$WORK_DIR/tmpl-ident"

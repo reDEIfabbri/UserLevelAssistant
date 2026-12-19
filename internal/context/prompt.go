@@ -34,7 +34,7 @@ RULES:
 - ula-fs: map [--kv] [dir] | ls [-a] [-l] [-R] <dir> | find <dir> [--name pat] [--max N] | stat <path> | read <file> [--lines A:B] | mkdir [-p] <dir> | write <file> <text> | append <file> <text> | cp <src> <dst> | mv <src> <dst> | rm <path> | symlink <target> <link> | hardlink <src> <dst> (writes confined to $ULA_FS_WRITE_ROOT)
 - ula-hw-probe: (--kv | --kernel-advisor | --pci | --summary)
 - ula-etc-snapshot: commit --reason <slug> | list | diff <hash> [--file f] | rollback <hash> --file f
-- ula-etc-patch: --target <path> --template <file> [--mode 0644|0600]
+- ula-etc-patch: --target <path> --template <file> [--mode 0644|0600] | --grub-rebuild (after patching /etc/default/grub)
 - ula-pkg-install: update [--dry-run] | install [--dry-run] -- <pkg...>
 - ula-fetch: <http(s)-url> [--out <name>] (downloads via ulad under the operator's [fetch] policy into $ULA_FS_WRITE_ROOT/downloads; you have no direct network access)`
 )

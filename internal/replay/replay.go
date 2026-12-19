@@ -241,11 +241,14 @@ input() {
         printf 'reproduce.sh: %s does not exist; is ULA installed on this machine?\n' "$ULA_STAGE_DIR" >&2
         exit 1
       fi
-      stage="$ULA_STAGE_DIR/replay-$$"
-      mkdir -p "$stage"
+      # mktemp -d makes a new, unpredictable 0700 directory and never reuses
+      # an existing path: $ULA_STAGE_DIR is writable by the ula user, so a
+      # fixed name could be pre-created as a symlink to redirect root's cp.
+      stage="$(mktemp -d "$ULA_STAGE_DIR/replay.XXXXXXXX")"
       dst="$stage/$(basename "$src")"
       cp "$src" "$dst"
-      if [ "$(id -u)" = "0" ]; then chown -R ula:ula "$stage"; fi
+      # The helpers read it as the ula user; they re-check the pinned SHA-256.
+      if [ "$(id -u)" = "0" ]; then chown ula:ula "$stage" "$dst"; fi
       INPUT="$dst"
       return 0
     fi
@@ -283,7 +286,7 @@ func (r *Recorder) CompileReproduceScript() (string, error) {
 		if e.Event != "install_inspect" {
 			continue
 		}
-		if sha := argValue(e.Args, "--sha256"); sha != "" {
+		if sha := pinnedSHA(e.Args); sha != "" {
 			for _, part := range strings.Split(e.Summary, " | ") {
 				if p, ok := strings.CutPrefix(part, "PROVENANCE "); ok {
 					provenance[sha] = "source on the original machine: " + p
@@ -307,7 +310,11 @@ func (r *Recorder) CompileReproduceScript() (string, error) {
 		fmt.Fprintf(&steps, "# Step %d\nSTEP=%d\n", e.Step, e.Step)
 		switch base {
 		case "ula-etc-patch":
-			r.writeEtcPatchStep(&steps, e, secrets)
+			if hasFlag(e.Args, "--grub-rebuild") {
+				fmt.Fprintf(&steps, "run_step %s\n", r.stepCommand(base, e.Args))
+			} else {
+				r.writeEtcPatchStep(&steps, e, secrets)
+			}
 		case "ula-pkg-local", "ula-fw-install":
 			r.writeInstallStep(&steps, e, provenance)
 		case "ula-cert-op":
@@ -370,7 +377,7 @@ func (r *Recorder) stepCommand(base string, args []string) string {
 }
 
 func (r *Recorder) writeEtcPatchStep(b *strings.Builder, e AuditEntry, secrets map[string]bool) {
-	sha := argValue(e.Args, "--sha256")
+	sha := pinnedSHA(e.Args)
 	tmpl := argValue(e.Args, "--template")
 	target := argValue(e.Args, "--target")
 	ref, want := "inputs/"+filepath.Base(tmpl), "-"
@@ -398,7 +405,7 @@ func (r *Recorder) writeEtcPatchStep(b *strings.Builder, e AuditEntry, secrets m
 }
 
 func (r *Recorder) writeInstallStep(b *strings.Builder, e AuditEntry, provenance map[string]string) {
-	sha := argValue(e.Args, "--sha256")
+	sha := pinnedSHA(e.Args)
 	if sha == "" {
 		sha = "-"
 	}
@@ -426,6 +433,17 @@ func (r *Recorder) writeInstallStep(b *strings.Builder, e AuditEntry, provenance
 	fmt.Fprintf(b, "input %s %s %s %s\n", shellQuote("inputs/"+filepath.Base(src)), shellQuote(sha),
 		shellQuote(r.scrubber.Scrub(what)), shellQuote(r.scrubber.Scrub(provenance[sha])))
 	fmt.Fprintf(b, "if [ -n \"$INPUT\" ]; then\n  run_step %s\nfi\n", r.stepCommand(filepath.Base(e.Tool), args))
+}
+
+var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// pinnedSHA returns the step's --sha256 value if it is a SHA-256 hex digest,
+// else "". It names files (patches/<sha>.tmpl), so nothing else may pass.
+func pinnedSHA(args []string) string {
+	if v := argValue(args, "--sha256"); sha256Re.MatchString(v) {
+		return v
+	}
+	return ""
 }
 
 // writeCertStep replays key generation without --rotate, and skips it when

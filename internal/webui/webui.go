@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -142,8 +143,33 @@ func hostGuard(next http.Handler) http.Handler {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}
+		if !sameOriginWrite(r) {
+			http.Error(w, "cross-origin request refused", http.StatusForbidden)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// sameOriginWrite refuses state-changing requests a browser sent from another
+// origin. SameSite=Strict does not help here: every port on localhost is the
+// same site, so a page served by any other local program could otherwise
+// POST /api/approve with the operator's cookie. Browsers always send Origin
+// on cross-origin POSTs; the CLI and scripts send none and are unaffected.
+func sameOriginWrite(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false // includes "Origin: null" (sandboxed frames, file://)
+	}
+	return strings.EqualFold(u.Host, r.Host)
 }
 
 // setSecurityHeaders is applied to every response. The dashboard ships its

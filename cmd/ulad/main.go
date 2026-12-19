@@ -1369,6 +1369,21 @@ func (d *Daemon) RollbackTask(taskID string) (webui.TaskSnapshot, error) {
 	if len(files) > 0 {
 		parts = append(parts, fmt.Sprintf("Rolled back %d file(s) (%s) to snapshot %s", len(files), strings.Join(files, ", "), preHash))
 	}
+	// grub.cfg is generated from default/grub: rebuild it from the restored
+	// file. A refusal (e.g. a distribution default with shell syntax) does
+	// not undo the rollback; the operator is told to rebuild by hand.
+	for _, f := range files {
+		if f != "default/grub" {
+			continue
+		}
+		out, rc := d.runHelper("ula-etc-patch", []string{"--grub-rebuild"}, artDir)
+		if rc == 0 {
+			parts = append(parts, "rebuilt grub.cfg")
+		} else {
+			parts = append(parts, fmt.Sprintf("grub.cfg NOT rebuilt (rc=%d: %s); run update-grub or grub-mkconfig by hand",
+				rc, firstLine(strings.TrimSpace(d.scrubber.Scrub(out)))))
+		}
+	}
 	if len(fwFiles) > 0 {
 		names := make([]string, len(fwFiles))
 		for i, f := range fwFiles {
@@ -1727,7 +1742,7 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 		// swap the template between approval and write. Done for every
 		// patch, approved or not: the preview also keeps the template as
 		// patches/<sha256>.tmpl for reproduce.sh.
-		if toolBase == "ula-etc-patch" && !hasArg(dec.Args, "--diff") {
+		if toolBase == "ula-etc-patch" && !hasArg(dec.Args, "--diff") && !hasArg(dec.Args, "--grub-rebuild") {
 			pinned, report, failOut, failRC := d.etcPatchPreflight(rec, dec.Args)
 			if failRC != 0 {
 				preOut, preRC = failOut, failRC
@@ -2221,6 +2236,12 @@ func hasArg(args []string, want string) bool {
 	return false
 }
 
+// firstLine returns text up to its first newline.
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(text, "\n")
+	return line
+}
+
 func firstLineWithPrefix(text, prefix string) string {
 	for _, line := range strings.Split(text, "\n") {
 		if strings.HasPrefix(line, prefix) {
@@ -2470,8 +2491,13 @@ func (d *Daemon) prepareHelperArgs(rec *replay.Recorder, toolBase string, args [
 
 	if toolBase == "ula-etc-patch" {
 		for i := 0; i+1 < len(out); i++ {
+			// A relative target is relative to the etc root
+			// ("default/grub", "NetworkManager/system-connections/x");
+			// ula-etc-patch refuses traversal and non-allowlisted paths.
 			if out[i] == "--target" && !strings.HasPrefix(out[i+1], "/") {
-				out[i+1] = filepath.Join(d.cfg.EtcRoot, filepath.Base(out[i+1]))
+				if rel := filepath.Clean(out[i+1]); rel != ".." && !strings.HasPrefix(rel, "../") {
+					out[i+1] = filepath.Join(d.cfg.EtcRoot, rel)
+				}
 			}
 			if out[i] == "--template" && !strings.HasPrefix(out[i+1], "/") {
 				tmplName := filepath.Base(out[i+1])
@@ -2492,6 +2518,9 @@ func (d *Daemon) prepareHelperArgs(rec *replay.Recorder, toolBase string, args [
 						}
 					}
 					content := fmt.Sprintf("network={\n  ssid=\"ULA-POC\"\n  psk=\"{{ULA_SECRET:%s}}\"\n}\n", secretName)
+					if tmplName == "grub_demo.tmpl" { // demo backend's boot-settings flow
+						content = "GRUB_DEFAULT=0\nGRUB_TIMEOUT=3\nGRUB_CMDLINE_LINUX_DEFAULT=\"quiet\"\nGRUB_CMDLINE_LINUX=\"\"\n"
+					}
 					savedPath, saveErr := rec.SavePatch(tmplName, content)
 					if saveErr != nil {
 						return nil, saveErr
@@ -2699,7 +2728,8 @@ func (d *Daemon) runHelper(toolBase string, args []string, taskDir string) (stri
 	// Unprivileged test runs only: the broker drops every ULA_TEST_* variable,
 	// and ula-pkg-local ignores them when it runs as root.
 	for _, k := range []string{"ULA_TEST_PKG_LOCAL_ROOT", "ULA_TEST_PKG_LOCAL_STAGE", "ULA_TEST_PKG_BIN_DIR",
-		"ULA_TEST_FW_SRC_ROOT", "ULA_TEST_FW_STAGE", "ULA_TEST_FW_ROOT", "ULA_TEST_FW_INITRAMFS", "ULA_TEST_CERT_ETC"} {
+		"ULA_TEST_FW_SRC_ROOT", "ULA_TEST_FW_STAGE", "ULA_TEST_FW_ROOT", "ULA_TEST_FW_INITRAMFS", "ULA_TEST_CERT_ETC",
+		"ULA_TEST_BOOT_ROOT", "ULA_TEST_GRUB_MKCONFIG"} {
 		if v := os.Getenv(k); v != "" {
 			env = append(env, k+"="+v)
 		}

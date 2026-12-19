@@ -148,8 +148,18 @@ func TestReproduceScriptWithInputs(t *testing.T) {
 	calls, _ := os.ReadFile(log)
 	c := string(calls)
 	if rc != 0 || !strings.Contains(c, "ula-pkg-local install --sha256 "+sha256Hex(pkg)+" ") ||
-		!strings.Contains(c, "/replay-") || !strings.Contains(c, "ula-cert-op wireguard-gen --iface wg0\n") {
+		!strings.Contains(c, "/replay.") || !strings.Contains(c, "ula-cert-op wireguard-gen --iface wg0\n") {
 		t.Fatalf("replay with inputs, rc=%d:\n%s\ncalls:\n%s", rc, out, c)
+	}
+	// The input is staged under its own name in a fresh 0700 mktemp directory.
+	staged := ""
+	for _, f := range strings.Fields(c) {
+		if strings.HasSuffix(f, "/hello_1.0_all.deb") {
+			staged = f
+		}
+	}
+	if st, err := os.Lstat(filepath.Dir(staged)); staged == "" || err != nil || !st.IsDir() || st.Mode().Perm() != 0o700 {
+		t.Fatalf("staging dir for %q: %v %v", staged, st, err)
 	}
 
 	// A different file under the recorded name is refused, not installed.

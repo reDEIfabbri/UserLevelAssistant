@@ -11,15 +11,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static void print_usage(void) {
     fprintf(stderr,
         "Usage: ula-etc-patch --target </etc/...> --template <file> [--mode 0644|0600] [--sha256 <hex>]\n"
         "       ula-etc-patch --diff --target </etc/...> --template <file> [--mode 0644|0600]\n"
+        "       ula-etc-patch --grub-rebuild\n"
         "  --diff    validate everything, write nothing, print the change (secrets hidden)\n"
         "            and the template's SHA-256; --sha256 then refuses any other template\n"
+        "  --grub-rebuild  check /etc/default/grub as for a write, keep grub.cfg as\n"
+        "            grub.cfg.ula-prev, then run grub-mkconfig -o <boot>/grub.cfg\n"
         "Writable targets (relative to /etc, each with a content validator):\n"
         "  NetworkManager/system-connections/*.nmconnection  wpa_supplicant.conf\n"
         "  wpa_supplicant/*.conf  modprobe.d/*.conf  sysctl.d/*.conf  resolv.conf\n"
@@ -294,7 +299,14 @@ static int v_grub(const char *line, char *why, size_t why_sz) {
         "GRUB_CMDLINE_LINUX", "GRUB_CMDLINE_LINUX_DEFAULT", "GRUB_DISABLE_OS_PROBER",
         "GRUB_DISABLE_RECOVERY", "GRUB_DISABLE_SUBMENU", "GRUB_GFXMODE", "GRUB_GFXPAYLOAD_LINUX",
         "GRUB_TERMINAL", "GRUB_TERMINAL_INPUT", "GRUB_TERMINAL_OUTPUT", "GRUB_SERIAL_COMMAND",
-        "GRUB_RECORDFAIL_TIMEOUT", NULL
+        "GRUB_RECORDFAIL_TIMEOUT", "GRUB_HIDDEN_TIMEOUT", "GRUB_HIDDEN_TIMEOUT_QUIET",
+        /* Appearance and boot-loader options distributions ship by default
+         * (Manjaro: theme, colours, preloaded GRUB modules). None of them
+         * runs code on the booted system. Keys that load code (early
+         * initrds, Xen command lines) stay refused. */
+        "GRUB_PRELOAD_MODULES", "GRUB_THEME", "GRUB_BACKGROUND", "GRUB_COLOR_NORMAL",
+        "GRUB_COLOR_HIGHLIGHT", "GRUB_INIT_TUNE", "GRUB_ENABLE_CRYPTODISK",
+        "GRUB_DISABLE_LINUX_UUID", "GRUB_DISABLE_LINUX_PARTUUID", "GRUB_DISABLE_UUID", NULL
     };
     const char *eq = strchr(p, '=');
     if (!eq) {
@@ -316,6 +328,11 @@ static int v_grub(const char *line, char *why, size_t why_sz) {
     if (vl >= 2 && ((val[0] == '"' && val[vl - 1] == '"') || (val[0] == '\'' && val[vl - 1] == '\''))) {
         memmove(val, val + 1, vl - 2);
         val[vl - 2] = '\0';
+    } else if (strpbrk(val, " \t")) {
+        /* Unquoted, "GRUB_TIMEOUT=5 cmd" is an assignment prefix for a
+         * command that grub-mkconfig would run as root. */
+        snprintf(why, why_sz, "unquoted GRUB value with whitespace (quote it)");
+        return 0;
     }
     for (const char *c = val; *c; c++) {
         if (strncmp(c, "{{ULA_SECRET:", 13) == 0) {
@@ -1193,6 +1210,177 @@ static int print_etc_diff(const char *target, const struct etc_target *t, const 
     return ULA_EXIT_OK;
 }
 
+/* ------------------------------------------------------------------------
+ * --grub-rebuild: regenerate grub.cfg from /etc/default/grub.
+ *
+ * grub-mkconfig sources /etc/default/grub as shell, as root, so the current
+ * file is checked with the same validator as a write first: a file changed
+ * by anything else (or a distribution default ULA does not accept) is
+ * refused, not executed. The tool runs with a fixed argv and environment;
+ * the old grub.cfg is kept as grub.cfg.ula-prev. grub-mkconfig itself
+ * writes grub.cfg.new and replaces grub.cfg only after a syntax check.
+ * ------------------------------------------------------------------------ */
+
+static int copy_backup(int dirfd, const char *name, const char *backup) {
+    int in = openat(dirfd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (in < 0) return errno == ENOENT ? 0 : -1;
+    struct stat st;
+    if (fstat(in, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > (16 << 20)) {
+        close(in);
+        return -1;
+    }
+    char tmp[128];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", backup);
+    (void)unlinkat(dirfd, tmp, 0);
+    int out = openat(dirfd, tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (out < 0) {
+        close(in);
+        return -1;
+    }
+    char buf[65536];
+    int ok = 1;
+    ssize_t n;
+    while ((n = read(in, buf, sizeof(buf))) > 0) {
+        if (write(out, buf, (size_t)n) != n) {
+            ok = 0;
+            break;
+        }
+    }
+    if (n < 0) ok = 0;
+    close(in);
+    if (fsync(out) != 0) ok = 0;
+    if (close(out) != 0) ok = 0;
+    if (ok && renameat(dirfd, tmp, dirfd, backup) != 0) ok = 0;
+    if (!ok) {
+        (void)unlinkat(dirfd, tmp, 0);
+        return -1;
+    }
+    return 1;
+}
+
+static int grub_rebuild(void) {
+    const char *etc_root = "/etc";
+    const char *tool = NULL, *cfg_dir = NULL;
+    char test_cfg_dir[PATH_MAX];
+    if (geteuid() != 0) {
+        const char *te = getenv("ULA_TEST_ETC_ROOT");
+        const char *tb = getenv("ULA_TEST_BOOT_ROOT");
+        const char *tt = getenv("ULA_TEST_GRUB_MKCONFIG");
+        if (!te || !*te || !tb || !*tb || !tt || !*tt) {
+            fprintf(stderr, "ula-etc-patch --grub-rebuild runs as root via ula-tierc-broker "
+                            "(tests: set ULA_TEST_ETC_ROOT, ULA_TEST_BOOT_ROOT, ULA_TEST_GRUB_MKCONFIG)\n");
+            return ULA_EXIT_UNAVAIL;
+        }
+        etc_root = te;
+        if ((size_t)snprintf(test_cfg_dir, sizeof(test_cfg_dir), "%s/grub", tb) >= sizeof(test_cfg_dir) - 16) {
+            return ULA_EXIT_USAGE;
+        }
+        tool = tt;
+        cfg_dir = test_cfg_dir;
+    } else {
+        static const struct { const char *tool, *dir; } cands[] = {
+            { "/usr/bin/grub-mkconfig", "/boot/grub" },
+            { "/usr/sbin/grub-mkconfig", "/boot/grub" },
+            { "/usr/sbin/grub2-mkconfig", "/boot/grub2" },
+            { "/usr/bin/grub2-mkconfig", "/boot/grub2" },
+        };
+        for (size_t i = 0; i < sizeof(cands) / sizeof(cands[0]) && !tool; i++) {
+            struct stat ds;
+            if (access(cands[i].tool, X_OK) == 0 && lstat(cands[i].dir, &ds) == 0 && S_ISDIR(ds.st_mode)) {
+                tool = cands[i].tool;
+                cfg_dir = cands[i].dir;
+            }
+        }
+        if (!tool) {
+            fprintf(stderr, "UNAVAILABLE: no grub-mkconfig/grub2-mkconfig with /boot/grub or /boot/grub2 (not a GRUB system?)\n");
+            return ULA_EXIT_UNAVAIL;
+        }
+    }
+
+    /* 1. The file grub-mkconfig will source must pass the write validator. */
+    char path[PATH_MAX];
+    size_t rl = strlen(etc_root);
+    while (rl > 1 && etc_root[rl - 1] == '/') rl--;
+    if ((size_t)snprintf(path, sizeof(path), "%.*s/default/grub", (int)rl, etc_root) >= sizeof(path)) {
+        return ULA_EXIT_USAGE;
+    }
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        fprintf(stderr, "UNAVAILABLE: cannot open %s: %s\n", path, strerror(errno));
+        return ULA_EXIT_UNAVAIL;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > 256 * 1024) {
+        close(fd);
+        fprintf(stderr, "SECURITY_DENY: %s is not a regular file of at most 256 KiB\n", path);
+        return ULA_EXIT_POLICY;
+    }
+    char *buf = calloc(1, (size_t)st.st_size + 1);
+    if (!buf) {
+        close(fd);
+        return ULA_EXIT_ERR;
+    }
+    size_t got = 0;
+    while (got < (size_t)st.st_size) {
+        ssize_t n = read(fd, buf + got, (size_t)st.st_size - got);
+        if (n <= 0) break;
+        got += (size_t)n;
+    }
+    close(fd);
+    const struct etc_target *t = find_etc_target("default/grub");
+    char why[256] = "";
+    int valid = t && validate_content(t, buf, got, why, sizeof(why));
+    int has_placeholder = strstr(buf, "{{ULA_SECRET:") != NULL;
+    free(buf);
+    if (!valid || has_placeholder) {
+        fprintf(stderr, "SECURITY_DENY: %s has content ULA does not run (%s); grub-mkconfig sources it as root. "
+                        "Rewrite it with ula-etc-patch --target /etc/default/grub first, or rebuild by hand.\n",
+                path, valid ? "a secret placeholder" : why);
+        return ULA_EXIT_POLICY;
+    }
+
+    /* 2. Keep the current grub.cfg. */
+    int dfd = open(cfg_dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (dfd < 0) {
+        fprintf(stderr, "UNAVAILABLE: cannot open %s: %s\n", cfg_dir, strerror(errno));
+        return ULA_EXIT_UNAVAIL;
+    }
+    int b = copy_backup(dfd, "grub.cfg", "grub.cfg.ula-prev");
+    close(dfd);
+    if (b < 0) {
+        fprintf(stderr, "cannot back up %s/grub.cfg; not rebuilding\n", cfg_dir);
+        return ULA_EXIT_ERR;
+    }
+
+    /* 3. Fixed argv and environment; stdout goes to stderr so that stdout
+     *    carries only the result line. */
+    char cfg[PATH_MAX + 16];
+    snprintf(cfg, sizeof(cfg), "%s/grub.cfg", cfg_dir);
+    const char *slash = strrchr(tool, '/');
+    char *argv[] = { (char *)(slash ? slash + 1 : tool), "-o", cfg, NULL };
+    char *envp[] = { "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C", NULL };
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid < 0) return ULA_EXIT_ERR;
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_RDONLY | O_CLOEXEC);
+        if (devnull < 0 || dup2(devnull, STDIN_FILENO) < 0 || dup2(STDERR_FILENO, STDOUT_FILENO) < 0) _exit(126);
+        execve(tool, argv, envp);
+        _exit(127);
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return ULA_EXIT_ERR;
+    }
+    int rc = WIFEXITED(status) ? WEXITSTATUS(status) : 128;
+    if (rc != 0) {
+        printf("GRUB_REBUILD_FAILED tool=%s rc=%d cfg=%s (grub-mkconfig keeps the previous file when it fails)\n", argv[0], rc, cfg);
+        return ULA_EXIT_ERR;
+    }
+    printf("GRUB_REBUILD_OK cfg=%s tool=%s backup=%s\n", cfg, argv[0], b == 1 ? "grub.cfg.ula-prev" : "none");
+    return ULA_EXIT_OK;
+}
+
 /* Keeps the previewed template in the task's patches/ directory as
  * <sha256>.tmpl, so reproduce.sh can replay exactly this template (it still
  * holds {{ULA_SECRET:...}} placeholders, never resolved values). As root the
@@ -1210,6 +1398,23 @@ static void save_template_copy(const char *tmpl, size_t tlen, const char *sha) {
     }
     int dfd = open(real, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (dfd < 0) return;
+    if (geteuid() == 0) {
+        /* realpath() and open() are two steps; a parent swapped for a symlink
+         * in between would move the copy elsewhere. Check what was opened. */
+        char link[64], opened[4096];
+        snprintf(link, sizeof(link), "/proc/self/fd/%d", dfd);
+        ssize_t n = readlink(link, opened, sizeof(opened) - 1);
+        if (n <= 0) {
+            close(dfd);
+            return;
+        }
+        opened[n] = '\0';
+        if (strncmp(opened, "/var/log/ula/tasks/", 19) != 0 || strchr(opened + 19, '/') != NULL) {
+            fprintf(stderr, "ETC_DIFF_NOTE task directory moved; no replay copy kept\n");
+            close(dfd);
+            return;
+        }
+    }
     (void)mkdirat(dfd, "patches", 0750);
     int pfd = openat(dfd, "patches", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     struct stat dst;
@@ -1250,6 +1455,7 @@ int main(int argc, char **argv) {
     int mode_explicit = 0;
     int diff_mode = 0;
     const char *want_sha = NULL;
+    int grub_mode = 0;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--target") == 0 && i + 1 < argc) {
@@ -1269,6 +1475,8 @@ int main(int argc, char **argv) {
             mode_explicit = 1;
         } else if (strcmp(argv[i], "--diff") == 0) {
             diff_mode = 1;
+        } else if (strcmp(argv[i], "--grub-rebuild") == 0) {
+            grub_mode = 1;
         } else if (strcmp(argv[i], "--sha256") == 0 && i + 1 < argc) {
             want_sha = argv[++i];
             size_t hl = strlen(want_sha);
@@ -1286,6 +1494,13 @@ int main(int argc, char **argv) {
         }
     }
 
+    if (grub_mode) {
+        if (target || tmpl_path || diff_mode || want_sha || mode_explicit) {
+            fprintf(stderr, "--grub-rebuild takes no other options\n");
+            return ULA_EXIT_USAGE;
+        }
+        return grub_rebuild();
+    }
     if (!target || !tmpl_path) {
         print_usage();
         return ULA_EXIT_USAGE;
@@ -1306,7 +1521,7 @@ int main(int argc, char **argv) {
         }
         if (vp && vp[0] != '\0') vault_path = vp;
     }
-    patch_out = getenv("ULA_PATCH_OUT");
+    patch_out = geteuid() == 0 ? NULL : getenv("ULA_PATCH_OUT"); /* fopen follows symlinks: tests only */
 
     if (ula_has_path_traversal(target) || ula_has_path_traversal(tmpl_path)) {
         fprintf(stderr, "SECURITY_DENY: path traversal blocked\n");
@@ -1486,5 +1701,8 @@ int main(int argc, char **argv) {
 
     printf("PATCH_OK target=%s mode=%04o secrets_injected=[%s]\n",
            target, (unsigned)mode, secrets_count ? injected_names : "none");
+    if (etc_target->validate == v_grub) {
+        printf("GRUB_REBUILD_NEEDED the change takes effect after: ula-etc-patch --grub-rebuild\n");
+    }
     return ULA_EXIT_OK;
 }

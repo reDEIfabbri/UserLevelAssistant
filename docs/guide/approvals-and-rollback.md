@@ -57,6 +57,10 @@ ETC_DIFF target=/etc/NetworkManager/system-connections/Home.nmconnection status=
 
 If the preview fails (a target that is not allowed, a line a validator rejects, a secret without a binding), the change is refused without asking you, exactly as the write would have been.
 
+### Boot settings
+
+A change to `/etc/default/grub` takes effect only after GRUB's configuration is regenerated, so it comes as two requests: the file change (with its preview), then `ula-etc-patch --grub-rebuild`. Before regenerating, ULA checks the current `/etc/default/grub` again, because GRUB runs it as a script as root; a file with content ULA does not accept is refused, and you rebuild by hand (`update-grub` or `grub-mkconfig -o /boot/grub/grub.cfg`). The previous configuration is kept as `grub.cfg.ula-prev` next to `grub.cfg`.
+
 ## Packages the assistant built
 
 Sometimes the fix is a package that is not in your distribution's repositories: an AUR package, or a DKMS driver built from source. The assistant builds it as the unprivileged user `ula`, installs any dependencies from the repositories (a normal package approval), then asks to install the archive it built with `ula-pkg-local`.
@@ -87,7 +91,7 @@ Before a task's first change to `/etc`, ULA takes a snapshot. To undo all of tha
 ula rollback TASK-ID
 ```
 
-The task's state becomes `rolled_back`. Firmware files the task installed are removed (and the initramfs rebuilt if the install rebuilt it). Installed packages are **not** removed by a rollback.
+The task's state becomes `rolled_back`. Firmware files the task installed are removed (and the initramfs rebuilt if the install rebuilt it). If `/etc/default/grub` is restored, GRUB's configuration is regenerated from it; if that is not possible, the rollback summary says so and you rebuild by hand. Installed packages are **not** removed by a rollback.
 
 ## Support bundles
 

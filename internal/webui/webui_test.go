@@ -452,3 +452,34 @@ func TestFetchLogAndPolicyAPI(t *testing.T) {
 		t.Fatalf("POST fetch-policy: %d", post.Code)
 	}
 }
+
+func TestCrossOriginWritesRefused(t *testing.T) {
+	h := NewServer(newFakeProvider(), dlp.NewScrubber(), nil).Handler()
+	for _, tc := range []struct {
+		method, origin string
+		want           int
+	}{
+		{http.MethodPost, "", http.StatusOK},                             // CLI, scripts
+		{http.MethodPost, "http://127.0.0.1:8420", http.StatusOK},        // the dashboard itself
+		{http.MethodPost, "http://127.0.0.1:8080", http.StatusForbidden}, // another local program
+		{http.MethodPost, "http://localhost:8420", http.StatusForbidden}, // different host spelling = different origin
+		{http.MethodPost, "null", http.StatusForbidden},
+		{http.MethodPost, "https://evil.example", http.StatusForbidden},
+		{http.MethodGet, "http://127.0.0.1:8080", http.StatusOK},
+	} {
+		rec := httptest.NewRecorder()
+		var body io.Reader
+		path := "/api/tasks"
+		if tc.method == http.MethodPost {
+			path, body = "/api/pref", strings.NewReader(`{"key":"ui_theme","value":"dark"}`)
+		}
+		req := newReq(tc.method, path, body)
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		h.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Errorf("%s origin=%q: code=%d want %d (%s)", tc.method, tc.origin, rec.Code, tc.want, rec.Body.String())
+		}
+	}
+}
