@@ -1260,6 +1260,8 @@ func (d *Daemon) approveTaskWait(taskID string, allow bool) (chan struct{}, erro
 	}
 	tr.snap.PendingApproval = false
 	tr.snap.PendingCommand = ""
+	tr.snap.PendingTool = ""
+	tr.snap.ApprovalReason = ""
 	tr.snap.State = "running"
 	waitCh := tr.reopenWaitLocked()
 	ch := tr.approvalCh
@@ -1725,7 +1727,7 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			}
 		}
 
-		if preRC < 0 && (dec.NeedsApproval || d.requiresApproval(toolBase, dec.Args)) {
+		if reason := d.approvalReason(toolBase, dec.Args, dec.NeedsApproval); preRC < 0 && reason != "" {
 			cmdStr := d.scrubber.Scrub(toolBase + " " + strings.Join(dec.Args, " "))
 			_ = rec.RecordStep(replay.AuditEntry{
 				Step:     step,
@@ -1740,6 +1742,8 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			tr.snap.Step = step
 			tr.snap.PendingApproval = true
 			tr.snap.PendingCommand = cmdStr
+			tr.snap.PendingTool = toolBase
+			tr.snap.ApprovalReason = reason
 			if approvalDetail != "" {
 				tr.snap.PendingCommand = cmdStr + "\n\n" + d.scrubber.Scrub(approvalDetail)
 			}
@@ -2292,6 +2296,22 @@ var alwaysApprove = map[string]bool{
 	"ula-pkg-local":  true,
 	"ula-fw-install": true, // firmware runs on devices that usually have DMA
 	"ula-kmod":       true,
+}
+
+// approvalReason says why a step must wait for the operator: "always"
+// (alwaysApprove, under every policy), "policy" (approval_policy), or
+// "requested" (the AI asked for approval itself); "" means it runs now.
+func (d *Daemon) approvalReason(toolBase string, args []string, requested bool) string {
+	if d.requiresApproval(toolBase, args) {
+		if alwaysApprove[toolBase] {
+			return "always"
+		}
+		return "policy"
+	}
+	if requested {
+		return "requested"
+	}
+	return ""
 }
 
 func (d *Daemon) requiresApproval(toolBase string, args []string) bool {

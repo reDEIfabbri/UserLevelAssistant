@@ -210,6 +210,8 @@ func RecoverState(st *State, now time.Time) (resumableQuota []string) {
 			rec.Snapshot.State = "interrupted"
 			rec.Snapshot.PendingApproval = false
 			rec.Snapshot.PendingCommand = ""
+			rec.Snapshot.PendingTool = ""
+			rec.Snapshot.ApprovalReason = ""
 			rec.Snapshot.Summary = fmt.Sprintf("Interrupted across daemon restart (was %s at step %d on %s)", prev, rec.Snapshot.Step, now.UTC().Format(time.RFC3339))
 			rec.UpdatedAt = now
 		}

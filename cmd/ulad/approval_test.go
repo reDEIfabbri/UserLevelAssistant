@@ -41,6 +41,28 @@ func TestRequiresApproval(t *testing.T) {
 			t.Errorf("policy=%q ula-cert-op %v: got %v, want %v", c.policy, c.args, got, c.want)
 		}
 	}
+	// approvalReason: why a step waits (sent to the dashboard and the CLI).
+	for _, c := range []struct {
+		policy, tool string
+		args         []string
+		requested    bool
+		want         string
+	}{
+		{"auto", "ula-pkg-local", []string{"install", "x"}, false, "always"},
+		{"tier_c_all", "ula-fw-install", []string{"install", "x"}, false, "always"},
+		{"auto", "ula-kmod", nil, false, "always"},
+		{"tier_c_all", "ula-etc-patch", nil, false, "policy"},
+		{"tier_c_pkg", "ula-pkg-install", nil, false, "policy"},
+		{"auto", "ula-etc-patch", nil, true, "requested"},
+		{"tier_c_all", "ula-pkg-local", []string{"inspect", "x"}, false, ""},
+		{"tier_c_all", "ula-pkg-local", []string{"inspect", "x"}, true, "requested"},
+		{"tier_c_all", "ula-dmesg", nil, false, ""},
+	} {
+		d := &Daemon{prefs: map[string]string{"approval_policy": c.policy}}
+		if got := d.approvalReason(c.tool, c.args, c.requested); got != c.want {
+			t.Errorf("policy=%q %s %v requested=%v: got %q, want %q", c.policy, c.tool, c.args, c.requested, got, c.want)
+		}
+	}
 	// Inspecting a local package changes nothing; installing it always asks.
 	for _, policy := range []string{"auto", "tier_c_pkg", "tier_c_all"} {
 		d := &Daemon{prefs: map[string]string{"approval_policy": policy}}

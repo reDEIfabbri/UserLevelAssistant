@@ -27,9 +27,15 @@ type TaskSnapshot struct {
 	Summary         string `json:"summary,omitempty"`
 	PendingApproval bool   `json:"pending_approval"`
 	PendingCommand  string `json:"pending_command,omitempty"`
-	PausedUntil     string `json:"paused_until,omitempty"`
-	CanRollback     bool   `json:"can_rollback,omitempty"`
-	ArtifactDir     string `json:"artifact_dir"`
+	// PendingTool is the helper waiting for approval (e.g. "ula-pkg-local").
+	PendingTool string `json:"pending_tool,omitempty"`
+	// ApprovalReason says why it waits: "always" (asks under every
+	// approval_policy: local packages, firmware, kernel modules), "policy"
+	// (the current approval_policy), or "requested" (the AI asked itself).
+	ApprovalReason string `json:"approval_reason,omitempty"`
+	PausedUntil    string `json:"paused_until,omitempty"`
+	CanRollback    bool   `json:"can_rollback,omitempty"`
+	ArtifactDir    string `json:"artifact_dir"`
 }
 
 // TaskDetail holds full scrubbed audit steps, session log, compiled reproduce.sh, and panel events.

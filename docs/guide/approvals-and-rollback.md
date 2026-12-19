@@ -31,7 +31,7 @@ ula approve TASK-ID             # allow it
 ula approve --deny TASK-ID      # refuse it
 ```
 
-`ula status TASK-ID` prints the pending action under `awaiting approval for:`. In the dashboard, waiting tasks appear in the approval inbox on **Overview** and on the **Tasks** page, with buttons to approve or deny.
+`ula status TASK-ID` prints the pending action under `awaiting approval for:`, and says when the action is one that is always asked (local packages, firmware, kernel modules) or one the assistant asked you about itself. In the dashboard, waiting tasks appear in the approval inbox on **Overview** and on the **Tasks** page, with buttons to approve or deny.
 
 ## Changes to /etc
 

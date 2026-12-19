@@ -150,8 +150,15 @@ if [[ "$PATCH_STATE" == "awaiting_approval" ]]; then
     else
         fail "ula-etc-patch preview" "pending=$PATCH_PENDING"
     fi
+    PATCH_WHY="$(python3 -c 'import json,sys; t=json.loads(sys.argv[1]); print(t.get("pending_tool",""), t.get("approval_reason",""))' "$PATCH_RES")"
     PATCH_RES="$($ULA_CMD --json approve "$PATCH_ID")"
     PATCH_STATE="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["state"])' "$PATCH_RES")"
+    PATCH_AFTER="$(python3 -c 'import json,sys; t=json.loads(sys.argv[1]); print(t.get("pending_tool","-"), t.get("approval_reason","-"))' "$PATCH_RES")"
+    if [[ "$PATCH_WHY" == "ula-etc-patch policy" && "$PATCH_AFTER" == "- -" ]]; then
+        pass "approval request names the tool and reason (ula-etc-patch, policy); cleared after approval"
+    else
+        fail "approval_reason etc-patch" "before=$PATCH_WHY after=$PATCH_AFTER"
+    fi
 else
     fail "tier_c_all default" "ula-etc-patch ran without approval (state=$PATCH_STATE)"
 fi
@@ -257,11 +264,11 @@ if [ "$(id -u)" != "0" ] && command -v dpkg-deb >/dev/null 2>&1; then
     DEB_SHA="$(sha256sum "$PKG_ROOT/hello-ula_1.0_all.deb" | cut -d' ' -f1)"
     PL_RES="$($ULA_CMD --json ask --wait "install local package $PKG_ROOT/hello-ula_1.0_all.deb")"
     PL_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$PL_RES")"
-    PL_INFO="$(python3 -c 'import json,sys; t=json.loads(sys.argv[1]); print(t["state"], t["step"]); print(t.get("pending_command",""))' "$PL_RES")"
+    PL_INFO="$(python3 -c 'import json,sys; t=json.loads(sys.argv[1]); print(t["state"], t["step"], t.get("pending_tool",""), t.get("approval_reason","")); print(t.get("pending_command",""))' "$PL_RES")"
     PL_DONE="$($ULA_CMD --json approve "$PL_ID")"
     PL_FINAL="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["state"])' "$PL_DONE")"
     PL_AUDIT="$LOG_DIR/tasks/$PL_ID/audit.jsonl"
-    if [[ "$PL_INFO" == "awaiting_approval 2"* && "$PL_INFO" == *"ula-pkg-local install --sha256 $DEB_SHA "* && \
+    if [[ "$PL_INFO" == "awaiting_approval 2 ula-pkg-local always"* && "$PL_INFO" == *"ula-pkg-local install --sha256 $DEB_SHA "* && \
           "$PL_INFO" == *"PACKAGE name=hello-ula version=1.0"* && "$PL_INFO" == *"| echo postinst-marker-7731"* && \
           "$PL_FINAL" == "done" ]] && grep -q '"event":"install_inspect"' "$PL_AUDIT" && \
           grep '"event":"tool_exec"' "$PL_AUDIT" | grep -q "\"--sha256\",\"$DEB_SHA\""; then
