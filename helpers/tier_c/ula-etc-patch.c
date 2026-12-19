@@ -1216,16 +1216,27 @@ static void save_template_copy(const char *tmpl, size_t tlen, const char *sha) {
     int have_owner = fstat(dfd, &dst) == 0;
     close(dfd);
     if (pfd < 0) return;
-    if (geteuid() == 0 && have_owner) (void)fchownat(pfd, "", dst.st_uid, dst.st_gid, AT_EMPTY_PATH);
+    if (geteuid() == 0 && have_owner && fchownat(pfd, "", dst.st_uid, dst.st_gid, AT_EMPTY_PATH) != 0) {
+        fprintf(stderr, "ETC_DIFF_NOTE cannot hand patches/ to the task owner; no replay copy kept\n");
+        close(pfd);
+        return;
+    }
     char name[80];
     snprintf(name, sizeof(name), "%s.tmpl", sha);
     int fd = openat(pfd, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0640);
+    if (fd < 0) { /* EEXIST: same content already kept */
+        close(pfd);
+        return;
+    }
+    int ok = write(fd, tmpl, tlen) == (ssize_t)tlen;
+    if (ok && geteuid() == 0 && have_owner && fchown(fd, dst.st_uid, dst.st_gid) != 0) ok = 0;
+    if (close(fd) != 0) ok = 0;
+    if (!ok) {
+        /* Never leave a partial <sha>.tmpl: O_EXCL would keep it for good. */
+        (void)unlinkat(pfd, name, 0);
+        fprintf(stderr, "ETC_DIFF_NOTE replay copy of the template could not be written; none kept\n");
+    }
     close(pfd);
-    if (fd < 0) return; /* EEXIST: same content already kept */
-    ssize_t w = write(fd, tmpl, tlen);
-    if (geteuid() == 0 && have_owner) (void)fchown(fd, dst.st_uid, dst.st_gid);
-    close(fd);
-    if (w != (ssize_t)tlen) fprintf(stderr, "ETC_DIFF_NOTE replay copy of the template is incomplete\n");
 }
 
 int main(int argc, char **argv) {
