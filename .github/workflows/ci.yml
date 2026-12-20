@@ -45,6 +45,13 @@ jobs:
       - name: Build C helpers and static Go binaries
         run: make build-helpers build-go
 
+      # Debian 13 builds with GCC 14, whose -Wformat-truncation catches
+      # snprintf calls that the runner's default gcc accepts.
+      - name: Build C helpers with GCC 14 (Debian 13's compiler)
+        run: |
+          sudo apt-get install -y --no-install-recommends gcc-14
+          make -B build-helpers CC=gcc-14 BUILD_DIR="$RUNNER_TEMP/helpers-gcc14"
+
       - name: Lint manual pages
         run: for p in man/*.[0-9]; do man --warnings -E UTF-8 -l "$p" >/dev/null; done
 

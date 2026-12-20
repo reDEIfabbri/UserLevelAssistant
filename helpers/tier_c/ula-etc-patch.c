@@ -836,14 +836,14 @@ static int check_bindings(const char *vault_path, const char *rel, const struct 
             if (f) fclose(f);
             if (!bound) {
                 snprintf(why, why_sz,
-                         "secret '%s' is not bound to any target; the operator must run: "
-                         "ula secret bind %s <etc-target-glob> --ssid <ssid>",
+                         "secret '%.47s' is not bound to any target; the operator must run: "
+                         "ula secret bind %.47s <etc-target-glob> --ssid <ssid>",
                          ph[i].name, ph[i].name);
             } else if (eap_why) {
-                snprintf(why, why_sz, "EAP secret '%s': %s", ph[i].name, eap_why);
+                snprintf(why, why_sz, "EAP secret '%.47s': %.200s", ph[i].name, eap_why);
             } else {
                 snprintf(why, why_sz,
-                         "secret '%s' is not bound to /etc/%s with this profile's SSID", ph[i].name, rel);
+                         "secret '%.47s' is not bound to /etc/%.200s with this profile's SSID", ph[i].name, rel);
             }
             return 0;
         }
@@ -1579,7 +1579,7 @@ int main(int argc, char **argv) {
         return ULA_EXIT_POLICY;
     }
 
-    char why[256] = "";
+    char why[512] = "";
     if (!validate_content(etc_target, tmpl_buf, tlen, why, sizeof(why))) {
         fprintf(stderr, "SECURITY_DENY: content rejected for %s (%s)\n", rel, why);
         return ULA_EXIT_POLICY;
