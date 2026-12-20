@@ -138,11 +138,11 @@ func TestDiscoverSourceHostsFollowsAptMirrorLists(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(etc, "apt", "sources.list"), []byte(
 		"deb mirror+https://lists.example.com/ubuntu.txt noble main\n"+
 			"deb mirror://mirrors.example.io/mirrors.txt noble main\n"+
-			"deb mirror+file:///home/x/evil.list noble main\n"+
-			"deb mirror+file:///etc/../home/x/evil.list noble main\n"), 0o644)
+			"deb mirror+file:///var/x/evil.list noble main\n"+
+			"deb mirror+file:///etc/../var/x/evil.list noble main\n"), 0o644)
 	// Where a reader without the /etc/ check would look for them.
-	_ = os.MkdirAll(filepath.Join(etc, "home", "x"), 0o755)
-	_ = os.WriteFile(filepath.Join(etc, "home", "x", "evil.list"), []byte("https://evil.example/\n"), 0o644)
+	_ = os.MkdirAll(filepath.Join(etc, "var", "x"), 0o755)
+	_ = os.WriteFile(filepath.Join(etc, "var", "x", "evil.list"), []byte("https://evil.example/\n"), 0o644)
 	got := DiscoverSourceHosts(etc)
 	for _, h := range []string{"deb.debian.org", "ftp.example.org", "security.example.net", "lists.example.com", "mirrors.example.io"} {
 		if !got[h] {
