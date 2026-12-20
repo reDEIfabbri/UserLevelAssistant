@@ -36,4 +36,16 @@ func TestInternalSecretNamesCannotBeBound(t *testing.T) {
 	if got := d.InternalSecretNames(); len(got) != 1 || got[0] != "openai_api_key" {
 		t.Fatalf("InternalSecretNames = %v", got)
 	}
+
+	// A binding made before internal names were refused is dropped at startup.
+	if err := dlp.SaveBindings(dlp.BindingsPath(d.vaultPath), []dlp.Binding{
+		{Name: "openai_api_key", Target: "wpa_supplicant.conf", SSID: "Home"},
+		{Name: "wifi_psk", Target: "wpa_supplicant.conf", SSID: "Home"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d.dropInternalBindings()
+	if bs := d.SecretBindings(); len(bs) != 1 || bs[0].Name != "wifi_psk" {
+		t.Fatalf("after dropInternalBindings: %+v", bs)
+	}
 }

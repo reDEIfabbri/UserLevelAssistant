@@ -498,6 +498,7 @@ func newDaemon(cfg DaemonConfig) (*Daemon, error) {
 		workerPending:  make(map[string]chan workerExecResult),
 	}
 	d.loadFetchLedger()
+	d.dropInternalBindings()
 	for id, rec := range st.Tasks {
 		if rec == nil {
 			continue
@@ -935,6 +936,18 @@ func isInternalSecretName(n string) bool {
 		}
 	}
 	return false
+}
+
+// dropInternalBindings removes bindings of internal secrets made before
+// binding them was refused, so ula-etc-patch can never inject an LLM key.
+func (d *Daemon) dropInternalBindings() {
+	for _, b := range d.SecretBindings() {
+		if isInternalSecretName(b.Name) {
+			if n, err := d.UnbindSecret(b.Name, b.Target); err == nil && n > 0 {
+				log.Printf("removed binding of internal secret %s (target %s): LLM credentials are never written to /etc", b.Name, b.Target)
+			}
+		}
+	}
 }
 
 // InternalSecretNames lists the stored secrets that ulad uses itself (see
