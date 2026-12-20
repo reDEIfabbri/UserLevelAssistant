@@ -107,6 +107,7 @@ stage_tree() {
     run_cmd install -m 0644 "$SRC_DIR/configs/90-ula.rules.polkit" "$ROOT/etc/polkit-1/rules.d/90-ula.rules"
     run_cmd install -m 0644 "$SRC_DIR/configs/90-ula.rules.udev" "$ROOT/etc/udev/rules.d/90-ula.rules"
     run_cmd install -m 0644 "$SRC_DIR/configs/90-ula-egress.nft" "$ROOT/etc/nftables.d/90-ula-egress.nft"
+    run_cmd install -m 0644 "$SRC_DIR/configs/91-ula-l2-egress.nft" "$ROOT/etc/nftables.d/91-ula-l2-egress.nft"
     run_cmd install -m 0644 "$SRC_DIR/configs/ulad.service" "$ROOT/etc/systemd/system/ulad.service"
     run_cmd install -m 0644 "$SRC_DIR/configs/ula-worker.service" "$ROOT/etc/systemd/system/ula-worker.service"
     run_cmd install -m 0644 "$SRC_DIR/configs/ula-tierc-broker.service" "$ROOT/etc/systemd/system/ula-tierc-broker.service"

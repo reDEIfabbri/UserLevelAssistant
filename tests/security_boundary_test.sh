@@ -48,6 +48,7 @@ CONFIG_FILES=(
     configs/90-ula.rules.polkit
     configs/90-ula.rules.udev
     configs/90-ula-egress.nft
+    configs/91-ula-l2-egress.nft
     configs/ulad.service
     configs/ula-worker.service
     configs/ula-worker.slice
@@ -203,6 +204,33 @@ assert_exit 3 "ula-fs blocks hardlink to /etc/shadow" env ULA_FS_WRITE_ROOT="$WO
 assert_exit 3 "ula-svc blocks sshd.service" "$LIBEXEC_DIR/ula-svc" restart sshd.service
 assert_exit 3 "ula-svc blocks ulad.service" "$LIBEXEC_DIR/ula-svc" stop ulad.service
 assert_exit 3 "ula-svc blocks nftables.service" "$LIBEXEC_DIR/ula-svc" stop nftables.service
+
+# Layer 4b: 91-ula-l2-egress.nft, loaded into a throwaway user+network
+# namespace ("ula" -> UID 0, which is us there), must let only ARP, LLDP and
+# DHCPDISCOVER frames out, with and without PACKET_QDISC_BYPASS.
+if grep -q 'ExecStartPre=-+/usr/sbin/nft -f /etc/nftables.d/91-ula-l2-egress.nft' "$ROOT_DIR/configs/ula-worker.service" && \
+   grep -q 'devices = { "\*" }' "$ROOT_DIR/configs/91-ula-l2-egress.nft" && \
+   grep -q 'meta skuid != "ula" accept' "$ROOT_DIR/configs/91-ula-l2-egress.nft" && \
+   grep -q '91-ula-l2-egress.nft' "$ROOT_DIR/scripts/install.sh"; then
+    pass "91-ula-l2-egress.nft is installed and loaded (non-fatal) by ula-worker.service"
+else
+    fail "91-ula-l2-egress.nft wiring" "unit, installer or ruleset changed"
+fi
+if command -v nft >/dev/null 2>&1 && command -v ip >/dev/null 2>&1 && unshare -rn true 2>/dev/null; then
+    sed 's/meta skuid != "ula"/meta skuid != 0/' "$ROOT_DIR/configs/91-ula-l2-egress.nft" > "$WORK_DIR/l2.nft"
+    L2_OUT="$(unshare -rn sh -c '
+        ip link set lo up && nft -f "$1" && ip link add va type veth peer name vb && ip link set va up && ip link set vb up && python3 "$2"
+    ' sh "$WORK_DIR/l2.nft" "$ROOT_DIR/tests/lib/l2_frames.py" 2>&1 || true)"
+    if [[ "$L2_OUT" == *"received: ['arp___', 'byp___', 'disc__', 'lldp__']"* ]]; then
+        pass "link-layer egress: only ARP, LLDP and DHCPDISCOVER leave (IPv4/IPv6/VLAN/DHCPREQUEST/server replies dropped, bypass too)"
+    elif [[ "$L2_OUT" == *"Error"* || "$L2_OUT" == *"Operation not supported"* || "$L2_OUT" == *"No such file"* ]]; then
+        echo "  (skipping link-layer egress behaviour: this kernel/nft cannot load the netdev egress table: $(echo "$L2_OUT" | head -n1))"
+    else
+        fail "link-layer egress behaviour" "$L2_OUT"
+    fi
+else
+    echo "  (skipping link-layer egress behaviour: needs nft, ip and unprivileged user namespaces)"
+fi
 
 echo "demo_psk=secret" > "$WORK_DIR/vault"
 echo "k={{ULA_SECRET:demo_psk}}" > "$WORK_DIR/tmpl"

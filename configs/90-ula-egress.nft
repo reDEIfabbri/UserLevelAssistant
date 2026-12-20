@@ -38,8 +38,9 @@
 # must be filtered here, not in ula-net-diag). Packets the kernel sends
 # itself (neighbour discovery, ARP, replies to inbound pings) have no socket
 # owner and are not matched.
-# Not covered: AF_PACKET frames bypass these hooks; they need CAP_NET_RAW,
-# which UID ula only has inside ula-net-diag, and stay on the local link.
+# Not covered here: AF_PACKET frames bypass these hooks; they need CAP_NET_RAW,
+# which UID ula only has inside ula-net-diag. 91-ula-l2-egress.nft limits
+# them to ARP, LLDP and DHCPDISCOVER.
 #
 # ulad fetch proxy (127.0.0.1:3142, [fetch] in /etc/ula/config.toml): placed
 # AFTER the skuid "ula" drop, so only non-ula processes in the slice (root

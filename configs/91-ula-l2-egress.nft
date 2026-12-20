@@ -1,0 +1,45 @@
+#!/usr/sbin/nft -f
+# /etc/nftables.d/91-ula-l2-egress.nft
+#
+# Layer 4b: link-layer egress for the AI worker user. AF_PACKET frames do
+# not pass the inet hooks of 90-ula-egress.nft, so a packet socket could send
+# any frame, including IP packets addressed straight to the gateway's MAC.
+# UID ula has CAP_NET_RAW only inside ula-net-diag, whose arp, dhcp-probe and
+# lldp subcommands need it; this table makes the kernel enforce what those
+# may send, instead of trusting the helper's code alone:
+#   - ARP (ether type 0x0806)
+#   - LLDP (ether type 0x88cc)
+#   - DHCPDISCOVER: IPv4 UDP 0.0.0.0:68 -> 255.255.255.255:67, BOOTREQUEST
+#     (op 1), DHCP option 53 = 1 as the first option (UDP payload offset 240;
+#     ula-net-diag always writes it first). DHCPREQUEST, other sources and
+#     server-side messages are dropped, so a probe can never take a lease.
+# Everything else from a socket owned by "ula" is dropped, including VLAN-
+# tagged frames and IPv6. Kernel-generated frames (ARP, neighbour discovery)
+# have no socket owner and are not matched; other users are not affected.
+#
+# netdev egress hooks are per interface; devices = { "*" } covers every
+# interface, including ones that appear later (USB Wi-Fi, docks). Needs
+# Linux >= 5.16 (egress hook) and a kernel/nft with wildcard device names.
+# Checked on Linux 7.2: frames are dropped with or without
+# PACKET_QDISC_BYPASS, and the sender's send() fails with ENOBUFS;
+# ula-net-diag uses that as a self-test before probing and refuses
+# (exit 4) when a frame that must be dropped is sent.
+#
+# Loaded by ula-worker.service on every start, after 90-ula-egress.nft.
+# Not fatal: on kernels that cannot load it the worker still starts, and
+# ula-net-diag's link-layer probes stay unavailable.
+
+table netdev ula_l2_egress
+delete table netdev ula_l2_egress
+
+table netdev ula_l2_egress {
+    chain worker_frames {
+        type filter hook egress devices = { "*" } priority filter; policy accept;
+
+        meta skuid != "ula" accept
+        ether type arp accept
+        ether type 0x88cc accept
+        ether type ip ip saddr 0.0.0.0 ip daddr 255.255.255.255 ip protocol udp udp sport 68 udp dport 67 @th,64,8 1 @th,1984,24 0x350101 accept
+        counter drop
+    }
+}
