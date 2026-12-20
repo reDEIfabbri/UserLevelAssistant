@@ -262,6 +262,30 @@ Linux Tier B relies on `setcap` and setgid: privilege attached to **one binary**
 | macOS | setuid root is the only per-binary privilege; `sandbox_init` (Seatbelt) is deprecated but works | Prefer unprivileged probes (`ioreg`, `system_profiler`, `log show` as `ula`). Anything needing root becomes a broker verb (no approval needed for read-only verbs, matching Linux Tier B). |
 | Windows | privileges live on **tokens**, not binaries; a privilege on `ula`'s token is usable by every process `ula` starts | No privilege on the `ula` token beyond the defaults. Tier B = typed verbs on a **second service** (`ula-tierb-svc`, its own virtual account, holding only the privileges its verbs need, e.g. `SeSystemtimePrivilege`), callable by `ula` without approval, with the same verb-level checks as the Linux helpers (forward-only clock step and cap in code, because the privilege itself cannot be limited). |
 
+Windows, continued: some Tier B needs are **administrator-only** and no narrow account can hold them (opening `\\.\PhysicalDriveN`, PnP restart or disable of a device, adapter enable/disable, `Mount-DiskImage`, reading `C:\Windows\Minidump`). These become typed verbs on `ulad-svc` (LocalSystem), callable by `ula` **without approval** for Tier B verbs, exactly as `ula-tierb-svc` verbs are. Each verb keeps the Linux helper's invariant in code (read-only IOCTL codes only, HID classes refused, physical adapters only, …). A Tier C need stays a Tier C verb with its approval.
+
+Per-helper assignment (the macOS and Windows rows of each `plans/specs/02_tier_b/*.md` say the same, C14):
+
+| Helper | macOS | Windows |
+| :--- | :--- | :--- |
+| av-diag, dmesg, dmi-acpi, fs-diag, gpu-diag, input-diag, journal, pci-diag | `ula` | `ula` |
+| net-diag | `ula` (ICMP limited by Seatbelt, §4.12) | `ula` (WFP filters, §4.6) |
+| uinput | `ula`, own Aqua session (§4.11) | `ula`, own session/desktop |
+| rt-test | `ula` | `ula`, MMCSS only (no `SeIncreaseBasePriorityPrivilege`) |
+| kmod | `ula` reads; loading = Tier C broker verb | as in spec |
+| fw-diag | broker verb `fw-rules` | `ula` |
+| power-thermal | broker verb `power-summary` | `ula` |
+| proc-diag | broker verb `proc-holders` | `ula` (Restart Manager) |
+| sock-diag | broker verb `sock-list` | `ula` |
+| svc | broker verb `svc` (allowlist, refuses sshd/ULA) | `ula` via installer-set per-service DACLs |
+| time-ctl | broker verb `time-sync` (forward-only cap in verb) | `ula-tierb-svc` |
+| usb-ctl | broker verb `usb-reset` (refuses HID, mounted disks) | `ulad-svc` verb `usb-restart` |
+| crash-irq-diag | `ula`; panic headers = broker verb `crash-list` | `ula`; minidump headers = `ulad-svc` verb `minidump-headers` |
+| net-ctl | `ula` reads; changes = broker verb `net-ctl` | `ula`; adapter on/off = `ulad-svc` verb `net-adapter` |
+| bt-ctl | `ula` status; no power toggle | `ula` status; radio on/off = `ulad-svc` verb `bt-radio` |
+| smart-diag | `ula` (status only) | `ulad-svc` verb `smart` |
+| mount-ctl | broker verb `mount-ctl` (Tier C, as Linux) | `ulad-svc` verb `mount-ctl` (Tier C, as Linux) |
+
 ### 4.10 Things that port unchanged
 
 These live in the Go core and need no platform work beyond paths:
@@ -331,7 +355,7 @@ The PAL rule for them: a platform backend that is not implemented returns exit `
 
 ## 5. Contradictions in the current platform docs (to fix)
 
-Found while deriving §4. C1–C13 are fixed in the specs (2026-12-19, together with this plan); C14 is open.
+Found while deriving §4. C1–C13 are fixed in the specs (2026-12-19, together with this plan); C14 is fixed (2026-12-20).
 
 | # | Where | Problem | Fix (status) |
 | :--- | :--- | :--- | :--- |
@@ -348,7 +372,7 @@ Found while deriving §4. C1–C13 are fixed in the specs (2026-12-19, together 
 | C11 | `ARCHITECTURE.md` §10 macOS, `ulad-svc.md` §7 | `SMJobBless` | `SMAppService` or installer-placed `launchd` plist |
 | C12 | `ula.md` Windows row | `\\.\pipe\ula-operator` "Administrators only", while Linux uses group `ula-operator` | local group `ula-operators` in the pipe DACL, plus a token check |
 | C13 | `ARCHITECTURE.md` §10 package row | `brew install` as the macOS package path. Homebrew refuses root, so if `ula` owns the brew prefix the AI can replace programs the human runs. | brew prefix owned by a separate account driven only by the broker, or `.pkg` installs only (§4.4) |
-| C14 | Tier B PAL rows in `plans/specs/02_tier_b/*` | macOS/Windows rows list raw tools (`hdiutil attach`, `Enable-NetAdapter`, …) without saying which account runs them | each row names the account and invariant per §4.9 (**open**: `ula-proc-diag`, `ula-sock-diag`, `ula-time-ctl`, `ula-fw-diag`, `ula-usb-ctl` macOS rows say "XPC helper" without an account) |
+| C14 | Tier B PAL rows in `plans/specs/02_tier_b/*` | macOS/Windows rows list raw tools (`hdiutil attach`, `Enable-NetAdapter`, …) without saying which account runs them | each row names the account and invariant per §4.9 (fixed 2026-12-20; summary table in §4.9) |
 
 ## 6. Groundwork on Linux (no behaviour change; can be done any time)
 

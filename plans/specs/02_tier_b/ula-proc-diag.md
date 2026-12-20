@@ -76,8 +76,8 @@ ula-proc-diag --psi [<cgroup-path-under-/sys/fs/cgroup>]
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-proc-diag` (unprivileged `/proc/locks` + PSI; `--holders` via a directory-only scanner child holding `CAP_SYS_PTRACE` + `CAP_DAC_READ_SEARCH`) |
 | **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-proc-diag` helper (`cmd /usr/local/libexec/ula/ula-proc-diag`), which validates the whitelisted path and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `fstat` (FreeBSD `fstat -f`); no `procstat -k` |
-| **macOS** | Narrow XPC helper running `lsof <whitelisted-path>` |
-| **Windows** | Restart Manager API (`RmGetList` on locked files/devices without `PROCESS_VM_READ`) |
+| **macOS** | Broker verb `proc-holders` (`ula-tierc-broker`, root, read-only, no approval; fixed argv, output parsed and capped like Linux): `lsof` on an allowlisted path (same allowlist as Linux): which processes hold it; seeing other users' processes needs root |
+| **Windows** | As `ula`, no privilege: Restart Manager (`RmGetList`) on allowlisted files/devices: process names and IDs only, no `PROCESS_VM_READ` |
 
 ## 8. Verification & Security Test Cases
 

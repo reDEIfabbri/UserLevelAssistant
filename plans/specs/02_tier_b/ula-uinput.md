@@ -53,8 +53,8 @@ ula-uinput type|key ...   # always POLICY_DENY (exit 3): pointer-only
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-uinput` (`setgid ula-uinput` + `ffff:0099` `ID_SEAT=seat-ula`) |
 | **FreeBSD / OpenBSD** | `evdev`/`uinput` (`cuse`) virtual seat or X11 `XTEST` fallback |
-| **macOS** | `:99` XQuartz `XTEST`/`XWarpPointer` (or `CGEventPost` `kCGHIDEventTap` inside optional background Aqua CGSession) |
-| **Windows** | Child RDP virtual input channel (W1) or `SendInput` inside `WinSta0\UlaDesktop` (W2) |
+| **macOS** | As `ula`, no privilege: `:99` XQuartz `XTEST`/`XWarpPointer`, or `CGEventPost` in `ula`'s own Aqua session (`plans/CROSS_PLATFORM_PLAN.md` §4.11; Accessibility TCC granted to that session's input helper only) |
+| **Windows** | As `ula`, no privilege, in its own session: child RDP virtual input channel (W1) or `SendInput` on `WinSta0\UlaDesktop` (W2) |
 
 ## 8. Verification & Security Test Cases
 

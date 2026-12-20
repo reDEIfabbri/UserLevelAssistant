@@ -49,8 +49,8 @@ ula-smart-diag --device </dev/sdX|/dev/nvmeN> [--health] [--attributes] [--error
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-smart-diag` (`cap_sys_rawio=ep` + ioctl/`seccomp` allowlist) |
 | **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-smart-diag` helper (`cmd /usr/local/libexec/ula/ula-smart-diag`), which validates the device node and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `smartctl -H -A` / `nvmecontrol logpage` |
-| **macOS** | Unprivileged `diskutil info` / `IOATASMARTInterface` read-only status |
-| **Windows** | `DeviceIoControl(IOCTL_STORAGE_QUERY_PROPERTY / SMART_RCV_DRIVE_DATA)` read-only |
+| **macOS** | As `ula`, no privilege: `diskutil info` (SMART status only). Attribute tables are not offered (verify on a Mac whether `IOATASMARTInterface` is reachable without root) |
+| **Windows** | `ulad-svc` verb `smart` (LocalSystem; no approval, like Linux Tier B; needs administrator rights that no narrower account can hold, see `plans/CROSS_PLATFORM_PLAN.md` §4.9): `DeviceIoControl` with `IOCTL_STORAGE_QUERY_PROPERTY` / `SMART_RCV_DRIVE_DATA` only, on a disk named by number (opening `\\.\PhysicalDriveN` needs administrator rights) |
 
 ## 8. Verification & Security Test Cases
 

@@ -47,8 +47,8 @@ ula-rt-test ioprio <pid> <be:0..7|idle>
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-rt-test` (`cap_sys_nice=ep` + `rtprio <= 80` + `RLIMIT_RTTIME`) |
 | **FreeBSD / OpenBSD** | `rtprio` within `mac_priority` / `rctl` bounded policy |
-| **macOS** | Unprivileged `pthread_set_qos_class_self_np` / CoreAudio time-constraint thread probe |
-| **Windows** | Non-admin `SeIncreaseBasePriorityPrivilege` / MMCSS `AvSetMmThreadCharacteristicsW("Pro Audio")` |
+| **macOS** | As `ula`, no privilege: `pthread_set_qos_class_self_np` / CoreAudio time-constraint thread probe |
+| **Windows** | As `ula`, no privilege: MMCSS `AvSetMmThreadCharacteristicsW("Pro Audio")` (needs no privilege). `SeIncreaseBasePriorityPrivilege` is not on the `ula` token (`plans/CROSS_PLATFORM_PLAN.md` §4.9, I16) |
 
 ## 8. Verification & Security Test Cases
 

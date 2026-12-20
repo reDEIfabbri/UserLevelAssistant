@@ -49,8 +49,8 @@ ula-power-thermal --aspm <default|performance|powersave|powersupersave>
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-power-thermal` (RO MSR + whitelisted sysfs + Landlock) |
 | **FreeBSD / OpenBSD** | Read-only `sysctl hw.acpi.thermal.*`, `dev.cpu.*.freq`; `hw.setperf` writes via a `doas` rule pinned to the `ula-power-thermal` helper (`cmd /usr/local/libexec/ula/ula-power-thermal`), which validates the governor value and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule (a raw `sysctl` rule could set any OID) |
-| **macOS** | Unprivileged `powermetrics` (narrow XPC read-only thermal/CPU summary) |
-| **Windows** | `powercfg /getactivescheme` / `CallNtPowerInformation` (non-admin thermal/power scheme queries) |
+| **macOS** | Broker verb `power-summary` (`ula-tierc-broker`, root, read-only, no approval; fixed argv, output parsed and capped like Linux): one `powermetrics -n 1` sample with fixed samplers (thermal, cpu_power); `powermetrics` needs root |
+| **Windows** | As `ula`, no privilege: `powercfg /getactivescheme` / `CallNtPowerInformation` |
 
 ## 8. Verification & Security Test Cases
 

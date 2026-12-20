@@ -52,8 +52,8 @@ ula-usb-ctl rebind <bus-port> <driver>
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-usb-ctl` (`cap_dac_override=ep` + Landlock `/dev/bus/usb` & `/sys/bus/usb`) |
 | **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-usb-ctl` helper (`cmd /usr/local/libexec/ula/ula-usb-ctl`), which validates the `ugenX.Y` node (refusing `ukbd`/`ums` HID nodes) and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `usbconfig reset` / `power_on` |
-| **macOS** | Narrow XPC helper calling `IOUSBHostDevice::reset` (excluding `IOHIDDevice`) |
-| **Windows** | Scoped PnP `SetupDiCallClassInstaller(DIF_PROPERTYCHANGE)` restart excluding HID (`GUID_DEVCLASS_KEYBOARD`/`MOUSE`) and mounted disk volumes |
+| **macOS** | Broker verb `usb-reset` (`ula-tierc-broker`, root, no approval; fixed argv, output parsed and capped like Linux): `IOUSBHostDevice` reset of a device named by location ID; refuses HID devices and disks with mounted volumes (resetting needs root) |
+| **Windows** | `ulad-svc` verb `usb-restart` (LocalSystem; no approval, like Linux Tier B; needs administrator rights that no narrower account can hold, see `plans/CROSS_PLATFORM_PLAN.md` §4.9): PnP restart (`DIF_PROPERTYCHANGE`) of a device named by instance ID; refuses keyboard/mouse/HID classes and disks with mounted volumes |
 
 ## 8. Verification & Security Test Cases
 

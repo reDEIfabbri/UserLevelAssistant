@@ -45,8 +45,8 @@ ula-gpu-diag --card <0..7> [--clocks | --edid | --hangcheck | --framebuffer]
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-gpu-diag` (`cap_dac_read_search=ep` + Landlock RO `/sys/kernel/debug/dri`) |
 | **FreeBSD / OpenBSD** | `drm` sysctls (`dev.drm.*`, `hw.dri.*`) and `/sys/class/drm` equivalents |
-| **macOS** | Unprivileged `ioreg -r -c IOPCIDevice` / `system_profiler SPDisplaysDataType` |
-| **Windows** | Read-only DXGI / `Win32_VideoController` / WDDM TDR event log queries |
+| **macOS** | As `ula`, no privilege: `ioreg -r -c IOPCIDevice` / `system_profiler SPDisplaysDataType` |
+| **Windows** | As `ula`, no privilege: DXGI / `Win32_VideoController` / WDDM TDR events from the `System` channel |
 
 ## 8. Verification & Security Test Cases
 

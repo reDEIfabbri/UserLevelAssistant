@@ -50,8 +50,8 @@ ula-fs-diag --lvm
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-fs-diag` (`cap_dac_read_search=ep` + `<= 1 MiB` metadata offset filter) |
 | **FreeBSD / OpenBSD** | `gpart show` / `zpool status` + `doas` rule pinned to the `ula-fs-diag` helper (`cmd /usr/local/libexec/ula/ula-fs-diag`), which validates the unmounted device and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `dumpfs -m` (superblock header summary only) |
-| **macOS** | Unprivileged `diskutil info` / `diskutil apfs list` |
-| **Windows** | Read-only `Get-Volume` / `Get-Partition` / `Get-PhysicalDisk` WMI/Storage queries |
+| **macOS** | As `ula`, no privilege: `diskutil info` / `diskutil apfs list` |
+| **Windows** | As `ula`, no privilege: `Get-Volume` / `Get-Partition` / `Get-PhysicalDisk` storage queries; properties that need administrator rights are left out |
 
 ## 8. Verification & Security Test Cases
 

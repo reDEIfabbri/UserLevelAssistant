@@ -53,8 +53,8 @@ ula-journal --kernel [--boot <0|-1>] [--lines <1..200>]
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-journal` (`2750 root:systemd-journal` + ACL + `sd_journal` filter) |
 | **FreeBSD / OpenBSD** | Filtered `/var/log/messages` / `daemon.log` reader (strictly excluding `auth.log`/`security`) |
-| **macOS** | Unprivileged `log show --predicate` excluding `com.apple.Authorization`/`sshd`/`sudo` subsystems |
-| **Windows** | Non-admin Event Log reader querying `Application` & `System` channels (`Security` channel explicitly ACL-denied) |
+| **macOS** | As `ula`, no privilege: `log show --predicate` excluding `com.apple.Authorization`/`sshd`/`sudo` subsystems |
+| **Windows** | As `ula`, no privilege: Event Log reader for the `Application` and `System` channels (`Security` needs administrators or Event Log Readers; `ula` is in neither) |
 
 ## 8. Verification & Security Test Cases
 

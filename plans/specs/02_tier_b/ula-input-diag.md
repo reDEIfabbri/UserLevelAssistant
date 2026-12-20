@@ -69,8 +69,8 @@ ula-input-diag --device </dev/input/eventN> [--bits] [--props] [--abs]
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-input-diag` (`2750 root:input` + ACL; open, drop `egid`, then ioctl-only `seccomp-bpf` with no read-type syscalls) |
 | **FreeBSD / OpenBSD** | `sysctl kern.evdev.input.*` / `usbhidctl -r` (report descriptor only) |
-| **macOS** | Unprivileged `ioreg -r -c IOHIDDevice` (HID descriptors only; Input Monitoring TCC not granted) |
-| **Windows** | `GetRawInputDeviceList` + `GetRawInputDeviceInfoW(RIDI_DEVICEINFO)` (metadata only, no message hook) |
+| **macOS** | As `ula`, no privilege: `ioreg -r -c IOHIDDevice` (HID descriptors only; Input Monitoring TCC is never granted) |
+| **Windows** | As `ula`, no privilege: `GetRawInputDeviceList` + `GetRawInputDeviceInfoW(RIDI_DEVICEINFO)` in `ula`'s own session (metadata only, no message hook) |
 
 ## 8. Verification & Security Test Cases
 

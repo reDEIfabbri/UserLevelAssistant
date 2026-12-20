@@ -48,8 +48,8 @@ ula-pci-diag --all [--summary]
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-pci-diag` (`cap_sys_rawio=ep` + Landlock RO `/sys/bus/pci/devices`) |
 | **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-pci-diag` helper (`cmd /usr/local/libexec/ula/ula-pci-diag`), which validates the `pciN:...` selector and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `pciconf -lc <dev>` (read-only) |
-| **macOS** | Unprivileged `ioreg -r -c IOPCIDevice -l` |
-| **Windows** | Read-only PnP / SetupAPI (`CM_Get_DevNode_Registry_Property`, PCI Express capability properties) |
+| **macOS** | As `ula`, no privilege: `ioreg -r -c IOPCIDevice -l` |
+| **Windows** | As `ula`, no privilege: PnP / SetupAPI reads (`CM_Get_DevNode_Registry_Property`, PCI Express capability properties) |
 
 ## 8. Verification & Security Test Cases
 

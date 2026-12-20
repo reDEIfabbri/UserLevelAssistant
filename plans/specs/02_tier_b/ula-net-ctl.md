@@ -56,8 +56,8 @@ ula-net-ctl sysctl-test <whitelisted-key> <value>
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-net-ctl` (`cap_net_admin=ep` + `seccomp` blocking `NETLINK_NETFILTER`) |
 | **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-net-ctl` helper (`cmd /usr/local/libexec/ula/ula-net-ctl`), which validates the interface name and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `ifconfig <iface> up/down/scan` (a raw `ifconfig` rule could change addresses and routes; `pfctl` is never reachable) |
-| **macOS** | Unprivileged `networksetup` / `wdutil` / `airport` scan without firewall privileges |
-| **Windows** | Scoped `NetCfg` / `Enable-NetAdapter` / `netsh wlan show networks` without WFP modification |
+| **macOS** | As `ula`, no privilege: reads (`networksetup -listallhardwareports`, `wdutil info`, scans). Changes (Wi-Fi power, joining a saved network) need an administrator: Broker verb `net-ctl` (`ula-tierc-broker`, root, no approval; fixed argv, output parsed and capped like Linux): same verb allowlist as Linux; no firewall or routing changes |
+| **Windows** | As `ula`, no privilege: `netsh wlan show networks` and joining a saved profile. Adapter enable/disable: `ulad-svc` verb `net-adapter` (LocalSystem; no approval, like Linux Tier B; needs administrator rights that no narrower account can hold, see `plans/CROSS_PLATFORM_PLAN.md` §4.9): `Enable-NetAdapter` / `Disable-NetAdapter` on physical adapters only; no WFP or route changes |
 
 ## 8. Verification & Security Test Cases
 

@@ -49,8 +49,8 @@ ula-sock-diag [--listen | --all] [--tcp] [--udp] [--unix] [--port <1..65535>]
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-sock-diag` (`/proc/net/*` + directory-only scanner child holding `CAP_SYS_PTRACE` + `CAP_DAC_READ_SEARCH`; parent capability-free under Landlock) |
 | **FreeBSD / OpenBSD** | Unprivileged `sockstat -l`, or a `doas` rule pinned to `cmd /usr/bin/sockstat args -l` for other users' sockets |
-| **macOS** | Scoped XPC helper running `lsof -i -P -n` (metadata only) |
-| **Windows** | `GetExtendedTcpTable` / `GetExtendedUdpTable` + `QueryFullProcessImageNameW` (non-admin Win32 IP Helper API) |
+| **macOS** | Broker verb `sock-list` (`ula-tierc-broker`, root, read-only, no approval; fixed argv, output parsed and capped like Linux): `lsof -i -P -n` (metadata only: protocol, ports, process name; listing other users' sockets needs root) |
+| **Windows** | As `ula`, no privilege: `GetExtendedTcpTable` / `GetExtendedUdpTable` + `QueryFullProcessImageNameW` with `PROCESS_QUERY_LIMITED_INFORMATION` |
 
 ## 8. Verification & Security Test Cases
 

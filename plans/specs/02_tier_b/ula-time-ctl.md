@@ -50,7 +50,7 @@ ula-time-ctl --step-to-floor                         # no hint: step to the know
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-time-ctl` (`cap_sys_time=ep` + forward-only check + Landlock) |
 | **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-time-ctl` helper (`cmd /usr/local/libexec/ula/ula-time-ctl`), which validates the forward-only step against an NTP source and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule before `ntpdate` / `rdate` (a raw rule could set any time) |
-| **macOS** | `sntp -sS` / `systemsetup` time-sync XPC helper (forward-only validated) |
+| **macOS** | Broker verb `time-sync` (`ula-tierc-broker`, root, no approval; fixed argv, output parsed and capped like Linux): `sntp -sS <configured server>` with the forward-only step cap checked in the verb, as on Linux (setting the clock needs root) |
 | **Windows** | Verb on the Tier B service `ula-tierb-svc` (its own virtual account holds `SeSystemtimePrivilege`; the `ula` token does not): `w32tm /resync`, or a forward step checked in the verb against the same cap as Linux. The privilege itself cannot be limited to forward steps; see `plans/CROSS_PLATFORM_PLAN.md` §4.9 |
 
 ## 8. Verification & Security Test Cases

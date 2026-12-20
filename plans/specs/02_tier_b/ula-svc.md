@@ -55,8 +55,8 @@ ula-svc daemon-reload [--dry-run]
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-svc` (`org.freedesktop.systemd1` + Polkit unit allowlist) |
 | **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-svc` helper (`cmd /usr/local/libexec/ula/ula-svc`), which validates the unit against the same managed-unit list as Linux polkit and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs `service <unit> ...` / `rcctl`; `pf`, `sshd` and `ulad` are excluded |
-| **macOS** | Scoped `launchctl` helper excluding `com.openssh.sshd` and `org.ula.ulad` |
-| **Windows** | Non-admin Service Control Manager (`OpenServiceW` ACL granted to `ula` strictly for target service, excluding `WinDefend`, `MpsSvc`, `ulad`, `ulad-svc`) |
+| **macOS** | Broker verb `svc` (`ula-tierc-broker`, root, no approval; fixed argv, output parsed and capped like Linux): `launchctl kickstart -k` / `bootout` / `bootstrap` on allowlisted labels only; refuses `com.openssh.sshd` and `org.ula.*` (same lists as the Linux polkit rule) |
+| **Windows** | As `ula`, through per-service DACLs set by the installer: `SERVICE_START`/`SERVICE_STOP` granted to `ula` on allowlisted services only; never on `WinDefend`, `MpsSvc`, `ulad`, `ulad-svc`, `ula-tierb-svc` |
 
 ## 8. Verification & Security Test Cases
 

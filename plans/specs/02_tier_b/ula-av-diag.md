@@ -67,8 +67,8 @@ ula-av-diag cam [--dev <0..63>]
 | **Linux** | `/usr/local/libexec/ula/ula-av-diag` (`cap_dac_read_search` + Landlock per-file device rules + phase-2 ioctl-only `seccomp-bpf`) |
 | **FreeBSD** | `/dev/sndstat` text (world-readable) and `mixer(8)` read-only via `/dev/mixer*` ioctls; no `/dev/dsp*` access |
 | **OpenBSD** | `sndioctl -n` read-only listing through `sndiod`; no `audio(4)` device access |
-| **macOS** | CoreAudio device/property enumeration only; TCC microphone/camera permission is never requested |
-| **Windows** | MMDevice API endpoint state only; no capture endpoint is activated |
+| **macOS** | As `ula`, no privilege: CoreAudio device/property enumeration only; TCC microphone/camera permission is never requested |
+| **Windows** | As `ula`, no privilege: MMDevice API endpoint state only; no capture endpoint is activated |
 
 ## 8. Verification & Security Test Cases
 

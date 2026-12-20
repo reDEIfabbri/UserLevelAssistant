@@ -51,8 +51,8 @@ ula-dmi-acpi --efi-vars [--boot-order]
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-dmi-acpi` (`cap_dac_read_search=ep` + Landlock RO `/sys/firmware`) |
 | **FreeBSD / OpenBSD** | Read-only `kenv smbios.*` + a `doas` rule pinned to `cmd /usr/sbin/acpidump args -t` (exact arguments) |
-| **macOS** | Unprivileged `ioreg -l` (`IOACPIPlatformDevice`, `AppleSMBIOS`) |
-| **Windows** | `GetSystemFirmwareTable('RSMB'/'ACPI', ...)` (non-admin Win32 API) |
+| **macOS** | As `ula`, no privilege: `ioreg -l` (`IOACPIPlatformDevice`, `AppleSMBIOS`) |
+| **Windows** | As `ula`, no privilege: `GetSystemFirmwareTable('RSMB'/'ACPI', ...)` (available to non-administrators) |
 
 ## 8. Verification & Security Test Cases
 

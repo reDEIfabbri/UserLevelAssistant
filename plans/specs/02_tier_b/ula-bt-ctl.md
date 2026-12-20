@@ -50,8 +50,8 @@ ula-bt-ctl scan <hciN> [--timeout <1..15>]
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-bt-ctl` (`AF_BLUETOOTH` + kernel `HCI_FILTER` dropping ACL/SCO) |
 | **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-bt-ctl` helper (`cmd /usr/local/libexec/ula/ula-bt-ctl`), which validates the `ubtN` node and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `hccontrol inquiry` / `reset` |
-| **macOS** | Unprivileged `system_profiler SPBluetoothDataType` + `IOBluetooth` status queries |
-| **Windows** | Win32 `BluetoothFindFirstRadio` / `BluetoothGetRadioInfo` + PnP device disable/enable |
+| **macOS** | As `ula`, no privilege: `system_profiler SPBluetoothDataType` + `IOBluetooth` status. Radio power changes are not offered: there is no public API outside the console user's session (verify on a Mac) |
+| **Windows** | As `ula`, no privilege: `BluetoothFindFirstRadio` / `BluetoothGetRadioInfo` status. Radio disable/enable: `ulad-svc` verb `bt-radio` (LocalSystem; no approval, like Linux Tier B; needs administrator rights that no narrower account can hold, see `plans/CROSS_PLATFORM_PLAN.md` §4.9): PnP disable/enable of the Bluetooth radio device only |
 
 ## 8. Verification & Security Test Cases
 

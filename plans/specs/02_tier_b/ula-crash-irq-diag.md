@@ -48,8 +48,8 @@ ula-crash-irq-diag --irq [<irq-num> | --storms]
 | :--- | :--- |
 | **Linux** | `/usr/local/libexec/ula/ula-crash-irq-diag` (`cap_dac_read_search=ep` + Landlock) |
 | **FreeBSD / OpenBSD** | Read-only `/var/crash/info.*`, `vmstat -i`, `devinfo -r` |
-| **macOS** | `/Library/Logs/DiagnosticReports/*.panic` (read-only), `ioreg` interrupt summary |
-| **Windows** | Scoped Event Log `Kernel-Power` / `WHEA-Logger` + read-only minidump header summary |
+| **macOS** | As `ula`, no privilege: `ioreg` interrupt summary. Panic reports (`/Library/Logs/DiagnosticReports`, not readable by every user): Broker verb `crash-list` (`ula-tierc-broker`, root, read-only, no approval; fixed argv, output parsed and capped like Linux): headers of `*.panic` files only (time, panic string first line, kext list), never the full report |
+| **Windows** | As `ula`, no privilege: `Kernel-Power` / `WHEA-Logger` events from the `System` channel (readable by local users). Minidumps (`C:\Windows\Minidump`, administrators only): `ulad-svc` verb `minidump-headers` (LocalSystem; no approval, like Linux Tier B; needs administrator rights that no narrower account can hold, see `plans/CROSS_PLATFORM_PLAN.md` §4.9): bug-check code, parameters and faulting module from the dump header; never memory contents |
 
 ## 8. Verification & Security Test Cases
 
