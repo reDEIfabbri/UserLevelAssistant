@@ -3,6 +3,8 @@
 !!! warning
     Install ULA only in a dedicated, single-user virtual machine. The installer creates users, groups, systemd services, a polkit rule and firewall rules, and gives the assistant limited root helpers.
 
+    No VM yet? [A test VM on an Arch Linux host](test-vm.md) sets up a suitable Debian 13 VM with libvirt.
+
 ## Requirements
 
 - Debian, Ubuntu or Kali, or Arch, Manjaro or Artix, with systemd and nftables.

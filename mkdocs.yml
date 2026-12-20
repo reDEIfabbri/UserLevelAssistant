@@ -51,6 +51,7 @@ nav:
   - Home: index.md
   - Getting started:
       - Installation: getting-started/installation.md
+      - A test VM: getting-started/test-vm.md
       - Your first task: getting-started/first-task.md
   - Guide:
       - Secrets: guide/secrets.md
