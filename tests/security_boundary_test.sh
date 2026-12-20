@@ -223,13 +223,15 @@ if command -v nft >/dev/null 2>&1 && command -v ip >/dev/null 2>&1 && unshare -r
     ' sh "$WORK_DIR/l2.nft" "$ROOT_DIR/tests/lib/l2_frames.py" 2>&1 || true)"
     if [[ "$L2_OUT" == *"received: ['arp___', 'byp___', 'disc__', 'lldp__']"* ]]; then
         pass "link-layer egress: only ARP, LLDP and DHCPDISCOVER leave (IPv4/IPv6/VLAN/DHCPREQUEST/server replies dropped, bypass too)"
-    elif [[ "$L2_OUT" == *"Error"* || "$L2_OUT" == *"Operation not supported"* || "$L2_OUT" == *"No such file"* ]]; then
+    elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" != "1" && ( "$L2_OUT" == *"Error"* || "$L2_OUT" == *"Operation not supported"* || "$L2_OUT" == *"No such file"* ) ]]; then
         echo "  (skipping link-layer egress behaviour: this kernel/nft cannot load the netdev egress table: $(echo "$L2_OUT" | head -n1))"
     else
         fail "link-layer egress behaviour" "$L2_OUT"
     fi
+elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" == "1" ]]; then
+    fail "link-layer egress behaviour" "ULA_REQUIRE_NETNS_TESTS=1 but nft, ip or unprivileged user namespaces are unavailable"
 else
-    echo "  (skipping link-layer egress behaviour: needs nft, ip and unprivileged user namespaces)"
+    echo "  (skipping link-layer egress behaviour: needs nft, ip and unprivileged user namespaces; set ULA_REQUIRE_NETNS_TESTS=1 to fail instead)"
 fi
 
 echo "demo_psk=secret" > "$WORK_DIR/vault"
