@@ -48,7 +48,9 @@ CONFIG_FILES=(
     configs/90-ula.rules.polkit
     configs/90-ula.rules.udev
     configs/90-ula-egress.nft
-    configs/91-ula-l2-egress.nft
+    configs/ula-l2-egress.nft.in
+    configs/ula-l2-egress.service
+    scripts/ula-l2-egress
     configs/ulad.service
     configs/ula-worker.service
     configs/ula-worker.slice
@@ -205,28 +207,45 @@ assert_exit 3 "ula-svc blocks sshd.service" "$LIBEXEC_DIR/ula-svc" restart sshd.
 assert_exit 3 "ula-svc blocks ulad.service" "$LIBEXEC_DIR/ula-svc" stop ulad.service
 assert_exit 3 "ula-svc blocks nftables.service" "$LIBEXEC_DIR/ula-svc" stop nftables.service
 
-# Layer 4b: 91-ula-l2-egress.nft, loaded into a throwaway user+network
-# namespace ("ula" -> UID 0, which is us there), must let only ARP, LLDP and
-# DHCPDISCOVER frames out, with and without PACKET_QDISC_BYPASS.
-if grep -q 'ExecStartPre=-+/usr/sbin/nft -f /etc/nftables.d/91-ula-l2-egress.nft' "$ROOT_DIR/configs/ula-worker.service" && \
-   grep -q 'devices = { "\*" }' "$ROOT_DIR/configs/91-ula-l2-egress.nft" && \
-   grep -q 'meta skuid != "ula" accept' "$ROOT_DIR/configs/91-ula-l2-egress.nft" && \
-   grep -q '91-ula-l2-egress.nft' "$ROOT_DIR/scripts/install.sh"; then
-    pass "91-ula-l2-egress.nft is installed and loaded (non-fatal) by ula-worker.service"
+# Layer 4b: the link-layer egress table (configs/ula-l2-egress.nft.in, loaded
+# by scripts/ula-l2-egress with an explicit interface list) must let only ARP,
+# LLDP and DHCPDISCOVER frames from the worker user out, with and without
+# PACKET_QDISC_BYPASS. Checked in a throwaway user+network namespace, where
+# UID 0 is us, so "ula" is replaced by 0. A wildcard device list is not used:
+# older kernels load it but attach it to nothing (seen on the CI runners).
+if grep -q 'ExecStartPre=-+/usr/local/libexec/ula/ula-l2-egress' "$ROOT_DIR/configs/ula-worker.service" && \
+   grep -q 'devices = { @ULA_DEVICES@ }' "$ROOT_DIR/configs/ula-l2-egress.nft.in" && \
+   ! grep -q '^[^#]*devices = { "\*" }' "$ROOT_DIR/configs/ula-l2-egress.nft.in" && \
+   grep -q 'meta skuid != "ula" accept' "$ROOT_DIR/configs/ula-l2-egress.nft.in" && \
+   grep -q 'SUBSYSTEM=="net".*SYSTEMD_WANTS}+="ula-l2-egress.service"' "$ROOT_DIR/configs/90-ula.rules.udev" && \
+   grep -q 'ExecStart=/usr/local/libexec/ula/ula-l2-egress' "$ROOT_DIR/configs/ula-l2-egress.service" && \
+   grep -q 'l2-egress.nft.in' "$ROOT_DIR/scripts/install.sh"; then
+    pass "link-layer egress table is installed, loaded (non-fatal) by ula-worker.service and reloaded by udev for new interfaces"
 else
-    fail "91-ula-l2-egress.nft wiring" "unit, installer or ruleset changed"
+    fail "link-layer egress wiring" "unit, udev rule, installer or template changed"
 fi
 if command -v nft >/dev/null 2>&1 && command -v ip >/dev/null 2>&1 && unshare -rn true 2>/dev/null; then
-    sed 's/meta skuid != "ula"/meta skuid != 0/' "$ROOT_DIR/configs/91-ula-l2-egress.nft" > "$WORK_DIR/l2.nft"
+    sed 's/meta skuid != "ula"/meta skuid != 0/' "$ROOT_DIR/configs/ula-l2-egress.nft.in" > "$WORK_DIR/l2.nft.in"
     L2_OUT="$(unshare -rn sh -c '
-        ip link set lo up && nft -f "$1" && ip link add va type veth peer name vb && ip link set va up && ip link set vb up && python3 "$2"
-    ' sh "$WORK_DIR/l2.nft" "$ROOT_DIR/tests/lib/l2_frames.py" 2>&1 || true)"
-    if [[ "$L2_OUT" == *"received: ['arp___', 'byp___', 'disc__', 'lldp__']"* ]]; then
-        pass "link-layer egress: only ARP, LLDP and DHCPDISCOVER leave (IPv4/IPv6/VLAN/DHCPREQUEST/server replies dropped, bypass too)"
+        load() { sh "$1" --rules "$2" --print | nft -f -; }
+        echo "kernel $(uname -r)"
+        ip link set lo up && ip link add va type veth peer name vb && ip link set va up && ip link set vb up || exit 1
+        load "$1" "$2" || exit 1
+        echo "== va"; python3 "$3" va vb
+        ip link add vc type veth peer name vd && ip link set vc up && ip link set vd up
+        echo "== vc before reload"; python3 "$3" vc vd
+        load "$1" "$2"
+        echo "== vc after reload"; python3 "$3" vc vd
+    ' sh "$ROOT_DIR/scripts/ula-l2-egress" "$WORK_DIR/l2.nft.in" "$ROOT_DIR/tests/lib/l2_frames.py" 2>&1 || true)"
+    ALLOWED="received: ['arp___', 'byp___', 'disc__', 'lldp__']"
+    L2_VA="$(printf '%s\n' "$L2_OUT" | sed -n '/^== va$/,/^== /p' | grep '^received:' || true)"
+    L2_AFTER="$(printf '%s\n' "$L2_OUT" | sed -n '/^== vc after reload$/,$p' | grep '^received:' || true)"
+    if [[ "$L2_VA" == "$ALLOWED" && "$L2_AFTER" == "$ALLOWED" ]]; then
+        pass "link-layer egress ($(printf '%s\n' "$L2_OUT" | head -n1)): only ARP, LLDP and DHCPDISCOVER leave (IPv4/IPv6/VLAN/DHCPREQUEST/server replies dropped, bypass too); a reload covers a new interface"
     elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" != "1" && ( "$L2_OUT" == *"Error"* || "$L2_OUT" == *"Operation not supported"* || "$L2_OUT" == *"No such file"* ) ]]; then
-        echo "  (skipping link-layer egress behaviour: this kernel/nft cannot load the netdev egress table: $(echo "$L2_OUT" | head -n1))"
+        echo "  (skipping link-layer egress behaviour: this kernel/nft cannot load the netdev egress table: $(printf '%s\n' "$L2_OUT" | grep -m1 -i 'error\|not supported\|no such' ))"
     else
-        fail "link-layer egress behaviour" "$L2_OUT"
+        fail "link-layer egress behaviour" "$(printf '%s' "$L2_OUT" | tr '\n' ' ')"
     fi
 elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" == "1" ]]; then
     fail "link-layer egress behaviour" "ULA_REQUIRE_NETNS_TESTS=1 but nft, ip or unprivileged user namespaces are unavailable"

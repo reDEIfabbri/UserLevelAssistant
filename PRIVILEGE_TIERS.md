@@ -274,7 +274,7 @@ These commands run natively without `sudo` or capabilities:
 - **Allowed Arguments**: `ping -I <iface> [-c <N>] [-W <sec>] <target>`, `arp <iface> <target>`, `pmtud -I <iface> <target>`, `dhcp-probe <iface>`, `lldp <iface> [--timeout <sec>]`.
 - **Hardcoded Restrictions & What It Cannot Do**:
   - Blocks raw packet capture (`AF_PACKET` sniffing) on `lo` or non-LLDP/DHCP user traffic; `dhcp-probe` never sends `DHCPREQUEST` or alters active routes/IPs.
-  - Packet sockets bypass the `inet` egress rules. `configs/91-ula-l2-egress.nft` (a `netdev` egress chain on every interface, loaded by `ula-worker.service`) lets only ARP, LLDP and DHCPDISCOVER frames from `skuid ula` out, with or without `PACKET_QDISC_BYPASS`. `arp`, `dhcp-probe` and `lldp` are not implemented yet (exit `4`); when they are, they must pass the self-test in [ula-net-diag.md](plans/specs/02_tier_b/ula-net-diag.md) first.
+  - Packet sockets bypass the `inet` egress rules. the link-layer egress table (`configs/ula-l2-egress.nft.in`, a `netdev` egress chain loaded by `ula-l2-egress` for every interface and reloaded by udev when one appears) lets only ARP, LLDP and DHCPDISCOVER frames from `skuid ula` out, with or without `PACKET_QDISC_BYPASS`. `arp`, `dhcp-probe` and `lldp` are not implemented yet (exit `4`); when they are, they must pass the self-test in [ula-net-diag.md](plans/specs/02_tier_b/ula-net-diag.md) first.
 
 ##### 13. `/usr/local/libexec/ula/ula-net-ctl`
 - **Capability & Confinement**: `cap_net_admin=ep` + Landlock (`/proc/sys/net/ipv4`, `/proc/sys/net/core`) + `seccomp-bpf`.

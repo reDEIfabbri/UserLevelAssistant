@@ -4,3 +4,5 @@
 KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="ula-uinput", MODE="0660"
 SUBSYSTEM=="input", ATTRS{id/vendor}=="ffff", ATTRS{id/product}=="0099", ENV{ID_SEAT}="seat-ula", ENV{LIBINPUT_IGNORE_DEVICE}="1"
 KERNEL=="rfkill", SUBSYSTEM=="rfkill", GROUP="rfkill", MODE="0660"
+# New network interface: extend the link-layer egress table to it.
+ACTION=="add", SUBSYSTEM=="net", TAG+="systemd", ENV{SYSTEMD_WANTS}+="ula-l2-egress.service"

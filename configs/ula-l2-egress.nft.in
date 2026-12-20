@@ -1,5 +1,6 @@
-#!/usr/sbin/nft -f
-# /etc/nftables.d/91-ula-l2-egress.nft
+# /etc/ula/l2-egress.nft.in: template, loaded by ula-l2-egress (not by nft -f;
+# kept out of /etc/nftables.d so an "include nftables.d/*.nft" never sees the
+# @ULA_DEVICES@ placeholder).
 #
 # Layer 4b: link-layer egress for the AI worker user. AF_PACKET frames do
 # not pass the inet hooks of 90-ula-egress.nft, so a packet socket could send
@@ -17,24 +18,28 @@
 # tagged frames and IPv6. Kernel-generated frames (ARP, neighbour discovery)
 # have no socket owner and are not matched; other users are not affected.
 #
-# netdev egress hooks are per interface; devices = { "*" } covers every
-# interface, including ones that appear later (USB Wi-Fi, docks). Needs
-# Linux >= 5.16 (egress hook) and a kernel/nft with wildcard device names.
-# Checked on Linux 7.2: frames are dropped with or without
-# PACKET_QDISC_BYPASS, and the sender's send() fails with ENOBUFS;
-# ula-net-diag uses that as a self-test before probing and refuses
-# (exit 4) when a frame that must be dropped is sent.
+# netdev egress hooks are per interface. ula-l2-egress replaces
+# @ULA_DEVICES@ with every interface in /sys/class/net. A wildcard
+# (devices = { "*" }) is NOT used: kernels without wildcard hook names load
+# it without error and attach it to no interface (seen on the CI runners),
+# which would fail open silently. Interfaces that appear later (USB Wi-Fi,
+# docks) are added by ula-l2-egress.service, started by udev on every new
+# network interface; until that reload finishes the new interface is not
+# covered, so ula-net-diag sends a frame that must be dropped before every
+# probe and refuses (exit 4) unless send() fails with ENOBUFS.
+# Needs Linux >= 5.16 (egress hook). Checked on Linux 7.2: frames are
+# dropped with or without PACKET_QDISC_BYPASS.
 #
-# Loaded by ula-worker.service on every start, after 90-ula-egress.nft.
-# Not fatal: on kernels that cannot load it the worker still starts, and
-# ula-net-diag's link-layer probes stay unavailable.
+# Loaded by ula-worker.service on every start, after 90-ula-egress.nft, and
+# by ula-l2-egress.service. Not fatal: on kernels that cannot load it the
+# worker still starts, and ula-net-diag's link-layer probes stay unavailable.
 
 table netdev ula_l2_egress
 delete table netdev ula_l2_egress
 
 table netdev ula_l2_egress {
     chain worker_frames {
-        type filter hook egress devices = { "*" } priority filter; policy accept;
+        type filter hook egress devices = { @ULA_DEVICES@ } priority filter; policy accept;
 
         meta skuid != "ula" accept
         ether type arp accept

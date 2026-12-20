@@ -1,12 +1,13 @@
-"""Sends one frame of each kind from interface va and prints which reached vb.
+"""Sends one frame of each kind from interface TX (default va) and prints which reached RX (vb).
 
 Used by security_boundary_test.sh inside a throwaway user+network namespace
 to check configs/91-ula-l2-egress.nft. Frames carry the marker ULATAG<tag>.
 """
-import socket, struct, time, threading
+import socket, struct, sys, time, threading
+TX, RX = (sys.argv[1], sys.argv[2]) if len(sys.argv) == 3 else ("va", "vb")
 got=[]
 def recv():
-    r=socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3)); r.bind(("vb",0)); r.settimeout(0.3)
+    r=socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3)); r.bind((RX,0)); r.settimeout(0.3)
     end=time.time()+1.5
     while time.time()<end:
         try: d=r.recv(4096)
@@ -26,7 +27,7 @@ def dhcp(tag, op=1, mtype=1, src="0.0.0.0", sport=68):
     ip=ip[:10]+struct.pack("!H",csum(ip))+ip[12:]
     return b"\xff"*6+b"\x02\0\0\0\0\x01"+b"\x08\x00"+ip+udp
 def raw(frame, tag, bypass=False):
-    s=socket.socket(socket.AF_PACKET, socket.SOCK_RAW); s.bind(("va",0))
+    s=socket.socket(socket.AF_PACKET, socket.SOCK_RAW); s.bind((TX,0))
     if bypass: s.setsockopt(263, 20, 1)  # SOL_PACKET, PACKET_QDISC_BYPASS
     try: s.send(frame)
     except OSError as e: print("send", tag, "->", e.strerror)

@@ -1,0 +1,46 @@
+#!/bin/sh
+# ula-l2-egress: load the link-layer egress table (/etc/ula/l2-egress.nft.in)
+# for every network interface that exists now. Run by ula-worker.service
+# before the worker starts and by ula-l2-egress.service (udev starts it for
+# every new network interface).
+#
+# Usage: ula-l2-egress [--rules <template>] [--print]
+# Needs ip(8) (iproute2) and nft(8).
+#   --print  write the generated ruleset to stdout instead of loading it
+set -eu
+
+RULES=/etc/ula/l2-egress.nft.in
+PRINT=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --rules) [ $# -ge 2 ] || { echo "usage: ula-l2-egress [--rules <template>] [--print]" >&2; exit 2; }; RULES="$2"; shift ;;
+        --print) PRINT=1 ;;
+        *) echo "usage: ula-l2-egress [--rules <template>] [--print]" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+# Interfaces of this network namespace, from the kernel (netlink). Not
+# /sys/class/net: sysfs shows the namespace that mounted it. `ip -o link`
+# prints "N: name[@peer]: <...>".
+names="$(ip -o link show | awk -F': ' '{ sub(/@.*/, "", $2); print $2 }')"
+devs=""
+for name in $names; do
+    case "$name" in
+        ''|*[!A-Za-z0-9_.:+-]*)
+            # Only root can name interfaces; an odd name is left out (and
+            # ula-net-diag's self-test refuses to probe on it) rather than
+            # pasted into the ruleset.
+            echo "ula-l2-egress: interface name not covered (unexpected characters)" >&2
+            continue ;;
+    esac
+    devs="${devs:+$devs, }\"$name\""
+done
+[ -n "$devs" ] || { echo "ula-l2-egress: no network interfaces found" >&2; exit 1; }
+
+ruleset="$(sed "s/@ULA_DEVICES@/$devs/" "$RULES")"
+if [ "$PRINT" = 1 ]; then
+    printf '%s\n' "$ruleset"
+else
+    printf '%s\n' "$ruleset" | /usr/sbin/nft -f -
+fi

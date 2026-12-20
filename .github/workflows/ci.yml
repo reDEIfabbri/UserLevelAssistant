@@ -63,7 +63,7 @@ jobs:
 
       - name: Allow unprivileged user namespaces (link-layer egress test)
         # Ubuntu 24.04 restricts them through AppArmor; the security suite
-        # loads 91-ula-l2-egress.nft into a throwaway user+network namespace.
+        # runs ula-l2-egress in a throwaway user+network namespace.
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Shell and security boundary test suites

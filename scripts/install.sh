@@ -92,6 +92,7 @@ stage_tree() {
     done
 
     run_cmd install -m 0755 "$SRC_DIR/scripts/ula-x11-session" "$ROOT/usr/local/libexec/ula/ula-x11-session"
+    run_cmd install -m 0755 "$SRC_DIR/scripts/ula-l2-egress" "$ROOT/usr/local/libexec/ula/ula-l2-egress"
     run_cmd install -m 0755 "$SRC_DIR/scripts/ula-x11-panel.py" "$ROOT/usr/local/libexec/ula/ula-x11-panel.py"
 
     if [ -d "$SRC_DIR/build/libexec/ula" ]; then
@@ -107,7 +108,9 @@ stage_tree() {
     run_cmd install -m 0644 "$SRC_DIR/configs/90-ula.rules.polkit" "$ROOT/etc/polkit-1/rules.d/90-ula.rules"
     run_cmd install -m 0644 "$SRC_DIR/configs/90-ula.rules.udev" "$ROOT/etc/udev/rules.d/90-ula.rules"
     run_cmd install -m 0644 "$SRC_DIR/configs/90-ula-egress.nft" "$ROOT/etc/nftables.d/90-ula-egress.nft"
-    run_cmd install -m 0644 "$SRC_DIR/configs/91-ula-l2-egress.nft" "$ROOT/etc/nftables.d/91-ula-l2-egress.nft"
+    run_cmd install -m 0644 "$SRC_DIR/configs/ula-l2-egress.nft.in" "$ROOT/etc/ula/l2-egress.nft.in"
+    run_cmd install -m 0644 "$SRC_DIR/configs/ula-l2-egress.service" "$ROOT/etc/systemd/system/ula-l2-egress.service"
+    run_cmd rm -f "$ROOT/etc/nftables.d/91-ula-l2-egress.nft"  # earlier wildcard version (failed open on older kernels)
     run_cmd install -m 0644 "$SRC_DIR/configs/ulad.service" "$ROOT/etc/systemd/system/ulad.service"
     run_cmd install -m 0644 "$SRC_DIR/configs/ula-worker.service" "$ROOT/etc/systemd/system/ula-worker.service"
     run_cmd install -m 0644 "$SRC_DIR/configs/ula-tierc-broker.service" "$ROOT/etc/systemd/system/ula-tierc-broker.service"
@@ -168,7 +171,7 @@ stage_tree "${DESTDIR:-}"
 if [ -z "$DESTDIR" ]; then
     LIBEXEC="/usr/local/libexec/ula"
     run_cmd chown -R root:ula "$LIBEXEC"
-    run_cmd chown root:root "$LIBEXEC/ula-x11-session" "$LIBEXEC/ula-x11-panel.py"
+    run_cmd chown root:root "$LIBEXEC/ula-x11-session" "$LIBEXEC/ula-x11-panel.py" "$LIBEXEC/ula-l2-egress"
     # Tier C helpers run only through ula-tierc-broker (root, ulad-only):
     # UID ula must not be able to execute them at all.
     for tierc in ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op; do
