@@ -210,8 +210,10 @@ which stores it in its vault.
 \f[B]ulad\f[R] is the only writer of the vault; there is no second copy.
 With \f[B]\-\-vault\-file\f[R] \f[I]path\f[R], \f[B]ula\f[R] writes the
 vault file itself.
-It then tries to sync the secret to a running \f[B]ulad\f[R] and sends
-it \f[B]SIGHUP\f[R] so that the DLP scrubber is rebuilt.
+It then tries to sync the secret to a running \f[B]ulad\f[R] and asks it
+to reload the vault so that the DLP scrubber is rebuilt: first through
+the operator socket, then with \f[B]SIGHUP\f[R] if the socket cannot be
+reached.
 This mode works even when the daemon is not running, for example during
 provisioning.
 .RE
@@ -263,7 +265,7 @@ stopped (normally \f[I]/var/lib/ula/secrets.vault\f[R]; run as
 .TP
 \f[B]\-\-pid\f[R] \f[I]n\f[R]
 PID of \f[B]ulad\f[R] to signal with \f[B]SIGHUP\f[R] after a
-vault\-file change.
+vault\-file change, when the operator socket cannot be reached.
 By default the PID is read from \f[I]ulad.json\f[R] next to the operator
 socket.
 .SS Authentication

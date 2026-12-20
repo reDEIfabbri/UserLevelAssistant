@@ -1,6 +1,6 @@
 # Cross-Platform Plan: Deriving BSD, macOS and Windows from the Linux Design
 
-**Status:** planning only. No non-Linux code exists beyond the Go cross-compile (`GOOS=freebsd|openbsd|darwin|windows` builds; `internal/ipc/peercred_*.go`).
+**Status:** planning only. No non-Linux code exists beyond the Go cross-compile (`GOOS=freebsd|openbsd|darwin|windows` builds, all checked in CI; `internal/ipc/peercred_*.go`).
 **Scope:** FreeBSD/OpenBSD (MVP Milestone 4), macOS and Windows (post-MVP, `MVP_PLAN.md` §1C).
 **Last Updated:** 2026-12-19
 
@@ -376,9 +376,9 @@ Found while deriving §4. C1–C13 are fixed in the specs (2026-12-19, together 
 
 ## 6. Groundwork on Linux (no behaviour change; can be done any time)
 
-1. **Paths:** one `internal/paths` package (or PAL `Layout`) holding every `/etc/ula`, `/var/lib/ula`, `/var/log/ula`, `/run/ula` and `/usr/local/libexec/ula` path; tests assert that the Linux values do not change.
-2. **Reload:** an `operator.sock` verb `reload` next to `SIGHUP`, so Windows has a path.
-3. **CI:** add `GOOS=windows` to the cross-compile step (`peercred_other.go` keeps it failing closed).
+1. **Paths:** one `internal/paths` package (or PAL `Layout`) holding every `/etc/ula`, `/var/lib/ula`, `/var/log/ula`, `/run/ula` and `/usr/local/libexec/ula` path; tests assert that the Linux values do not change. **Done** 2026-12-20 (`internal/paths`, Linux values only; `TestLinuxLayoutUnchanged`).
+2. **Reload:** an `operator.sock` verb `reload` next to `SIGHUP`, so Windows has a path. **Done** 2026-12-20 (`POST /v1/reload`; `ula secret` tries it before `SIGHUP`).
+3. **CI:** add `GOOS=windows` to the cross-compile step (`peercred_other.go` keeps it failing closed). **Done** 2026-12-20 (`windows/amd64`).
 4. **C helpers:** factor the Linux-only pieces behind `helpers/common` functions:
    - `ula_stage_copy` (`O_PATH`, `/proc/self/fd`),
    - `ula_exec_offline` (`unshare`),

@@ -19,6 +19,7 @@ import (
 	"ula/internal/auth"
 	"ula/internal/dlp"
 	"ula/internal/ipc"
+	"ula/internal/paths"
 	"ula/internal/webui"
 )
 
@@ -27,9 +28,9 @@ func main() {
 	if defaultSock == "" {
 		runDir := os.Getenv("ULA_RUN_DIR")
 		if runDir == "" {
-			runDir = "/run/ula"
+			runDir = paths.RunDir
 		}
-		defaultSock = filepath.Join(runDir, "operator.sock")
+		defaultSock = paths.OperatorSock(runDir)
 	}
 
 	specs := map[string]cmdSpec{
@@ -400,10 +401,20 @@ func parseVaultFlags(args []string) (vaultFile string, pid int, stdinMode bool, 
 	return vaultFile, pid, stdinMode, pos
 }
 
+// notifyDaemonReload asks a running ulad to reload its vault. The
+// operator-socket verb works on every OS; SIGHUP is the fallback for an
+// older daemon or when the socket is unreachable.
+func notifyDaemonReload(client *http.Client, sockPath string, explicitPID int) bool {
+	if tryDoJSON(client, http.MethodPost, "http://unix/v1/reload", nil) {
+		return true
+	}
+	return signalDaemonSIGHUP(sockPath, explicitPID)
+}
+
 func signalDaemonSIGHUP(sockPath string, explicitPID int) bool {
 	pid := explicitPID
 	if pid <= 0 && sockPath != "" {
-		metaPath := filepath.Join(filepath.Dir(sockPath), "ulad.json")
+		metaPath := paths.DaemonMeta(filepath.Dir(sockPath))
 		if raw, err := os.ReadFile(metaPath); err == nil {
 			var meta struct {
 				PID int `json:"pid"`
@@ -504,7 +515,7 @@ func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool
 				"name":  name,
 				"value": val,
 			})
-			signaled := signalDaemonSIGHUP(sockPath, pid) || synced
+			signaled := notifyDaemonReload(client, sockPath, pid) || synced
 			if jsonOut {
 				b, _ := json.Marshal(map[string]any{"ok": true, "name": name, "vault_file": vaultFile, "sighup": signaled})
 				fmt.Println(string(b))
@@ -544,7 +555,7 @@ func cmdSecret(client *http.Client, sockPath string, args []string, jsonOut bool
 				"name": name,
 			})
 			if removed || synced {
-				_ = signalDaemonSIGHUP(sockPath, pid)
+				_ = notifyDaemonReload(client, sockPath, pid)
 			}
 			if jsonOut {
 				b, _ := json.Marshal(map[string]any{"removed": removed || synced, "name": name})
@@ -731,7 +742,7 @@ func cmdAuth(client *http.Client, sockPath string, args []string, jsonOut bool) 
 	tok.AccessToken = ""
 	tok.RefreshToken = ""
 	if vaultFile != "" {
-		_ = signalDaemonSIGHUP(sockPath, pid)
+		_ = notifyDaemonReload(client, sockPath, pid)
 	}
 	if jsonOut {
 		b, _ := json.Marshal(map[string]any{"ok": true, "provider": provider, "vaulted_keys": stored})

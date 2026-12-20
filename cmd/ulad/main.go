@@ -30,6 +30,7 @@ import (
 	"ula/internal/dlp"
 	"ula/internal/fetch"
 	"ula/internal/ipc"
+	"ula/internal/paths"
 	"ula/internal/replay"
 	"ula/internal/store"
 	"ula/internal/stream"
@@ -204,10 +205,10 @@ func parseFlags() DaemonConfig {
 
 	var cfg DaemonConfig
 	flag.StringVar(&cfg.ConfigFile, "config", envOr("ULA_CONFIG", ""), "Optional path to /etc/ula/config.toml")
-	flag.StringVar(&cfg.RunDir, "run-dir", envOr("ULA_RUN_DIR", "/run/ula"), "Runtime socket directory")
-	flag.StringVar(&cfg.StateDir, "state-dir", envOr("ULA_STATE_DIR", "/var/lib/ula"), "Persistent state directory")
-	flag.StringVar(&cfg.LogDir, "log-dir", envOr("ULA_LOG_DIR", "/var/log/ula"), "Task log/replay directory")
-	flag.StringVar(&cfg.LibexecDir, "libexec-dir", envOr("ULA_LIBEXEC_DIR", "/usr/local/libexec/ula"), "Compiled C helper directory")
+	flag.StringVar(&cfg.RunDir, "run-dir", envOr("ULA_RUN_DIR", paths.RunDir), "Runtime socket directory")
+	flag.StringVar(&cfg.StateDir, "state-dir", envOr("ULA_STATE_DIR", paths.StateDir), "Persistent state directory")
+	flag.StringVar(&cfg.LogDir, "log-dir", envOr("ULA_LOG_DIR", paths.LogDir), "Task log/replay directory")
+	flag.StringVar(&cfg.LibexecDir, "libexec-dir", envOr("ULA_LIBEXEC_DIR", paths.LibexecDir), "Compiled C helper directory")
 	flag.StringVar(&cfg.EtcRoot, "etc-root", envOr("ULA_TEST_ETC_ROOT", defaultEtcRoot), "Managed etc root for Tier C snapshots/patches")
 	flag.StringVar(&cfg.ListenAddr, "listen", envOr("ULA_WEB_ADDR", "127.0.0.1:8420"), "Web UI HTTP bind address")
 	flag.StringVar(&cfg.Backend, "backend", envOr("ULA_BACKEND", "demo"), "Brain backend: demo | http_api | local_lan | cli_bridge | oauth_device")
@@ -787,7 +788,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	defer docProxy.Close()
 
-	opSrv, err := ipc.StartUnixHTTPWithAuth(filepath.Join(d.cfg.RunDir, "operator.sock"), 0o660, ipc.PeerAuthPolicy{
+	opSrv, err := ipc.StartUnixHTTPWithAuth(paths.OperatorSock(d.cfg.RunDir), 0o660, ipc.PeerAuthPolicy{
 		AllowSelf:     true,
 		AllowedGroups: []string{"ula-operator"},
 	}, d.operatorHandler())
@@ -800,7 +801,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		_ = opSrv.Close(shutCtx)
 	}()
 
-	wkSrv, err := ipc.StartUnixHTTPWithAuth(filepath.Join(d.cfg.RunDir, "worker.sock"), 0o660, ipc.PeerAuthPolicy{
+	wkSrv, err := ipc.StartUnixHTTPWithAuth(paths.WorkerSock(d.cfg.RunDir), 0o660, ipc.PeerAuthPolicy{
 		AllowSelf:     true,
 		AllowedUsers:  []string{"ula"},
 		AllowedGroups: []string{"ula"},
@@ -862,7 +863,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	_, brName := d.getBrain()
 	// Write runtime endpoint metadata (non-secret) for diagnostics and tests.
-	metaPath := filepath.Join(d.cfg.RunDir, "ulad.json")
+	metaPath := paths.DaemonMeta(d.cfg.RunDir)
 	metaBytes, _ := json.MarshalIndent(map[string]any{
 		"pid":      os.Getpid(),
 		"web_addr": d.cfg.ListenAddr,
@@ -874,8 +875,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	log.Printf("ulad listening: web=http://%s operator_sock=%s worker_sock=%s doc_proxy=%s backend=%s",
 		d.cfg.ListenAddr,
-		filepath.Join(d.cfg.RunDir, "operator.sock"),
-		filepath.Join(d.cfg.RunDir, "worker.sock"),
+		paths.OperatorSock(d.cfg.RunDir),
+		paths.WorkerSock(d.cfg.RunDir),
 		filepath.Join(d.cfg.RunDir, "doc-proxy.sock"),
 		brName,
 	)
@@ -2883,6 +2884,7 @@ func (d *Daemon) operatorHandler() http.Handler {
 	mux.HandleFunc("/v1/secret/set", d.handleOpSecretSet)
 	mux.HandleFunc("/v1/secret/list", d.handleOpSecretList)
 	mux.HandleFunc("/v1/secret/rm", d.handleOpSecretRm)
+	mux.HandleFunc("/v1/reload", d.handleOpReload)
 	mux.HandleFunc("/v1/secret/bind", d.handleOpSecretBind)
 	mux.HandleFunc("/v1/secret/unbind", d.handleOpSecretUnbind)
 	return mux
@@ -3207,6 +3209,19 @@ func (d *Daemon) handleOpSecretRm(w http.ResponseWriter, r *http.Request) {
 	}
 	removed := d.RemoveSecret(req.Name)
 	writeScrubbedJSON(w, http.StatusOK, map[string]any{"removed": removed, "name": req.Name}, d.scrubber)
+}
+
+// handleOpReload is the IPC form of SIGHUP: reload the vault and rebuild
+// the DLP scrubber and brain. Windows has no SIGHUP, so this is the portable
+// path (plans/CROSS_PLATFORM_PLAN.md §6.2); `ula secret` tries it first.
+func (d *Daemon) handleOpReload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	n := d.ReloadVault()
+	log.Printf("reload verb: reloaded vault entries=%d", n)
+	writeScrubbedJSON(w, http.StatusOK, map[string]any{"ok": true, "entries": n}, d.scrubber)
 }
 
 func (d *Daemon) handleOpRollback(w http.ResponseWriter, r *http.Request) {

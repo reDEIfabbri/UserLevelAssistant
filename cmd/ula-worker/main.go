@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"ula/internal/ipc"
+	"ula/internal/paths"
 )
 
 type execJob struct {
@@ -69,9 +70,9 @@ func envBool(k string) bool {
 }
 
 func main() {
-	sockPath := flag.String("sock", envOr("ULA_WORKER_SOCK", "/run/ula/worker.sock"), "Path to ulad worker.sock")
-	libexecDir := flag.String("libexec-dir", envOr("ULA_LIBEXEC_DIR", "/usr/local/libexec/ula"), "Compiled ULA helper directory")
-	x11RunDir := flag.String("x11-run-dir", envOr("ULA_RUN_DIR", "/run/ula/x11"), "Directory holding X11 tmux.sock and display files")
+	sockPath := flag.String("sock", envOr("ULA_WORKER_SOCK", paths.WorkerSock(paths.RunDir)), "Path to ulad worker.sock")
+	libexecDir := flag.String("libexec-dir", envOr("ULA_LIBEXEC_DIR", paths.LibexecDir), "Compiled ULA helper directory")
+	x11RunDir := flag.String("x11-run-dir", envOr("ULA_RUN_DIR", paths.X11RunDir(paths.RunDir)), "Directory holding X11 tmux.sock and display files")
 	x11Session := flag.String("x11-session", envOr("ULA_X11_SESSION", ""), "Optional path to ula-x11-session script managed by this worker")
 	flag.Parse()
 

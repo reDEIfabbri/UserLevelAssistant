@@ -53,9 +53,11 @@ jobs:
           CGO_ENABLED=0 go test -v ./internal/... ./cmd/...
           CGO_ENABLED=0 go vet ./...
 
-      - name: Go cross-compile (BSD, macOS peer-credential paths)
+      - name: Go cross-compile (BSD, macOS, Windows)
+        # Windows has no peer-credential path yet: peercred_other.go fails
+        # closed. The build check keeps the tree portable (CROSS_PLATFORM_PLAN §6.3).
         run: |
-          for t in freebsd/amd64 openbsd/amd64 openbsd/arm64 darwin/arm64; do
+          for t in freebsd/amd64 openbsd/amd64 openbsd/arm64 darwin/arm64 windows/amd64; do
             echo "== $t"
             GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./...
             GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go vet ./internal/ipc

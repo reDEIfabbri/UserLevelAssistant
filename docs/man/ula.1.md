@@ -108,7 +108,7 @@ Secrets are stored in the vault (*/var/lib/ula/secrets.vault*, mode 0600, owned 
 
     Without **\-\-vault-file**, the secret is sent to **ulad**, which stores it in its vault. **ulad** is the only writer of the vault; there is no second copy.
 
-    With **\-\-vault-file** *path*, **ula** writes the vault file itself. It then tries to sync the secret to a running **ulad** and sends it **SIGHUP** so that the DLP scrubber is rebuilt. This mode works even when the daemon is not running, for example during provisioning.
+    With **\-\-vault-file** *path*, **ula** writes the vault file itself. It then tries to sync the secret to a running **ulad** and asks it to reload the vault so that the DLP scrubber is rebuilt: first through the operator socket, then with **SIGHUP** if the socket cannot be reached. This mode works even when the daemon is not running, for example during provisioning.
 
 **secret list**
 :   List the names of stored secrets. Values are never printed. With **\-\-vault-file**, the names are read from that file instead of asking **ulad**.
@@ -128,7 +128,7 @@ Secrets are stored in the vault (*/var/lib/ula/secrets.vault*, mode 0600, owned 
 :   Vault file to edit directly, for offline use while **ulad** is stopped (normally */var/lib/ula/secrets.vault*; run as **ulad** or root).
 
 **\-\-pid** *n*
-:   PID of **ulad** to signal with **SIGHUP** after a vault-file change. By default the PID is read from *ulad.json* next to the operator socket.
+:   PID of **ulad** to signal with **SIGHUP** after a vault-file change, when the operator socket cannot be reached. By default the PID is read from *ulad.json* next to the operator socket.
 
 ### Authentication
 

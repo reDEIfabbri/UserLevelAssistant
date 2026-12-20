@@ -30,12 +30,13 @@ import (
 	"time"
 
 	"ula/internal/ipc"
+	"ula/internal/paths"
 	"ula/internal/tierc"
 )
 
 func main() {
-	sockPath := flag.String("sock", "/run/ula/tierc.sock", "Unix socket to listen on")
-	libexecDir := flag.String("libexec-dir", "/usr/local/libexec/ula", "Directory containing Tier C helpers")
+	sockPath := flag.String("sock", paths.TierCSock(paths.RunDir), "Unix socket to listen on")
+	libexecDir := flag.String("libexec-dir", paths.LibexecDir, "Directory containing Tier C helpers")
 	allowedUser := flag.String("allowed-user", "ulad", "Only this user (plus root) may submit jobs")
 	fetchProxy := flag.String("fetch-proxy", "", "ulad fetch proxy (http://127.0.0.1:<port>) exported to Tier C helpers; empty = offline")
 	flag.Parse()

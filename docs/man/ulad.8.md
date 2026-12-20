@@ -105,7 +105,7 @@ Each option can also be set with the environment variable shown. A command-line 
 ## SIGNALS
 
 **SIGHUP**
-:   Reload the vault and rebuild the DLP scrubber. **ula secret** sends it after editing a vault file directly.
+:   Reload the vault and rebuild the DLP scrubber. A **POST** to */v1/reload* on the operator socket does the same and is what **ula secret** uses after editing a vault file directly; it falls back to **SIGHUP** when the socket cannot be reached.
 
 **SIGTERM**, **SIGINT**
 :   Stop the Web UI and stream, and shut down. Running tasks are marked **interrupted** at the next start.

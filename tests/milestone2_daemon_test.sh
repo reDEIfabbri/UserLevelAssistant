@@ -493,6 +493,10 @@ st, body = web_post("/api/secret/bind", {"name": "wifi_psk", "target": "/etc/Net
 assert st == 200 and body["binding"]["target"] == "NetworkManager/system-connections/Lab.nmconnection", f"web bind: {st} {body}"
 c = UnixConn(sys.argv[6]); c.request("GET", "/v1/secret/list"); lst = json.loads(c.getresponse().read()); c.close()
 assert any(b["ssid"] == "Lab" for b in lst["bindings"]), f"web binding not visible to ula secret list: {lst}"
+c = UnixConn(sys.argv[6]); c.request("POST", "/v1/reload"); rr = c.getresponse(); rl = json.loads(rr.read()); c.close()
+assert rr.status == 200 and rl.get("ok") is True and rl.get("entries", 0) >= 1, f"reload verb: {rr.status} {rl}"
+c = UnixConn(sys.argv[6]); c.request("GET", "/v1/reload"); rr = c.getresponse(); rr.read(); c.close()
+assert rr.status == 405, f"GET /v1/reload: {rr.status}"
 st, body = web_post("/api/secret/unbind", {"name": "wifi_psk", "target": "NetworkManager/system-connections/Lab.nmconnection"})
 assert st == 200 and body["removed"] == 1, f"web unbind: {st} {body}"
 caps = json.loads(urllib.request.urlopen(urllib.request.Request(f"http://{web_addr}/api/capabilities", headers={"Authorization": f"Bearer {op_tok}"})).read())

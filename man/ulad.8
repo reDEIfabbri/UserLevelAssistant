@@ -143,7 +143,10 @@ For tests.
 .TP
 \f[B]SIGHUP\f[R]
 Reload the vault and rebuild the DLP scrubber.
-\f[B]ula secret\f[R] sends it after editing a vault file directly.
+A \f[B]POST\f[R] to \f[I]/v1/reload\f[R] on the operator socket does the
+same and is what \f[B]ula secret\f[R] uses after editing a vault file
+directly; it falls back to \f[B]SIGHUP\f[R] when the socket cannot be
+reached.
 .TP
 \f[B]SIGTERM\f[R], \f[B]SIGINT\f[R]
 Stop the Web UI and stream, and shut down.
