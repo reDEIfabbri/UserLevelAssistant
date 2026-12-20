@@ -123,6 +123,37 @@ func TestCheckModes(t *testing.T) {
 	}
 }
 
+// Debian cloud images point apt at mirror lists instead of hosts (found on a
+// Debian 13 VM: every download was refused in mode "sources").
+func TestDiscoverSourceHostsFollowsAptMirrorLists(t *testing.T) {
+	etc := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(etc, "apt", "sources.list.d"), 0o755)
+	_ = os.MkdirAll(filepath.Join(etc, "apt", "mirrors"), 0o755)
+	_ = os.WriteFile(filepath.Join(etc, "apt", "sources.list.d", "debian.sources"), []byte(
+		"Types: deb deb-src\nURIs: mirror+file:///etc/apt/mirrors/debian.list\nSuites: trixie\n\n"+
+			"Types: deb\nURIs: mirror+file:///etc/apt/mirrors/debian-security.list\nSuites: trixie-security\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(etc, "apt", "mirrors", "debian.list"), []byte(
+		"# primary\nhttps://deb.debian.org/debian\tpriority:1\nhttp://ftp.example.org/debian\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(etc, "apt", "mirrors", "debian-security.list"), []byte("https://security.example.net/debian-security\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(etc, "apt", "sources.list"), []byte(
+		"deb mirror+https://lists.example.com/ubuntu.txt noble main\n"+
+			"deb mirror://mirrors.example.io/mirrors.txt noble main\n"+
+			"deb mirror+file:///home/x/evil.list noble main\n"+
+			"deb mirror+file:///etc/../home/x/evil.list noble main\n"), 0o644)
+	// Where a reader without the /etc/ check would look for them.
+	_ = os.MkdirAll(filepath.Join(etc, "home", "x"), 0o755)
+	_ = os.WriteFile(filepath.Join(etc, "home", "x", "evil.list"), []byte("https://evil.example/\n"), 0o644)
+	got := DiscoverSourceHosts(etc)
+	for _, h := range []string{"deb.debian.org", "ftp.example.org", "security.example.net", "lists.example.com", "mirrors.example.io"} {
+		if !got[h] {
+			t.Errorf("host %s not discovered; got %v", h, got)
+		}
+	}
+	if len(got) != 5 {
+		t.Errorf("unexpected hosts (mirror lists outside /etc must not be read): %v", got)
+	}
+}
+
 func TestDialContextBlocksInternalUnlessExplicit(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer ln.Close()

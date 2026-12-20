@@ -89,7 +89,9 @@ int main(int argc, char **argv) {
 
         int rc = -1;
         if (mgr == 1) {
-            char *uargs[] = { "/usr/bin/apt-get", "update", "-q", NULL };
+            /* Error-Mode=any: apt otherwise exits 0 when index downloads fail
+             * (e.g. refused by the fetch proxy); older apt ignores the option. */
+            char *uargs[] = { "/usr/bin/apt-get", "update", "-q", "-o", "APT::Update::Error-Mode=any", NULL };
             rc = ula_exec_status("/usr/bin/apt-get", uargs);
         } else {
             char *uargs[] = { "/usr/bin/pacman", "-Sy", "--noconfirm", NULL };
@@ -142,7 +144,9 @@ int main(int argc, char **argv) {
     if (mgr == 1) {
         /* Refresh missing apt indexes (e.g. fresh container after apt list cleanup) */
         if (apt_lists_empty()) {
-            char *uargs[] = { "/usr/bin/apt-get", "update", "-q", NULL };
+            /* Error-Mode=any: apt otherwise exits 0 when index downloads fail
+             * (e.g. refused by the fetch proxy); older apt ignores the option. */
+            char *uargs[] = { "/usr/bin/apt-get", "update", "-q", "-o", "APT::Update::Error-Mode=any", NULL };
             if (ula_exec_status("/usr/bin/apt-get", uargs) != 0) {
                 fprintf(stderr, "apt-get update failed while refreshing empty package lists\n");
                 return ULA_EXIT_ERR;

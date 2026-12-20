@@ -306,14 +306,36 @@ func (p *Policy) sourceHosts() map[string]bool {
 
 // DiscoverSourceHosts collects hostnames from apt one-line (.list) and deb822
 // (.sources) files, the pacman mirrorlist and pacman.conf Server= lines.
+//
+// apt's mirror method is followed one level: for mirror+file:///etc/... the
+// list file (under etcRoot) is read and each mirror's host allowed, as Debian
+// cloud images use (URIs: mirror+file:///etc/apt/mirrors/debian.list). For
+// mirror://, mirror+http:// and mirror+https:// the list itself is downloaded,
+// so its host is allowed; the mirrors it names are not known here and need
+// allowed_hosts.
 func DiscoverSourceHosts(etcRoot string) map[string]bool {
 	hosts := make(map[string]bool)
-	addURL := func(raw string) {
+	addHTTP := func(raw string) {
 		u, err := url.Parse(strings.TrimSpace(raw))
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 			return
 		}
 		hosts[normalizeHost(u.Hostname())] = true
+	}
+	addURL := func(raw string) {
+		raw = strings.TrimSpace(raw)
+		switch {
+		case strings.HasPrefix(raw, "mirror+file:"):
+			if u, err := url.Parse(strings.TrimPrefix(raw, "mirror+")); err == nil {
+				addMirrorList(etcRoot, u.Path, addHTTP)
+			}
+		case strings.HasPrefix(raw, "mirror+http://"), strings.HasPrefix(raw, "mirror+https://"):
+			addHTTP(strings.TrimPrefix(raw, "mirror+"))
+		case strings.HasPrefix(raw, "mirror://"):
+			addHTTP("http://" + strings.TrimPrefix(raw, "mirror://"))
+		default:
+			addHTTP(raw)
+		}
 	}
 	var files []string
 	files = append(files, filepath.Join(etcRoot, "apt", "sources.list"))
@@ -361,6 +383,29 @@ func DiscoverSourceHosts(etcRoot string) map[string]bool {
 		fh.Close()
 	}
 	return hosts
+}
+
+// addMirrorList reads an apt mirror list (one URL per line, optionally
+// followed by tab-separated metadata) at path, which must be under /etc/;
+// it is read from etcRoot so tests and chroots work.
+func addMirrorList(etcRoot, path string, add func(string)) {
+	clean := filepath.Clean(path)
+	if !strings.HasPrefix(clean, "/etc/") {
+		return
+	}
+	fh, err := os.Open(filepath.Join(etcRoot, strings.TrimPrefix(clean, "/etc/")))
+	if err != nil {
+		return
+	}
+	defer fh.Close()
+	sc := bufio.NewScanner(fh)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		add(strings.Fields(line)[0])
+	}
 }
 
 type ctxKey struct{}

@@ -216,7 +216,8 @@ assert_exit 3 "ula-svc blocks nftables.service" "$LIBEXEC_DIR/ula-svc" stop nfta
 if grep -q 'ExecStartPre=-+/usr/local/libexec/ula/ula-l2-egress' "$ROOT_DIR/configs/ula-worker.service" && \
    grep -q 'devices = { @ULA_DEVICES@ }' "$ROOT_DIR/configs/ula-l2-egress.nft.in" && \
    ! grep -q '^[^#]*devices = { "\*" }' "$ROOT_DIR/configs/ula-l2-egress.nft.in" && \
-   grep -q 'meta skuid != "ula" accept' "$ROOT_DIR/configs/ula-l2-egress.nft.in" && \
+   grep -q 'meta skuid "ula" jump ula_frames' "$ROOT_DIR/configs/ula-l2-egress.nft.in" && \
+   ! grep -q '^[^#]*meta skuid != "ula"' "$ROOT_DIR/configs/ula-l2-egress.nft.in" && \
    grep -q 'SUBSYSTEM=="net".*SYSTEMD_WANTS}+="ula-l2-egress.service"' "$ROOT_DIR/configs/90-ula.rules.udev" && \
    grep -q 'ExecStart=/usr/local/libexec/ula/ula-l2-egress' "$ROOT_DIR/configs/ula-l2-egress.service" && \
    grep -q 'l2-egress.nft.in' "$ROOT_DIR/scripts/install.sh"; then
@@ -225,7 +226,7 @@ else
     fail "link-layer egress wiring" "unit, udev rule, installer or template changed"
 fi
 if command -v nft >/dev/null 2>&1 && command -v ip >/dev/null 2>&1 && unshare -rn true 2>/dev/null; then
-    sed 's/meta skuid != "ula"/meta skuid != 0/' "$ROOT_DIR/configs/ula-l2-egress.nft.in" > "$WORK_DIR/l2.nft.in"
+    sed 's/meta skuid "ula"/meta skuid 0/' "$ROOT_DIR/configs/ula-l2-egress.nft.in" > "$WORK_DIR/l2.nft.in"
     L2_OUT="$(unshare -rn sh -c '
         load() { sh "$1" --rules "$2" --print | nft -f -; }
         echo "kernel $(uname -r)"
@@ -251,6 +252,54 @@ elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" == "1" ]]; then
     fail "link-layer egress behaviour" "ULA_REQUIRE_NETNS_TESTS=1 but nft, ip or unprivileged user namespaces are unavailable"
 else
     echo "  (skipping link-layer egress behaviour: needs nft, ip and unprivileged user namespaces; set ULA_REQUIRE_NETNS_TESTS=1 to fail instead)"
+fi
+
+# The same table sees IP packets of ordinary sockets. Found on a Debian 13 VM:
+# it dropped forwarded traffic (no socket owner), ula's TTL-1 pings and
+# x11vnc's loopback replies. Here "ula" is socket mark 0x55, so a listener can
+# be ula while its client is not. The host in between forwards between two
+# inner namespaces with the table loaded on all its interfaces.
+if command -v nft >/dev/null 2>&1 && command -v ip >/dev/null 2>&1 && command -v nsenter >/dev/null 2>&1 && \
+   command -v ping >/dev/null 2>&1 && unshare -rn true 2>/dev/null; then
+    sed 's/meta skuid "ula"/meta mark 0x55/' "$ROOT_DIR/configs/ula-l2-egress.nft.in" > "$WORK_DIR/l2mark.nft.in"
+    L2IP_OUT="$(unshare -rn bash -c '
+        ip link set lo up
+        echo 1 > /proc/sys/net/ipv4/ip_forward
+        echo "0 0" > /proc/sys/net/ipv4/ping_group_range
+        unshare -n sleep 30 & P1=$!
+        unshare -n sleep 30 & P2=$!
+        sleep 0.3
+        ip link add a1 type veth peer name a2 && ip link set a2 netns "$P1" || exit 1
+        ip link add b1 type veth peer name b2 && ip link set b2 netns "$P2" || exit 1
+        ip addr add 10.1.0.1/24 dev a1 && ip link set a1 up && ip addr add 10.2.0.1/24 dev b1 && ip link set b1 up
+        nsenter -t "$P1" -n --preserve-credentials sh -c "ip link set lo up; ip addr add 10.1.0.2/24 dev a2; ip link set a2 up; ip route add default via 10.1.0.1"
+        nsenter -t "$P2" -n --preserve-credentials sh -c "ip link set lo up; ip addr add 10.2.0.2/24 dev b2; ip link set b2 up; ip route add default via 10.2.0.1"
+        sh "$1" --rules "$2" --print | nft -f - || exit 1
+        r() { "$@" >/dev/null 2>&1 && echo pass || echo dropped; }
+        echo "forwarded: $(r nsenter -t "$P1" -n --preserve-credentials ping -c1 -W1 10.2.0.2)"
+        echo "ttl1-veth: $(r ping -m 85 -c1 -W1 -t1 10.1.0.2)"
+        echo "ttl2-veth: $(r ping -m 85 -c1 -W1 -t2 10.1.0.2)"
+        echo "ttl1-lo: $(r ping -m 85 -c1 -W1 -t1 127.0.0.1)"
+        python3 "$3" 4; python3 "$3" 6
+        kill "$P1" "$P2"
+    ' bash "$ROOT_DIR/scripts/ula-l2-egress" "$WORK_DIR/l2mark.nft.in" "$ROOT_DIR/tests/lib/l2_lo_tcp.py" 2>&1 || true)"
+    L2IP_WANT="forwarded: pass
+ttl1-veth: pass
+ttl2-veth: dropped
+ttl1-lo: pass
+lo4-5900-reply: pass
+lo4-syn-from-6099: dropped
+lo6-5900-reply: pass
+lo6-syn-from-6099: dropped"
+    if [[ "$L2IP_OUT" == "$L2IP_WANT" ]]; then
+        pass "link-layer egress leaves IP alone where Layer 4 decides: forwarded traffic passes, ula's TTL-1 echo (veth, lo) and loopback replies from 5900 pass; TTL 2 and a bare SYN from 6099 are dropped"
+    elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" != "1" && ( "$L2IP_OUT" == *"Error"* || "$L2IP_OUT" == *"Operation not supported"* ) ]]; then
+        echo "  (skipping link-layer egress IP paths: this kernel/nft cannot load the netdev egress table)"
+    else
+        fail "link-layer egress IP paths" "$(printf '%s' "$L2IP_OUT" | tr '\n' ' ')"
+    fi
+elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" == "1" ]]; then
+    fail "link-layer egress IP paths" "ULA_REQUIRE_NETNS_TESTS=1 but nft, ip, nsenter, ping or unprivileged user namespaces are unavailable"
 fi
 
 # ula-net-diag arp, dhcp-probe and lldp against a fake DHCP server and LLDP

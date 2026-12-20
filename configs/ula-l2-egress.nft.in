@@ -14,9 +14,22 @@
 #     (op 1), DHCP option 53 = 1 as the first option (UDP payload offset 240;
 #     ula-net-diag always writes it first). DHCPREQUEST, other sources and
 #     server-side messages are dropped, so a probe can never take a lease.
+# The same table also sees the IP packets of ula's ordinary sockets, which
+# the inet table has already filtered. Of those, it lets through what
+# 90-ula-egress.nft allows ula to send, narrowed to what ula actually sends:
+#   - ICMP / ICMPv6 echo requests with TTL / hop limit 1 (ula-net-diag ping,
+#     pmtud);
+#   - on lo, TCP from 127.0.0.1/::1 ports 5900 (x11vnc) and 6099 (X11) to
+#     the same address, except a bare SYN, so a crafted frame cannot open a
+#     connection from those ports (the inet table checks "ct direction
+#     reply" instead).
 # Everything else from a socket owned by "ula" is dropped, including VLAN-
-# tagged frames and IPv6. Kernel-generated frames (ARP, neighbour discovery)
-# have no socket owner and are not matched; other users are not affected.
+# tagged frames and other IPv4/IPv6.
+# Only frames whose socket belongs to ula enter ula_frames: "meta skuid"
+# does not match a frame without a full socket (forwarded traffic, some
+# kernel-generated frames), so those stay accepted, like other users'. (The
+# earlier "meta skuid != ula accept" did not match them either, so they
+# fell through to the drop: forwarding through the host broke.)
 #
 # netdev egress hooks are per interface. ula-l2-egress replaces
 # @ULA_DEVICES@ with every interface in /sys/class/net. A wildcard
@@ -41,10 +54,22 @@ table netdev ula_l2_egress {
     chain worker_frames {
         type filter hook egress devices = { @ULA_DEVICES@ } priority filter; policy accept;
 
-        meta skuid != "ula" accept
+        meta skuid "ula" jump ula_frames
+    }
+
+    chain ula_frames {
         ether type arp accept
         ether type 0x88cc accept
         ether type ip ip saddr 0.0.0.0 ip daddr 255.255.255.255 ip protocol udp udp sport 68 udp dport 67 @th,64,8 1 @th,1984,24 0x350101 accept
+        ether type ip ip ttl 1 icmp type echo-request accept
+        ether type ip6 ip6 hoplimit 1 icmpv6 type echo-request accept
+        # lo is not an Ethernet device: "ether type" never matches there, so
+        # these use the packet's protocol (nft checks the IP header before
+        # matching ports). Frames on lo only reach this host.
+        oifname "lo" meta protocol ip ip ttl 1 icmp type echo-request accept
+        oifname "lo" meta protocol ip6 ip6 hoplimit 1 icmpv6 type echo-request accept
+        oifname "lo" meta protocol ip ip saddr 127.0.0.1 ip daddr 127.0.0.1 tcp sport { 5900, 6099 } tcp flags & (syn | ack) != syn accept
+        oifname "lo" meta protocol ip6 ip6 saddr ::1 ip6 daddr ::1 tcp sport { 5900, 6099 } tcp flags & (syn | ack) != syn accept
         counter drop
     }
 }
