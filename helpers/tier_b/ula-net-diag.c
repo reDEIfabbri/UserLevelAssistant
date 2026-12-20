@@ -237,6 +237,141 @@ static int cmd_ping(const char *iface, const char *target, int count, int wait_s
     return ULA_EXIT_ERR;
 }
 
+static int install_stage2_seccomp(int listen_only, int sock);
+
+/* One DF echo of `size` bytes (IP header included). 1 = reply, 0 = none,
+ * -1 = the kernel refused the size (EMSGSIZE: above the interface MTU). */
+static int pmtud_probe(int s, int raw, const struct sockaddr_in *dst, int size, uint16_t seq,
+                       int tries, int wait_ms) {
+    static unsigned char pkt[65536], buf[65536 + 64];
+    size_t icmp_len = (size_t)size - 20; /* 20-byte IPv4 header, no options */
+    memset(pkt, 0, icmp_len);
+    pkt[0] = 8;
+    pkt[6] = (unsigned char)(seq >> 8);
+    pkt[7] = (unsigned char)seq;
+    for (size_t i = 8; i < icmp_len; i++) pkt[i] = (unsigned char)i;
+    uint16_t ck = icmp_checksum(pkt, icmp_len);
+    pkt[2] = (unsigned char)(ck >> 8);
+    pkt[3] = (unsigned char)ck;
+    for (int t = 0; t < tries; t++) {
+        double t0 = now_ms();
+        if (sendto(s, pkt, icmp_len, 0, (const struct sockaddr *)dst, sizeof(*dst)) < 0) {
+            if (errno == EMSGSIZE) return -1;
+            /* ENOBUFS etc.: the frame was dropped on the way out, like a lost probe */
+        }
+        for (;;) {
+            int left = wait_ms - (int)(now_ms() - t0);
+            if (left <= 0) break;
+            struct pollfd pfd = { s, POLLIN, 0 };
+            if (poll(&pfd, 1, left) <= 0) break;
+            struct sockaddr_in from;
+            socklen_t fl = sizeof(from);
+            ssize_t n = recvfrom(s, buf, sizeof(buf), 0, (struct sockaddr *)&from, &fl);
+            if (n < 0) continue; /* e.g. EHOSTUNREACH reported on the socket */
+            size_t off = raw ? (size_t)(buf[0] & 0x0f) * 4 : 0;
+            if ((size_t)n < off + 8 || from.sin_addr.s_addr != dst->sin_addr.s_addr) continue;
+            const unsigned char *ic = buf + off;
+            /* the whole echo must come back, or it says nothing about this size */
+            if (ic[0] == 0 && ic[6] == pkt[6] && ic[7] == pkt[7] && (size_t)n - off == icmp_len) return 1;
+        }
+    }
+    return 0;
+}
+
+/* Path-MTU blackhole probe, on-link like ping (TTL 1): the largest DF echo
+ * the target answers. Useful on the gateway and on tunnel peers (wg0, ppp0),
+ * where a too-large interface MTU loses big packets silently. */
+static int cmd_pmtud(const char *iface, const char *target) {
+    struct sockaddr_in dst;
+    memset(&dst, 0, sizeof(dst));
+    dst.sin_family = AF_INET;
+    if (inet_pton(AF_INET, target, &dst.sin_addr) != 1) return ULA_EXIT_USAGE;
+
+    int raw = 0;
+    int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
+    if (s < 0) {
+        s = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+        raw = 1;
+    }
+    if (s < 0) {
+        fprintf(stderr, "UNAVAILABLE: no ICMP socket (%s): ping_group_range excludes this user and cap_net_raw is not set\n",
+                strerror(errno));
+        return ULA_EXIT_UNAVAIL;
+    }
+    /* Interface looked up through the socket (this network namespace). */
+    struct ifreq ifr;
+    memset(&ifr, 0, sizeof(ifr));
+    snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%s", iface);
+    if (ioctl(s, SIOCGIFFLAGS, &ifr) != 0) {
+        fprintf(stderr, "Interface '%s' not found\n", iface);
+        close(s);
+        return ULA_EXIT_ERR;
+    }
+    if (!(ifr.ifr_flags & IFF_UP)) {
+        fprintf(stderr, "Interface '%s' is down\n", iface);
+        close(s);
+        return ULA_EXIT_ERR;
+    }
+    if (ioctl(s, SIOCGIFMTU, &ifr) != 0) {
+        fprintf(stderr, "cannot read the MTU of %s: %s\n", iface, strerror(errno));
+        close(s);
+        return ULA_EXIT_ERR;
+    }
+    int if_mtu = ifr.ifr_mtu;
+    if (if_mtu < 68) {
+        fprintf(stderr, "unexpected MTU %d on %s\n", if_mtu, iface);
+        close(s);
+        return ULA_EXIT_ERR;
+    }
+    int ttl = 1;
+    int pmtu = IP_PMTUDISC_PROBE; /* DF set; sizes up to the interface MTU, cached path MTU ignored */
+    if (setsockopt(s, IPPROTO_IP, IP_TTL, &ttl, sizeof(ttl)) != 0 ||
+        setsockopt(s, IPPROTO_IP, IP_MTU_DISCOVER, &pmtu, sizeof(pmtu)) != 0 ||
+        setsockopt(s, SOL_SOCKET, SO_BINDTODEVICE, iface, (socklen_t)strlen(iface) + 1) != 0) {
+        fprintf(stderr, "cannot set up ICMP socket on %s: %s\n", iface, strerror(errno));
+        close(s);
+        return ULA_EXIT_ERR;
+    }
+    if (install_stage2_seccomp(0, s) != 0) {
+        close(s);
+        return ULA_EXIT_ERR;
+    }
+
+    /* Worst case 3 x 1 s + 2 x 0.5 s + 16 x 2 x 0.5 s = 20 s (ulad allows 30). */
+    uint16_t seq = 1;
+    int probes = 1;
+    if (pmtud_probe(s, raw, &dst, 68, seq++, 3, 1000) != 1) {
+        close(s);
+        printf("PMTUD iface=%s target=%s ttl=1 if_mtu=%d reply=none note=\"no reply to a small echo; TTL 1 only reaches hosts on this link and the gateway\"\n",
+               iface, target, if_mtu);
+        return ULA_EXIT_ERR;
+    }
+    int top = if_mtu > 65535 ? 65535 : if_mtu; /* lo has 65536; an IPv4 packet is at most 65535 */
+    int lo = 68, hi = top; /* lo answered; find the largest answered size in [lo, hi] */
+    probes++;
+    int r = pmtud_probe(s, raw, &dst, hi, seq++, 2, 500);
+    if (r == 1) {
+        lo = hi;
+    } else {
+        hi--;
+        while (lo < hi) {
+            int mid = lo + (hi - lo + 1) / 2;
+            probes++;
+            r = pmtud_probe(s, raw, &dst, mid, seq++, 2, 500);
+            if (r == 1) lo = mid;
+            else hi = mid - 1;
+        }
+    }
+    close(s);
+    if (lo == top) {
+        printf("PMTUD iface=%s target=%s ttl=1 if_mtu=%d max_mtu=%d probes=%d\n", iface, target, if_mtu, lo, probes);
+    } else {
+        printf("PMTUD iface=%s target=%s ttl=1 if_mtu=%d max_mtu=%d probes=%d note=\"DF packets above %d bytes get no reply (blackhole); an interface MTU of %d would avoid it\"\n",
+               iface, target, if_mtu, lo, probes, lo, lo);
+    }
+    return ULA_EXIT_OK;
+}
+
 /* ------------------------------------------------------------------------
  * Link-layer probes: arp, dhcp-probe, lldp (AF_PACKET, cap_net_raw).
  *
@@ -891,6 +1026,7 @@ int main(int argc, char **argv) {
         strcmp(sub, "sandbox-check") == 0) {
         no_iface = 1;
     } else if (strcmp(sub, "ping") == 0 || strcmp(sub, "pmtud") == 0) {
+        int is_ping = strcmp(sub, "ping") == 0; /* pmtud picks its own sizes and timing */
         if (argc < 3) {
             print_usage();
             return ULA_EXIT_USAGE;
@@ -898,10 +1034,10 @@ int main(int argc, char **argv) {
         for (int i = 2; i < argc; i++) {
             if (strcmp(argv[i], "-I") == 0 && i + 1 < argc) {
                 iface = argv[++i];
-            } else if (strcmp(argv[i], "-c") == 0 && i + 1 < argc) {
+            } else if (is_ping && strcmp(argv[i], "-c") == 0 && i + 1 < argc) {
                 count = atoi(argv[++i]);
                 if (count < 1 || count > 10) return ULA_EXIT_USAGE;
-            } else if (strcmp(argv[i], "-W") == 0 && i + 1 < argc) {
+            } else if (is_ping && strcmp(argv[i], "-W") == 0 && i + 1 < argc) {
                 wait_s = atoi(argv[++i]);
                 if (wait_s < 1 || wait_s > 5) return ULA_EXIT_USAGE;
             } else if (strcmp(argv[i], "--dry-run") == 0) {
@@ -1011,6 +1147,9 @@ int main(int argc, char **argv) {
     if (strcmp(sub, "lldp") == 0) {
         return cmd_lldp(iface, timeout_s);
     }
+    if (strcmp(sub, "pmtud") == 0) {
+        return cmd_pmtud(iface, target);
+    }
 
     if (!iface_exists(iface)) {
         fprintf(stderr, "Interface '%s' not found\n", iface);
@@ -1019,9 +1158,6 @@ int main(int argc, char **argv) {
     if (strcmp(sub, "ping") == 0) {
         return cmd_ping(iface, target, count, wait_s);
     }
-
-    /* pmtud passes validation (and --dry-run) but is not implemented:
-     * never report a result that was not measured. */
-    fprintf(stderr, "UNAVAILABLE: '%s' is not implemented yet\n", sub);
-    return ULA_EXIT_UNAVAIL;
+    print_usage();
+    return ULA_EXIT_USAGE;
 }

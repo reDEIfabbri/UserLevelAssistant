@@ -255,7 +255,17 @@ if "$BIN_DIR/ula-net-ctl" ethtool-info lo | grep -q "^ETHTOOL iface=lo operstate
 else
     echo "[FAIL] ula-net-ctl ethtool-info reads operstate under Landlock"; FAIL=$((FAIL + 1))
 fi
-assert_exit 4 "ula-net-diag pmtud is UNAVAILABLE (not implemented)" "$BIN_DIR/ula-net-diag" pmtud -I lo 127.0.0.1
+assert_exit 2 "ula-net-diag pmtud takes no -c (it picks its own probe sizes)" "$BIN_DIR/ula-net-diag" pmtud -I lo -c 3 127.0.0.1
+assert_exit 2 "ula-net-diag pmtud rejects a non-IPv4 target" "$BIN_DIR/ula-net-diag" pmtud -I lo gateway.lan
+PMTUD_RC=0; PMTUD_OUT="$("$BIN_DIR/ula-net-diag" pmtud -I lo 127.0.0.1 2>&1)" || PMTUD_RC=$?
+if { [ "$PMTUD_RC" -eq 0 ] && echo "$PMTUD_OUT" | grep -q "^PMTUD iface=lo target=127.0.0.1 ttl=1 if_mtu=[0-9]* max_mtu=[0-9]* probes=[0-9]*$"; } || \
+   { [ "$PMTUD_RC" -eq 4 ] && echo "$PMTUD_OUT" | grep -q "UNAVAILABLE: no ICMP socket"; }; then
+    echo "[PASS] ula-net-diag pmtud on lo finds no blackhole (or reports no ICMP socket)"
+    PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-net-diag pmtud on lo: rc=$PMTUD_RC $PMTUD_OUT"
+    FAIL=$((FAIL + 1))
+fi
 PING_RC=0; PING_OUT="$("$BIN_DIR/ula-net-diag" ping -I lo -c 1 -W 1 127.0.0.1 2>&1)" || PING_RC=$?
 if { [ "$PING_RC" -eq 0 ] && echo "$PING_OUT" | grep -q "ttl=1 tx=1 rx=1"; } || \
    { [ "$PING_RC" -eq 4 ] && echo "$PING_OUT" | grep -q "UNAVAILABLE: no ICMP socket"; }; then

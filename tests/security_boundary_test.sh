@@ -299,6 +299,64 @@ elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" == "1" ]]; then
     fail "ula-net-diag link-layer probes" "ULA_REQUIRE_NETNS_TESTS=1 but nft, ip or unprivileged user namespaces are unavailable"
 fi
 
+# ula-net-diag pmtud against a host in a second network namespace. That host
+# answers only echoes sent with TTL 1 and DF (anything else is dropped before
+# it can reply), so a wrong TTL or a missing DF fails the test.
+#  - silent:  the host drops IP packets above 1420 bytes (a WireGuard-like
+#             blackhole); pmtud must report exactly 1420.
+#  - vethmtu: the peer's MTU is 1400; veth also takes the 4-byte VLAN
+#             allowance, so 1400..1404, and sending fails with ENOBUFS
+#             instead of a silent loss.
+#  - dgram:   no cap_net_raw, so the unprivileged ICMP socket is used.
+#  - none:    no host at that address: rc=1, reply=none.
+if command -v nft >/dev/null 2>&1 && command -v ip >/dev/null 2>&1 && command -v nsenter >/dev/null 2>&1 && \
+   command -v setpriv >/dev/null 2>&1 && unshare -rn true 2>/dev/null; then
+    PM_OUT="$(unshare -rn bash -c '
+        H="$1"
+        ip link set lo up
+        unshare -n sleep 60 & P=$!
+        sleep 0.3
+        inner() { nsenter -t "$P" -n --preserve-credentials sh -c "$1"; }
+        ip link add va type veth peer name vb && ip link set vb netns "$P" || exit 1
+        ip addr add 10.9.0.2/24 dev va && ip link set va up
+        inner "ip link set lo up; ip addr add 10.9.0.1/24 dev vb; ip link set vb up" || exit 1
+        inner "nft -f -" <<"NFT" || exit 1
+table ip t {
+    chain in {
+        type filter hook input priority 0;
+        icmp type echo-request ip ttl != 1 drop
+        icmp type echo-request ip frag-off & 0x4000 == 0 drop
+        ip length > 1420 drop
+    }
+}
+NFT
+        sleep 0.3
+        echo "== silent"; "$H" pmtud -I va 10.9.0.1; echo "rc=$?"
+        inner "nft flush table ip t; nft add rule ip t in icmp type echo-request ip ttl != 1 drop; nft add rule ip t in icmp type echo-request ip frag-off \& 0x4000 == 0 drop; ip link set vb mtu 1400"
+        echo "== vethmtu"; "$H" pmtud -I va 10.9.0.1; echo "rc=$?"
+        inner "ip link set vb mtu 1500"
+        sysctl -qw net.ipv4.ping_group_range="0 0"
+        echo "== dgram"; setpriv --bounding-set=-net_raw "$H" pmtud -I va 10.9.0.1; echo "rc=$?"
+        echo "== none"; "$H" pmtud -I va 10.9.0.77; echo "rc=$?"
+        kill "$P"
+    ' bash "$LIBEXEC_DIR/ula-net-diag" 2>&1 || true)"
+    pm_sec() { printf '%s\n' "$PM_OUT" | sed -n "/^== $1\$/,/^== /p"; }
+    PM_FAIL=""
+    pm_sec silent | grep -q '^PMTUD iface=va target=10.9.0.1 ttl=1 if_mtu=1500 max_mtu=1420 probes=[0-9]* note="DF packets above 1420 bytes' && pm_sec silent | grep -q '^rc=0$' || PM_FAIL+=" silent blackhole;"
+    pm_sec vethmtu | grep -Eq '^PMTUD iface=va target=10\.9\.0\.1 ttl=1 if_mtu=1500 max_mtu=140[0-4] ' && pm_sec vethmtu | grep -q '^rc=0$' || PM_FAIL+=" veth mtu;"
+    pm_sec dgram | grep -q '^PMTUD iface=va target=10.9.0.1 ttl=1 if_mtu=1500 max_mtu=1500 probes=2$' || PM_FAIL+=" datagram socket;"
+    pm_sec none | grep -q '^PMTUD iface=va target=10.9.0.77 ttl=1 if_mtu=1500 reply=none ' && pm_sec none | grep -q '^rc=1$' || PM_FAIL+=" no reply;"
+    if [[ -z "$PM_FAIL" ]]; then
+        pass "ula-net-diag pmtud: TTL-1 DF echoes find a silent blackhole (1420) and a peer MTU, with raw and unprivileged ICMP sockets"
+    elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" != "1" && ( "$PM_OUT" == *"Operation not permitted"* || "$PM_OUT" == *"Operation not supported"* ) ]]; then
+        echo "  (skipping ula-net-diag pmtud: nested network namespaces or nft unavailable here)"
+    else
+        fail "ula-net-diag pmtud:$PM_FAIL" "$(printf '%s' "$PM_OUT" | tr '\n' ' ')"
+    fi
+elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" == "1" ]]; then
+    fail "ula-net-diag pmtud" "ULA_REQUIRE_NETNS_TESTS=1 but nft, ip, nsenter, setpriv or unprivileged user namespaces are unavailable"
+fi
+
 echo "demo_psk=secret" > "$WORK_DIR/vault"
 echo "k={{ULA_SECRET:demo_psk}}" > "$WORK_DIR/tmpl"
 export ULA_TEST_ETC_ROOT="$WORK_DIR/etc/"

@@ -56,6 +56,7 @@ var promptExamples = map[string]struct {
 		{"ifaces"}, {"sockets"}, {"ping", "-I", "lo", "--dry-run", "127.0.0.1"},
 		// No such interface: exit 4 without cap_net_raw, 1 with it; never a real probe.
 		{"arp", "nonexistent0", "192.0.2.1"}, {"dhcp-probe", "nonexistent0", "--timeout", "1"}, {"lldp", "nonexistent0", "--timeout", "5"},
+		{"pmtud", "-I", "nonexistent0", "192.0.2.1"},
 	}},
 	"ula-sock-diag": {true, [][]string{{"--listen", "--tcp"}, {"--all", "--udp"}, {"--unix"}}},
 	"ula-fw-diag":   {true, [][]string{{"--nft"}, {"--iptables", "--table", "filter"}, {"--conntrack-summary"}}},

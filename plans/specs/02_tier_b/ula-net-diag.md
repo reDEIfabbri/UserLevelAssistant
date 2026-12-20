@@ -33,7 +33,9 @@ Performs interface-bound network diagnostics without `UID 0`: ICMP echo (`ping -
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
-**Implementation status (2026-12-20):** `ifaces`, `sockets`, `ping` (ICMP datagram socket, or raw with `cap_net_raw`, TTL 1), `arp`, `dhcp-probe`, `lldp` and `sandbox-check` are implemented. `pmtud` exits `4` until implemented. `ulad` gives `lldp` its `--timeout` plus 10 s (other helpers: 20 s).
+**Implementation status (2026-12-20):** `ifaces`, `sockets`, `ping` (ICMP datagram socket, or raw with `cap_net_raw`, TTL 1), `arp`, `dhcp-probe`, `lldp`, `pmtud` and `sandbox-check` are implemented. `ulad` gives `lldp` its `--timeout` plus 10 s, and `pmtud` 30 s (other helpers: 20 s).
+
+**`pmtud`** uses the same ICMP sockets as `ping` (datagram, or raw with `cap_net_raw`), TTL 1, so the Layer 4 rule that lets on-link ICMP out covers it and nothing else is needed. `IP_MTU_DISCOVER` = `IP_PMTUDISC_PROBE` sets DF and lets the probe use sizes up to the interface MTU even when a smaller path MTU is cached. The interface (up, MTU) is read through the socket, so it works in a network namespace. After setup, seccomp stage 2 (no new sockets, bind, connect or setsockopt) is installed. Steps: one 68-byte echo (3 tries, 1 s each; none answered: `reply=none`, exit `1`), then the interface MTU (capped at 65535), then a binary search for the largest size the target answers in full (2 tries, 0.5 s each per size); at most 20 s. A send refused with `EMSGSIZE` counts as too large, other send errors (`ENOBUFS`) as a lost probe. Frag-needed ICMP is not used: with TTL 1 a router answers time-exceeded before it would check the MTU, so a blackhole only shows as missing replies.
 
 ```text
 ula-net-diag ping -I <iface> [-c <1..10>] [-W <1..5>] <ipv4-literal>
@@ -53,7 +55,7 @@ ula-net-diag sandbox-check                          # prints which refused calls
 
 - **Output**:
   - `PING iface=wlan0 target=192.168.1.1 tx=3 rx=3 rtt_ms=1.2`
-  - `PMTUD iface=eth0 target=192.168.1.1 max_mtu=1420 (DF blackhole above 1420)`
+  - `PMTUD iface=wg0 target=10.0.0.1 ttl=1 if_mtu=1500 max_mtu=1420 probes=12 note="DF packets above 1420 bytes get no reply (blackhole); an interface MTU of 1420 would avoid it"`, `PMTUD … if_mtu=1500 max_mtu=1500 probes=2` when no blackhole, or `PMTUD … reply=none note="…"` (exit `1`)
   - `ARP iface=eth0 target=192.168.1.1 mac=aa:bb:cc:dd:ee:ff rtt_ms=0.8` (with ` conflict_macs=… note="more than one host answers for this address"` when several answer), or `ARP iface=eth0 target=192.168.1.9 tx=3 reply=none` (exit `1`)
   - `DHCP_OFFER iface=eth0 ip=192.168.1.50 server=192.168.1.1 mask=255.255.255.0 gw=192.168.1.1 dns=192.168.1.1,9.9.9.9 mtu=1500 lease_s=86400 domain="lan"` per offer, then `DHCP_SUMMARY iface=eth0 offers=1 servers=1 lease_taken=no` (a `note` when more than one server answered); `DHCP_NO_OFFER …` (exit `1`) when none did
   - `LLDP iface=eth0 from=<mac> chassis=<mac> port="Gi1/0/12" ttl=120 port_desc="…" sys_name="sw1" sys_desc="…" mgmt=10.0.0.2 vlan=10`, or `LLDP_NONE …` (exit `1`)
@@ -76,4 +78,4 @@ ula-net-diag sandbox-check                          # prints which refused calls
 2. **Non-Destructive DHCP Probe Test**: Run `ula-net-diag dhcp-probe eth0` on a test LAN; verify `DHCPOFFER` metadata is logged while `ip addr show eth0` remains unchanged. Automated on a veth pair (`tests/lib/l2_responder.py`): exactly one DISCOVER, no DHCPREQUEST.
 4. **Egress self-test**: with the link-layer table not loaded for the interface, `arp` and `dhcp-probe` exit `4` and send nothing but the self-test frame (automated, including an interface created after the last reload).
 5. **Sandbox check**: `ula-net-diag sandbox-check` (with `cap_net_raw`) reports every refused call as `denied`.
-3. **PMTUD Blackhole Test**: Simulate an interface with MTU 1400 on a veth pair and confirm `ula-net-diag pmtud` detects `max_mtu=1400`.
+3. **PMTUD Blackhole Test** (automated in `tests/security_boundary_test.sh`, target in a second network namespace that only answers TTL-1 DF echoes): a silent drop above 1420 bytes gives `max_mtu=1420`; a peer veth MTU of 1400 gives 1400..1404 (veth allows 4 bytes for a VLAN tag); without `cap_net_raw` the unprivileged ICMP socket gives the same answers; no host gives `reply=none`, exit `1`.

@@ -2834,7 +2834,8 @@ func (d *Daemon) runHelper(toolBase string, args []string, taskDir string) (stri
 
 // helperTimeoutSec is how long a Tier A/B helper may run. 20 s, except
 // `ula-net-diag lldp`, which listens up to its --timeout (default 31 s,
-// LLDP is sent every 30 s) and gets 10 s on top. The worker caps at 120 s.
+// LLDP is sent every 30 s) and gets 10 s on top, and `ula-net-diag pmtud`
+// (at most 20 s of probing) with 30 s. The worker caps at 120 s.
 func helperTimeoutSec(toolBase string, args []string) int {
 	if toolBase == "ula-net-diag" && len(args) > 0 && args[0] == "lldp" {
 		listen := 31
@@ -2846,6 +2847,9 @@ func helperTimeoutSec(toolBase string, args []string) int {
 			}
 		}
 		return listen + 10
+	}
+	if toolBase == "ula-net-diag" && len(args) > 0 && args[0] == "pmtud" {
+		return 30
 	}
 	return 20
 }
