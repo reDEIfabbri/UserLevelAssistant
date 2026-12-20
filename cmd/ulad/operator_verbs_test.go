@@ -38,3 +38,22 @@ func TestReloadVerbReloadsVault(t *testing.T) {
 		t.Fatalf("secret not scrubbed after reload: %q", got)
 	}
 }
+
+func TestHelperTimeoutCoversLLDPListen(t *testing.T) {
+	for _, c := range []struct {
+		tool string
+		args []string
+		want int
+	}{
+		{"ula-net-diag", []string{"ifaces"}, 20},
+		{"ula-net-diag", []string{"dhcp-probe", "eth0", "--timeout", "10"}, 20},
+		{"ula-net-diag", []string{"lldp", "eth0"}, 41},
+		{"ula-net-diag", []string{"lldp", "eth0", "--timeout", "65"}, 75},
+		{"ula-net-diag", []string{"lldp", "eth0", "--timeout", "900"}, 41},
+		{"ula-dmesg", []string{"lldp"}, 20},
+	} {
+		if got := helperTimeoutSec(c.tool, c.args); got != c.want {
+			t.Errorf("helperTimeoutSec(%s %v) = %d, want %d", c.tool, c.args, got, c.want)
+		}
+	}
+}

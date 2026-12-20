@@ -52,6 +52,12 @@ int  ula_sandbox_set_effective_caps(uint64_t eff_mask);
 int  ula_sandbox_process_is_privileged(void);
 int  ula_sandbox_apply_landlock(const struct ula_landlock_rule *rules, size_t count);
 int  ula_sandbox_install_seccomp(uint32_t flags);
+/* Stack one more seccomp filter. The architecture check and the load of the
+ * syscall number are prepended: `body` starts with A = seccomp_data.nr and
+ * must end every path with a BPF_RET. Needs no_new_privs (set by
+ * ula_sandbox_init_no_new_privs). At most 200 instructions. */
+struct sock_filter;
+int  ula_sandbox_install_seccomp_prog(const struct sock_filter *body, size_t n);
 
 /* Landlock convenience access masks */
 uint64_t ula_ll_ro_mask(void);

@@ -253,6 +253,52 @@ else
     echo "  (skipping link-layer egress behaviour: needs nft, ip and unprivileged user namespaces; set ULA_REQUIRE_NETNS_TESTS=1 to fail instead)"
 fi
 
+# ula-net-diag arp, dhcp-probe and lldp against a fake DHCP server and LLDP
+# switch (tests/lib/l2_responder.py) on a veth pair, same namespace setup as
+# above. The egress table is loaded for va only, so vc stands for an
+# interface that appeared after the last reload.
+if command -v nft >/dev/null 2>&1 && command -v ip >/dev/null 2>&1 && unshare -rn true 2>/dev/null; then
+    ND_OUT="$(unshare -rn sh -c '
+        H="$1"
+        ip link set lo up && ip link add va type veth peer name vb && ip link set va up && ip link set vb up || exit 1
+        ip addr add 10.9.0.1/24 dev vb
+        python3 "$4" vb 10.9.0.1 12 & RP=$!
+        sleep 0.3
+        echo "== sandbox"; "$H" sandbox-check
+        echo "== norule"; "$H" arp va 10.9.0.1; echo "rc=$?"
+        sh "$2" --rules "$3" --print | sed "s/devices = {[^}]*}/devices = { \"va\" }/" | nft -f - || exit 1
+        echo "== arp"; "$H" arp va 10.9.0.1; echo "rc=$?"
+        echo "== arpnone"; "$H" arp va 10.9.0.77; echo "rc=$?"
+        echo "== dhcp"; "$H" dhcp-probe va --timeout 2; echo "rc=$?"
+        echo "== lldp"; "$H" lldp va --timeout 5; echo "rc=$?"
+        ip link add vc type veth peer name vd && ip link set vc up && ip link set vd up
+        echo "== uncovered"; "$H" dhcp-probe vc --timeout 1; echo "rc=$?"
+        wait $RP
+    ' sh "$LIBEXEC_DIR/ula-net-diag" "$ROOT_DIR/scripts/ula-l2-egress" "$WORK_DIR/l2.nft.in" "$ROOT_DIR/tests/lib/l2_responder.py" 2>&1 || true)"
+    nd_sec() { printf '%s\n' "$ND_OUT" | sed -n "/^== $1\$/,/^== /p"; }
+    ND_FAIL=""
+    [[ "$(nd_sec sandbox | grep '^SANDBOX_CHECK')" == "SANDBOX_CHECK packet_all=denied packet_dgram=denied tcp=denied udp=denied unix=denied packet_proto0=allowed qdisc_bypass=denied tx_ring=denied stage2_socket=denied stage2_bind=denied stage2_detach_filter=denied listen_send=denied listen_write=denied listen_dup=denied listen_fcntl_dupfd=denied" ]] || ND_FAIL+=" sandbox-check;"
+    nd_sec norule | grep -q 'UNAVAILABLE: the link-layer egress rule is not active on va' && nd_sec norule | grep -q '^rc=4$' || ND_FAIL+=" no-rule refusal;"
+    nd_sec arp | grep -Eq '^ARP iface=va target=10\.9\.0\.1 mac=([0-9a-f]{2}:){5}[0-9a-f]{2} rtt_ms=' && nd_sec arp | grep -q '^rc=0$' || ND_FAIL+=" arp;"
+    nd_sec arpnone | grep -q '^ARP iface=va target=10.9.0.77 tx=3 reply=none$' && nd_sec arpnone | grep -q '^rc=1$' || ND_FAIL+=" arp no reply;"
+    nd_sec dhcp | grep -q '^DHCP_OFFER iface=va ip=10.9.0.50 server=10.9.0.1 mask=255.255.255.0 gw=10.9.0.1 dns=10.9.0.1,9.9.9.9 mtu=1400 lease_s=3600 domain="lab?x?yz"$' && \
+        nd_sec dhcp | grep -q '^DHCP_SUMMARY iface=va offers=1 servers=1 lease_taken=no$' || ND_FAIL+=" dhcp-probe;"
+    nd_sec lldp | grep -Eq '^LLDP iface=va from=.* port="Gi1/0/12" ttl=120 port_desc="uplink to lab" sys_name="sw\?1\?lab" sys_desc="Test switch \?OS 1.0" mgmt=10.9.0.1 vlan=10$' || ND_FAIL+=" lldp;"
+    nd_sec uncovered | grep -q 'rule is not active on vc' && nd_sec uncovered | grep -q '^rc=4$' || ND_FAIL+=" uncovered interface;"
+    # The responder saw exactly one DISCOVER, never a DHCPREQUEST, and only the
+    # self-test frame sent while no rule was loaded.
+    printf '%s\n' "$ND_OUT" | grep -q '^seen: discover=1 request=0 selftest=1 other_ip=0$' || ND_FAIL+=" responder view;"
+    if [[ -z "$ND_FAIL" ]]; then
+        pass "ula-net-diag arp/dhcp-probe/lldp: seccomp stages refuse other sockets, bypass, rebinding and (lldp) sending; no probe without the egress rule on that interface; one DISCOVER, no REQUEST; network text sanitised"
+    elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" != "1" && ( "$ND_OUT" == *"Error"* || "$ND_OUT" == *"Operation not supported"* ) ]]; then
+        echo "  (skipping ula-net-diag link-layer probes: this kernel/nft cannot load the netdev egress table)"
+    else
+        fail "ula-net-diag link-layer probes:$ND_FAIL" "$(printf '%s' "$ND_OUT" | tr '\n' ' ')"
+    fi
+elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" == "1" ]]; then
+    fail "ula-net-diag link-layer probes" "ULA_REQUIRE_NETNS_TESTS=1 but nft, ip or unprivileged user namespaces are unavailable"
+fi
+
 echo "demo_psk=secret" > "$WORK_DIR/vault"
 echo "k={{ULA_SECRET:demo_psk}}" > "$WORK_DIR/tmpl"
 export ULA_TEST_ETC_ROOT="$WORK_DIR/etc/"

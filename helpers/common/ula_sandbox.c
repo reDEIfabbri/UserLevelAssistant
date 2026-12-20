@@ -470,6 +470,22 @@ int ula_validate_bdf(const char *s) {
     return 1;
 }
 
+int ula_sandbox_install_seccomp_prog(const struct sock_filter *body, size_t n) {
+    struct sock_filter insns[208];
+    if (!body || n == 0 || n > 200) {
+        errno = EINVAL;
+        return -1;
+    }
+    size_t k = 0;
+    insns[k++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch));
+    insns[k++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, ULA_AUDIT_ARCH, 1, 0);
+    insns[k++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+    insns[k++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr));
+    memcpy(insns + k, body, n * sizeof(*body));
+    struct sock_fprog prog = { .len = (unsigned short)(k + n), .filter = insns };
+    return prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog) == 0 ? 0 : -1;
+}
+
 int ula_validate_iface(const char *s) {
     if (!s || s[0] == '\0' || strlen(s) > 15) {
         return 0;

@@ -237,6 +237,13 @@ assert_exit 3 "ula-net-diag blocks loopback arp" "$BIN_DIR/ula-net-diag" arp lo 
 assert_exit 3 "ula-net-diag blocks loopback lldp" "$BIN_DIR/ula-net-diag" lldp lo
 assert_ok "ula-net-diag dry-run works on lo ping" "$BIN_DIR/ula-net-diag" ping -I lo --dry-run 127.0.0.1
 assert_exit 2 "ula-net-diag rejects non-IPv4 ping target (no DNS, on-link only)" "$BIN_DIR/ula-net-diag" ping -I lo --dry-run example.com
+assert_exit 2 "ula-net-diag arp needs a target" "$BIN_DIR/ula-net-diag" arp eth0
+assert_exit 2 "ula-net-diag arp rejects a non-IPv4 target" "$BIN_DIR/ula-net-diag" arp eth0 router.lan
+assert_exit 2 "ula-net-diag dhcp-probe rejects --timeout outside 1..10" "$BIN_DIR/ula-net-diag" dhcp-probe eth0 --timeout 30
+assert_exit 2 "ula-net-diag lldp rejects --timeout outside 5..65" "$BIN_DIR/ula-net-diag" lldp eth0 --timeout 2
+assert_exit 3 "ula-net-diag blocks loopback dhcp-probe" "$BIN_DIR/ula-net-diag" dhcp-probe lo
+# Without cap_net_raw (tests run unprivileged) there is no packet socket.
+assert_exit 4 "ula-net-diag arp without cap_net_raw is UNAVAILABLE" "$BIN_DIR/ula-net-diag" arp eth0 192.0.2.1
 
 assert_exit 3 "ula-net-ctl blocks netfilter action" "$BIN_DIR/ula-net-ctl" nft-flush eth0
 assert_exit 3 "ula-net-ctl blocks non-whitelisted sysctl" "$BIN_DIR/ula-net-ctl" sysctl-test kernel.dmesg_restrict 0

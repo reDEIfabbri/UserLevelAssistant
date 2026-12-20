@@ -49,10 +49,14 @@ var promptExamples = map[string]struct {
 		{"--dry-run", "hover", "#1"}, {"--dry-run", "move", "10", "10"}, {"--dry-run", "click", "10", "10"},
 		{"--dry-run", "type", "abc"}, {"--dry-run", "key", "Mod+d"},
 	}},
-	"ula-uinput":    {true, [][]string{{"curve-move", "10", "10", "--dry-run"}, {"move", "1", "1", "--dry-run"}}},
-	"ula-dmesg":     {true, [][]string{{"--level", "err,warn", "--tail", "5", "--input-file", "@file"}}},
-	"ula-pci-diag":  {true, [][]string{{"--all"}, {"--device", "0000:00:00.0", "--aspm"}, {"--device", "0000:00:00.0", "--aer"}}},
-	"ula-net-diag":  {true, [][]string{{"ifaces"}, {"sockets"}, {"ping", "-I", "lo", "--dry-run", "127.0.0.1"}}},
+	"ula-uinput":   {true, [][]string{{"curve-move", "10", "10", "--dry-run"}, {"move", "1", "1", "--dry-run"}}},
+	"ula-dmesg":    {true, [][]string{{"--level", "err,warn", "--tail", "5", "--input-file", "@file"}}},
+	"ula-pci-diag": {true, [][]string{{"--all"}, {"--device", "0000:00:00.0", "--aspm"}, {"--device", "0000:00:00.0", "--aer"}}},
+	"ula-net-diag": {true, [][]string{
+		{"ifaces"}, {"sockets"}, {"ping", "-I", "lo", "--dry-run", "127.0.0.1"},
+		// No such interface: exit 4 without cap_net_raw, 1 with it; never a real probe.
+		{"arp", "nonexistent0", "192.0.2.1"}, {"dhcp-probe", "nonexistent0", "--timeout", "1"}, {"lldp", "nonexistent0", "--timeout", "5"},
+	}},
 	"ula-sock-diag": {true, [][]string{{"--listen", "--tcp"}, {"--all", "--udp"}, {"--unix"}}},
 	"ula-fw-diag":   {true, [][]string{{"--nft"}, {"--iptables", "--table", "filter"}, {"--conntrack-summary"}}},
 	"ula-net-ctl":   {true, [][]string{{"link-up", "lo", "--dry-run"}, {"link-down", "nonexistent0", "--dry-run"}, {"ethtool-info", "lo"}}},

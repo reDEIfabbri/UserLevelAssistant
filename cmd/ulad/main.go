@@ -2803,14 +2803,15 @@ func (d *Daemon) runHelper(toolBase string, args []string, taskDir string) (stri
 		}
 	}
 
+	timeoutSec := helperTimeoutSec(toolBase, args)
 	if d.hasActiveWorker() {
-		return d.dispatchToWorker(toolBase, args, env, 20)
+		return d.dispatchToWorker(toolBase, args, env, timeoutSec)
 	}
 
 	env = append(env, "ULA_VAULT_PATH="+d.vaultPath)
 
 	binPath := filepath.Join(d.cfg.LibexecDir, toolBase)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSec)*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binPath, args...)
 	cmd.Env = env
@@ -2829,6 +2830,24 @@ func (d *Daemon) runHelper(toolBase string, args []string, taskDir string) (stri
 		}
 	}
 	return string(outBytes), rc
+}
+
+// helperTimeoutSec is how long a Tier A/B helper may run. 20 s, except
+// `ula-net-diag lldp`, which listens up to its --timeout (default 31 s,
+// LLDP is sent every 30 s) and gets 10 s on top. The worker caps at 120 s.
+func helperTimeoutSec(toolBase string, args []string) int {
+	if toolBase == "ula-net-diag" && len(args) > 0 && args[0] == "lldp" {
+		listen := 31
+		for i := 1; i+1 < len(args); i++ {
+			if args[i] == "--timeout" {
+				if n, err := strconv.Atoi(args[i+1]); err == nil && n >= 5 && n <= 65 {
+					listen = n
+				}
+			}
+		}
+		return listen + 10
+	}
+	return 20
 }
 
 func singleLinePreview(s string, maxLen int) string {
