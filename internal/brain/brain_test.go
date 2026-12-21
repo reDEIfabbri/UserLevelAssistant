@@ -196,6 +196,18 @@ func TestCLIBridgeAndExpandedDemoWorkflows(t *testing.T) {
 	}
 }
 
+func TestDemoSummaryReportsFailedLastStep(t *testing.T) {
+	demo := &DemoBrain{}
+	ok, _ := demo.Decide(context.Background(), Request{Goal: "install local package /tmp/ula-work/x.deb", Step: 3, LastTool: "ula-pkg-local", LastExit: 0})
+	bad, _ := demo.Decide(context.Background(), Request{Goal: "install local package /tmp/ula-work/x.deb", Step: 3, LastTool: "ula-pkg-local", LastExit: 1})
+	if !ok.Done || !strings.Contains(ok.Summary, "installed") {
+		t.Fatalf("success path changed: %+v", ok)
+	}
+	if !bad.Done || strings.Contains(bad.Summary, "installed") || !strings.Contains(bad.Summary, "ula-pkg-local") || !strings.Contains(bad.Summary, "exit code 1") {
+		t.Fatalf("failed last step must not read as success: %+v", bad)
+	}
+}
+
 func TestResolveChatCompletionsURLAndProviderDefaults(t *testing.T) {
 	cases := []struct {
 		in   string

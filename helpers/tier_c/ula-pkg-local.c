@@ -14,9 +14,10 @@
  *     the AI root long after the one approved install) and files in
  *     protected paths (sudoers, polkit, PAM, ULA's own files);
  *   - the install runs offline (no proxy, empty network namespace) and
- *     never resolves dependencies over the network: apt-get --no-download
- *     refuses up front when dependencies are missing (unlike dpkg -i, which
- *     would leave the package half-configured).
+ *     never resolves dependencies over the network: a dependency missing
+ *     from apt's cache fails at the (impossible) download, before anything
+ *     is unpacked (unlike dpkg -i, which would leave the package
+ *     half-configured).
  * The scriptlet text scan is a tripwire only (base64 defeats it).
  */
 #define _GNU_SOURCE
@@ -565,7 +566,11 @@ static int do_install(const struct ctx *c, const char *staged, enum fmt f) {
             fprintf(stderr, "SECURITY_DENY: installing this archive would remove an essential package\n");
             return ULA_EXIT_POLICY;
         }
-        char *inst[] = { "apt-get", "install", "-y", "--no-download", (char *)staged, NULL };
+        /* No --no-download here: with it, apt never copies the local archive
+         * into its cache and hands dpkg a bare "name_version_arch.deb"
+         * ("Internal Error, Pathname to install is not absolute", apt 3.0 on
+         * Debian 13). The empty network namespace keeps it offline anyway. */
+        char *inst[] = { "apt-get", "install", "-y", (char *)staged, NULL };
         int irc = ula_exec_offline(bin, inst);
         if (irc == 126) return ULA_EXIT_UNAVAIL;
         return irc == 0 ? ULA_EXIT_OK : ULA_EXIT_ERR;
@@ -618,8 +623,8 @@ int main(int argc, char **argv) {
         return ULA_EXIT_USAGE;
     }
 
-    /* Nothing here needs the network: parsing is local, apt-get runs with
-     * --no-download and installs happen in an empty network namespace. */
+    /* Nothing here needs the network: parsing is local, the simulation runs
+     * with --no-download and installs happen in an empty network namespace. */
     ula_drop_proxy_env();
 
     struct ctx c;

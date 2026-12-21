@@ -31,7 +31,7 @@ Installing a package runs its maintainer scripts (`preinst`/`postinst`, `.INSTAL
   - Any symlink whose target (resolved against its directory) lies in a protected path, and any entry unpacked through a symlink from the same archive, because unpacking follows such links.
 - **Tripwire, not a boundary**: install scripts that mention `secrets.vault`, `secrets.bind`, `config-history.git`, `/etc/sudoers`, `polkit-1`, `/etc/shadow`, `ulad.service`, `ula-tierc`, `ula-worker`, `/var/lib/ula` or `/dev/tcp/`/`/dev/udp/` are refused. This catches careless or copied scripts only; `base64 -d | sh` defeats it. The operator reading the script is the real check.
 - **Offline**: the install runs with no proxy variables, in a new, empty network namespace (`unshare(CLONE_NEWNET)`, like `ula-pkg-install`'s install phase). If the namespace cannot be created, it exits `4`. Dependencies are never downloaded:
-  - `apt-get --no-download` simulates first, and a missing dependency fails before anything is unpacked. Unlike `dpkg -i`, this never leaves a half-configured package.
+  - `apt-get install -s --no-download` simulates first; in the real install a dependency missing from apt's cache fails at the (impossible) download, before anything is unpacked. Unlike `dpkg -i`, this never leaves a half-configured package. The real install does not pass `--no-download`: with it, apt 3.0 never copies the local archive into its cache and fails with "Pathname to install is not absolute" (found in the Debian 13 VM run).
   - For `pacman -U`, a missing dependency fails at the (impossible) download, before the transaction starts.
 - **Parsing as `nobody`**: `dpkg-deb` and `bsdtar` read the AI-supplied archive as UID 65534, not root. A parser bug then yields `nobody`, not root.
 - **Snapshots**: `ulad` takes the pre-task `/etc` snapshot (`ula-etc-snapshot`) before the install, as for `ula-pkg-install`, so `ula rollback` covers config changes the package made.
@@ -61,7 +61,7 @@ ula-pkg-local install --sha256 <64 hex> <archive>
 | File list | `dpkg-deb -c` | `bsdtar -tvf` |
 | Scripts | `dpkg-deb -e` into a temp dir | `bsdtar -xOf <a> .INSTALL` |
 | Simulate | `apt-get install -s -y --no-download <staged>`; refuses removal of essential packages (exit `3`) | — |
-| Install (empty netns) | `apt-get install -y --no-download <staged>` | `pacman -U --noconfirm --needed <staged>` |
+| Install (empty netns) | `apt-get install -y <staged>` | `pacman -U --noconfirm --needed <staged>` |
 
 `DEBIAN_FRONTEND=noninteractive`, `APT_LISTCHANGES_FRONTEND=none` and `NEEDRESTART_MODE=a` are set for apt.
 

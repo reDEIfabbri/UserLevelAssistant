@@ -564,9 +564,9 @@ FAKEPM
             OUT="$($PL_NS env http_proxy=http://127.0.0.1:3142 "$PL" install --sha256 "$SHA" "$PLR/hello-ula_1.0_all.deb" 2>&1)" || true
             if [[ "$OUT" == *"PKG_LOCAL_OK archive=hello-ula_1.0_all.deb sha256=$SHA name=hello-ula version=1.0 status=installed scripts_network=none"* ]] && \
                grep -q "^apt-get install -s -y --no-download $PLS/$SHA.deb proxy=none" "$PLB/log" && \
-               grep -q "^apt-get install -y --no-download $PLS/$SHA.deb proxy=none ifaces=1$" "$PLB/log" && \
+               grep -q "^apt-get install -y $PLS/$SHA.deb proxy=none ifaces=1$" "$PLB/log" && \
                [ -z "$(ls -A "$PLS")" ]; then
-                echo "[PASS] ula-pkg-local install: apt-get --no-download simulate, then install of the staged copy in an empty netns"; PASS=$((PASS + 1))
+                echo "[PASS] ula-pkg-local install: apt-get --no-download simulate, then install of the staged copy (absolute path, no --no-download) in an empty netns"; PASS=$((PASS + 1))
             else
                 echo "[FAIL] ula-pkg-local install deb: $OUT / $(cat "$PLB/log")"; FAIL=$((FAIL + 1))
             fi

@@ -99,7 +99,19 @@ func (b *DemoBrain) Name() string {
 	return "demo"
 }
 
-func (b *DemoBrain) Decide(_ context.Context, req Request) (Decision, error) {
+// Decide follows the scripted demo. The scripts end with a fixed success
+// summary, so when the last helper failed the summary says that instead
+// (found in the VM run: a failed ula-pkg-local install ended as "installed").
+func (b *DemoBrain) Decide(ctx context.Context, req Request) (Decision, error) {
+	dec, err := b.decide(ctx, req)
+	if err == nil && dec.Done && req.LastExit != 0 && req.LastTool != "" && req.LastTool != "verifier" {
+		dec.Summary = fmt.Sprintf("Stopped: the last step (%s) failed with exit code %d, so this was not completed; see the task log. The demo script does not retry.",
+			req.LastTool, req.LastExit)
+	}
+	return dec, err
+}
+
+func (b *DemoBrain) decide(_ context.Context, req Request) (Decision, error) {
 	lower := strings.ToLower(req.Goal)
 
 	// Full workstation inspection + :99 interactive GUI rescue workflow (8 steps).
