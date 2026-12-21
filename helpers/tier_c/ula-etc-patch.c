@@ -291,8 +291,25 @@ static int grub_param_denied(const char *t) {
     return 0;
 }
 
+/* Distribution defaults for GRUB_DISTRIBUTOR, accepted only byte for byte.
+ * They run a command substitution, which the rules below refuse, but they
+ * only print the distribution name (lsb_release, or /etc/os-release, which
+ * ula-etc-patch cannot write). Without them ULA could not edit a stock
+ * /etc/default/grub, and a rollback to it could not rebuild grub.cfg (found
+ * on a Debian 13 VM). Taken from the Debian grub2 sources:
+ * 2.06 (Debian 11/12, and images built from them) and 2.12+ (Debian 13+,
+ * Kali). Any other command substitution is still refused. */
+static const char *const grub_stock_lines[] = {
+    "GRUB_DISTRIBUTOR=`lsb_release -i -s 2> /dev/null || echo Debian`",
+    "GRUB_DISTRIBUTOR=`( . /etc/os-release && echo ${NAME} )`",
+    NULL
+};
+
 static int v_grub(const char *line, char *why, size_t why_sz) {
     if (is_comment_or_blank(line)) return 1;
+    for (size_t i = 0; grub_stock_lines[i]; i++) {
+        if (strcmp(line, grub_stock_lines[i]) == 0) return 1;
+    }
     const char *p = skip_ws(line);
     static const char *const keys[] = {
         "GRUB_DEFAULT", "GRUB_SAVEDEFAULT", "GRUB_TIMEOUT", "GRUB_TIMEOUT_STYLE", "GRUB_DISTRIBUTOR",

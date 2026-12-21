@@ -196,6 +196,9 @@ virsh snapshot-delete debian-cloud <snapshot-name>
 ```bash
 virsh start debian-cloud       # Boot VM
 virsh shutdown debian-cloud    # Clean ACPI shutdown
+virsh reboot debian-cloud      # Reboot (see the note below)
 virsh destroy debian-cloud     # Force power off
 virsh undefine debian-cloud --remove-all-storage   # Delete VM & its 20 GB overlay (the base image stays)
 ```
+
+The first reboot after `virt-install` (for example `sudo reboot` inside the VM) leaves the VM **shut off** instead of restarting it: until it is started again, the VM still runs with the settings virt-install used for the first boot. Start it with `virsh start debian-cloud`; from then on, reboots restart it normally.

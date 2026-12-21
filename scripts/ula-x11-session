@@ -53,16 +53,15 @@ else
     CLIENT_DISPLAY="127.0.0.1:${DISP_IDX}"
 fi
 
+# Is something listening on TCP port $1? Read from /proc/net/tcp{,6}
+# (state 0A = LISTEN) instead of connecting: the session runs as ula, and
+# 90-ula-egress.nft drops ula's own outgoing TCP, so a connect() test never
+# succeeds once the firewall is loaded (found on a Debian 13 VM: "x11vnc ...
+# did not respond" on every start although VNC worked).
 check_tcp_port() {
-    python3 - "$1" >/dev/null 2>&1 <<'PYEOF'
-import socket, sys
-s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s.settimeout(0.2)
-try:
-    s.connect(("127.0.0.1", int(sys.argv[1])))
-finally:
-    s.close()
-PYEOF
+    hexport="$(printf '%04X' "$1")"
+    awk -v p=":$hexport" 'FNR > 1 && substr($2, length($2) - 4) == p && $4 == "0A" { found = 1 } END { exit !found }' \
+        /proc/net/tcp /proc/net/tcp6 2>/dev/null
 }
 
 # X11 access control: Xvfb only accepts clients holding this MIT-MAGIC-COOKIE.

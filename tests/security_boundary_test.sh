@@ -431,6 +431,20 @@ assert_exit 3 "ula-etc-patch --grub-rebuild refuses a live default/grub that wou
 if [ -e "$WORK_DIR/pwned" ]; then fail "grub-mkconfig never ran the injected command" "$WORK_DIR/pwned exists"; else pass "grub-mkconfig never ran the injected command"; fi
 printf 'GRUB_TIMEOUT=5\nGRUB_THEME="/usr/share/grub/themes/x/theme.txt"\nGRUB_PRELOAD_MODULES="part_gpt part_msdos"\n' > "$WORK_DIR/etc/default/grub"
 assert_exit 0 "ula-etc-patch --grub-rebuild runs grub-mkconfig on a valid default/grub" env ULA_TEST_BOOT_ROOT="$WORK_DIR/boot" ULA_TEST_GRUB_MKCONFIG="$WORK_DIR/fake-mkconfig" "$LIBEXEC_DIR/ula-etc-patch" --grub-rebuild
+# Stock Debian files (grub2 2.06 and 2.12+) run a command substitution in
+# GRUB_DISTRIBUTOR; exactly those lines are accepted (found on a Debian 13 VM:
+# a rollback to the stock file could not rebuild grub.cfg), nothing similar.
+for stock in '`lsb_release -i -s 2> /dev/null || echo Debian`' '`( . /etc/os-release && echo ${NAME} )`'; do
+    printf 'GRUB_DEFAULT=0\nGRUB_TIMEOUT=5\nGRUB_DISTRIBUTOR=%s\nGRUB_CMDLINE_LINUX_DEFAULT="quiet"\nGRUB_CMDLINE_LINUX=""\n' "$stock" > "$WORK_DIR/etc/default/grub"
+    assert_exit 0 "ula-etc-patch --grub-rebuild accepts the stock Debian line GRUB_DISTRIBUTOR=$stock" env ULA_TEST_BOOT_ROOT="$WORK_DIR/boot" ULA_TEST_GRUB_MKCONFIG="$WORK_DIR/fake-mkconfig" "$LIBEXEC_DIR/ula-etc-patch" --grub-rebuild
+    cp "$WORK_DIR/etc/default/grub" "$WORK_DIR/tmpl-grubstock"
+    assert_exit 0 "ula-etc-patch accepts a template that keeps GRUB_DISTRIBUTOR=$stock" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/default/grub" --template "$WORK_DIR/tmpl-grubstock"
+done
+for bad in '`lsb_release -i -s 2> /dev/null || echo Debian`; touch '"$WORK_DIR"'/pwned' '`lsb_release -i -s 2> /dev/null || touch '"$WORK_DIR"'/pwned`' '`( . /etc/os-release && echo ${NAME} ) `' '$(lsb_release -i -s)'; do
+    printf 'GRUB_DISTRIBUTOR=%s\n' "$bad" > "$WORK_DIR/etc/default/grub"
+    assert_exit 3 "ula-etc-patch --grub-rebuild refuses a GRUB_DISTRIBUTOR that is not a stock line: $bad" env ULA_TEST_BOOT_ROOT="$WORK_DIR/boot" ULA_TEST_GRUB_MKCONFIG="$WORK_DIR/fake-mkconfig" "$LIBEXEC_DIR/ula-etc-patch" --grub-rebuild
+done
+if [ -e "$WORK_DIR/pwned" ]; then fail "no lookalike GRUB_DISTRIBUTOR ran a command" "$WORK_DIR/pwned exists"; else pass "no lookalike GRUB_DISTRIBUTOR ran a command"; fi
 unlink "$WORK_DIR/etc/default/grub"
 printf 'options iwlwifi power_save=0\n' > "$WORK_DIR/tmpl-ok"
 assert_exit 3 "ula-etc-patch refuses --mode 4755" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/modprobe.d/x.conf" --template "$WORK_DIR/tmpl-ok" --mode 4755
