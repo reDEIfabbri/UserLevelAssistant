@@ -782,7 +782,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		AllowSelf:     true,
 		AllowedUsers:  []string{"ula"},
 		AllowedGroups: []string{"ula"},
-	})
+	}, ipc.DocOptions{Scrub: d.scrubber.Scrub})
 	if err != nil {
 		return fmt.Errorf("doc-proxy.sock: %w", err)
 	}
@@ -1940,7 +1940,7 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			d.recordFirmwareInstall(tr, resolvedArgs)
 		}
 
-		windowOut, slicedLog, sliceErr := ulactx.SliceOutput(rec.Dir(), step, scrubbedOut)
+		windowOut, slicedLog, sliceErr := ulactx.SliceToolOutput(toolBase, rec.Dir(), step, scrubbedOut)
 		if sliceErr != nil {
 			windowOut = scrubbedOut
 		}
@@ -1968,7 +1968,7 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			Step:    step,
 			Action:  toolBase,
 			Output:  windowOut,
-			Summary: fmt.Sprintf("rc=%d %s", rc, oneLine),
+			Summary: ulactx.SummarizeToolTurn(toolBase, rc, windowOut, oneLine),
 			LogFile: logBase,
 		})
 

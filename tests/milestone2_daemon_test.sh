@@ -261,6 +261,25 @@ else
     fail "doc-proxy lookup" "expected wiki.archlinux.org in $LOG_DIR/tasks/$DOC_ID/step-1.log"
 fi
 
+# 7b. ula-doc reads an installed manual through the same socket.
+if [[ -e /usr/share/man/man1/bash.1.gz || -e /usr/share/man/man1/bash.1 ]]; then
+    DOC_OUT="$(ULA_DOC_PROXY_SOCK="$RUN_DIR/doc-proxy.sock" "$ROOT_DIR/build/libexec/ula/ula-doc" man bash --match "pipefail|nocaseglob" 2>&1 || true)"
+    if [[ "$DOC_OUT" == "[DOC man:bash(1) L"*'match="pipefail|nocaseglob"] '* && "$(wc -l <<<"$DOC_OUT")" -le 28 ]]; then
+        pass "ula-doc man --match returns the option entry in at most 28 lines"
+    else
+        fail "ula-doc man --match" "$(head -5 <<<"$DOC_OUT")"
+    fi
+else
+    echo "[SKIP] ula-doc man: no bash manual on this host"
+fi
+DOC_RC=0
+ULA_DOC_PROXY_SOCK="$RUN_DIR/doc-proxy.sock" "$ROOT_DIR/build/libexec/ula/ula-doc" man no-such-page-ula >/dev/null 2>&1 || DOC_RC=$?
+if [[ "$DOC_RC" -eq 1 ]]; then
+    pass "ula-doc reports a missing manual page (exit=1)"
+else
+    fail "ula-doc missing page" "exit=$DOC_RC"
+fi
+
 # 8. Verify Tier C approval gate: ask --wait pauses -> ula approve completes task.
 APP_RES="$($ULA_CMD --json ask --wait "install package pipewire")"
 APP_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$APP_RES")"

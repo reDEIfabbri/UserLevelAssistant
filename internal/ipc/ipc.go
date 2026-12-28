@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
+
+	"ula/internal/docindex"
 )
 
 // PeerAuthPolicy restricts Unix socket clients using kernel SO_PEERCRED UID/GID checks.
@@ -178,13 +181,25 @@ type DocProxy struct {
 	sockPath string
 	listener net.Listener
 	wg       sync.WaitGroup
+	engine   *docindex.Engine
+	scrub    func(string) string
+	slots    chan struct{}
+}
+
+// DocOptions configures the documentation proxy. Zero values are usable.
+type DocOptions struct {
+	// Engine reads the manuals installed on this host (default: docindex.New).
+	Engine *docindex.Engine
+	// Scrub is the DLP scrubber: a query it would change is refused, and
+	// every answer passes through it.
+	Scrub func(string) string
 }
 
 func StartDocProxy(ctx context.Context, sockPath string) (*DocProxy, error) {
-	return StartDocProxyWithAuth(ctx, sockPath, PeerAuthPolicy{AllowSelf: true})
+	return StartDocProxyWithAuth(ctx, sockPath, PeerAuthPolicy{AllowSelf: true}, DocOptions{})
 }
 
-func StartDocProxyWithAuth(ctx context.Context, sockPath string, policy PeerAuthPolicy) (*DocProxy, error) {
+func StartDocProxyWithAuth(ctx context.Context, sockPath string, policy PeerAuthPolicy, opts DocOptions) (*DocProxy, error) {
 	if err := os.MkdirAll(filepath.Dir(sockPath), 0o755); err != nil {
 		return nil, err
 	}
@@ -209,7 +224,13 @@ func StartDocProxyWithAuth(ctx context.Context, sockPath string, policy PeerAuth
 		allowedUIDs: allowedUIDs,
 		allowedGIDs: allowedGIDs,
 	}
-	p := &DocProxy{sockPath: sockPath, listener: authLn}
+	p := &DocProxy{sockPath: sockPath, listener: authLn, engine: opts.Engine, scrub: opts.Scrub, slots: make(chan struct{}, 8)}
+	if p.engine == nil {
+		p.engine = docindex.New()
+	}
+	if p.scrub == nil {
+		p.scrub = func(s string) string { return s }
+	}
 	p.wg.Add(1)
 	go p.serve(ctx)
 	return p, nil
@@ -237,19 +258,71 @@ func (p *DocProxy) serve(ctx context.Context) {
 		go func(c net.Conn) {
 			defer p.wg.Done()
 			defer c.Close()
+			p.slots <- struct{}{}
+			defer func() { <-p.slots }()
 			p.handleConn(c)
 		}(conn)
 	}
 }
 
 func (p *DocProxy) handleConn(conn net.Conn) {
+	// A client that never finishes its line or never reads must not hold a slot.
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	sc := bufio.NewScanner(conn)
+	sc.Buffer(make([]byte, 0, 1024), 4096)
 	if !sc.Scan() {
 		return
 	}
-	line := strings.TrimSpace(sc.Text())
-	resp := HandleDocQuery(line)
-	_, _ = conn.Write([]byte(resp))
+	resp := p.answer(strings.TrimSpace(sc.Text()))
+	_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	_, _ = conn.Write(resp)
+}
+
+// answer handles both framings: one JSON object per line from ula-doc,
+// answered with "DOC <exit code>\n<text>", and the older "WIKI ..." line.
+func (p *DocProxy) answer(line string) []byte {
+	if !strings.HasPrefix(line, "{") {
+		if p.scrub(line) != line {
+			return []byte("ERR query contains a protected value\n")
+		}
+		return []byte(p.scrub(HandleDocQuery(line)))
+	}
+	q, err := docindex.ParseRequest(line)
+	if err != nil {
+		return docindex.Reply("", err)
+	}
+	for _, s := range []string{q.Source, q.Topic, q.Sec, q.Section, q.Match, q.Lines} {
+		if p.scrub(s) != s {
+			return docindex.Reply("", &docindex.Error{Code: docindex.CodePolicy, Msg: "SECURITY_DENY: query contains a protected value"})
+		}
+	}
+	var text string
+	if q.Op == "wiki" {
+		text, err = wikiAnswer(q)
+	} else {
+		text, err = p.engine.Handle(q)
+	}
+	return []byte(p.scrub(string(docindex.Reply(text, err))))
+}
+
+// wikiAnswer serves the curated wiki outlines. Only an outline and a summary
+// exist for each page, so there are no lines to search or slice.
+func wikiAnswer(q docindex.Request) (string, error) {
+	if _, ok := allowedDocHosts[q.Source]; !ok {
+		return "", &docindex.Error{Code: docindex.CodePolicy, Msg: fmt.Sprintf("SECURITY_DENY: doc source %q is not on the allowlist", q.Source)}
+	}
+	if q.Match != "" || q.Lines != "" {
+		return "", &docindex.Error{Code: docindex.CodeUnavail, Msg: "UNAVAILABLE: wiki pages are curated summaries only; --match and --lines work with man, info and doc"}
+	}
+	section := q.Section
+	if section == "" {
+		section = "TOC"
+	}
+	resp := HandleDocQuery("WIKI " + q.Source + " " + strings.Join(strings.Fields(q.Topic), "_") + " " + section)
+	if msg, isErr := strings.CutPrefix(resp, "ERR "); isErr {
+		return "", &docindex.Error{Code: docindex.CodeErr, Msg: strings.TrimSpace(msg)}
+	}
+	return resp, nil
 }
 
 // HandleDocQuery processes `WIKI <src> <topic> <section|TOC>` safely within the host allowlist.

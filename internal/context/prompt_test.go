@@ -218,3 +218,43 @@ func mustRead(t *testing.T, p string) []byte {
 	}
 	return b
 }
+
+// The ledger keeps the ula-doc synopsis line after the step leaves the
+// two-turn window, so a looked-up option is not looked up again.
+func TestDocSynopsisSurvivesInLedger(t *testing.T) {
+	line1 := `[DOC man:iwlwifi(4) L118-120 sec=OPTIONS match="power_save|power_scheme|swcrypto"] power_save (bool) Enable Wi-Fi power management (default: disabled)`
+	out := line1 + "\n118: power_save (bool)\n"
+	sum := SummarizeToolTurn("ula-doc", 0, out, "short preview")
+	if sum != "rc=0 "+line1 {
+		t.Fatalf("summary = %q", sum)
+	}
+	if got := SummarizeToolTurn("ula-doc", 1, "no match\n", "no match"); got != "rc=1 no match" {
+		t.Errorf("failed lookup summary = %q", got)
+	}
+	if got := SummarizeToolTurn("ula-dmesg", 0, out, "preview"); got != "rc=0 preview" {
+		t.Errorf("other tool summary = %q", got)
+	}
+	p := AssemblePrompt(PromptRequest{Goal: "g", Step: 4, History: []TurnMessage{
+		{Step: 1, Action: "ula-doc", Output: out, Summary: sum}, {Step: 2, Action: "ula-fs"}, {Step: 3, Action: "ula-fs"},
+	}})
+	if !strings.Contains(p.Messages[1].Content, "- step 1: ula-doc => rc=0 "+line1+" (step-1.log)") {
+		t.Errorf("synopsis line lost from the ledger:\n%s", p.Messages[1].Content)
+	}
+}
+
+func TestSliceToolOutputKeepsDocText(t *testing.T) {
+	var b strings.Builder
+	for i := 1; i <= 40; i++ {
+		fmt.Fprintf(&b, "%d: error text\n", i)
+	}
+	got, log, err := SliceToolOutput("ula-doc", t.TempDir(), 2, b.String())
+	if err != nil || log == "" {
+		t.Fatalf("log=%q err=%v", log, err)
+	}
+	if !strings.HasPrefix(got, "1: error text\n") || !strings.Contains(got, "[15 lines omitted -> use: ula-slice step-2.log --lines 23:37]") || !strings.HasSuffix(got, "40: error text") {
+		t.Errorf("unexpected slice:\n%s", got)
+	}
+	if n := strings.Count(got, "\n") + 1; n > 30 {
+		t.Errorf("%d lines", n)
+	}
+}

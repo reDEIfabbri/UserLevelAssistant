@@ -113,13 +113,13 @@ Raw `dmesg`, `apt-cache`, compiler, or `make.log` outputs can easily exceed 5,00
    - Up to **15 lines** matching error/warning/conflict keywords or the target device/package identifier,
    - The **final 10 lines**,
    - A 1-line inspection hint: `[Truncated 1,380 lines -> use: ula-slice step-N.log --grep "<pattern>" or --lines A:B]`.
-   *(Planned in **Phase 2 MVP Milestone 2**: a tool-aware wrapper `SliceToolOutput` adds head + continuation slicing—first 22 lines + final 3 lines—if a `ula-doc` output ever exceeds 30 lines, avoiding error-keyword filtering on reference documentation.)*
+   *(`SliceToolOutput` keeps the first 22 and final 3 lines instead if a `ula-doc` output ever exceeds 30 lines, avoiding error-keyword filtering on reference documentation.)*
 4. **`ula-slice` (Tier A, `0750 root:ula`, unprivileged)**: Allows the AI to fetch exact line slices or regex matches (with configurable `-C` context lines) read-only strictly from `/var/log/ula/tasks/<current-task-id>/`—never arbitrary filesystem paths and never able to alter `audit.jsonl` or `reproduce.sh`.
 
 ### C. Section-Indexed & Stanza-Matched Documentation Reader (`/usr/local/libexec/ula/ula-doc`)
 Dumping an entire `man` page or Arch Wiki article wastes thousands of tokens on irrelevant flags:
-- **Phase 1 POC Baseline**: `ula-doc` (Tier A, `0750 root:ula`, unprivileged) connects strictly via **`AF_UNIX /run/ula/doc-proxy.sock`** (`0660 ulad:ula`) to `ulad`'s Read-Only Documentation Proxy (maintaining zero TCP egress inside `ula-worker.slice`) and returns curated `TOC` outlines or summaries for whitelisted wiki entries alongside `man` section outlines.
-- **Phase 2 MVP Milestone 2 Target Pipeline**: `ulad`'s lazy stdlib `DocEngine` (`internal/docindex`) indexes local `man(7)`/`mdoc(7)` (`.gz` and uncompressed), `info`, `/usr/share/doc/`, and whitelisted wiki articles on demand with `strict_local_llm` air-gap enforcement:
+- **Transport**: `ula-doc` (Tier A, `0750 root:ula`, unprivileged) connects strictly via **`AF_UNIX /run/ula/doc-proxy.sock`** (`0660 ulad:ula`) to `ulad`'s Read-Only Documentation Proxy (maintaining zero TCP egress inside `ula-worker.slice`) and gets back at most 28 lines.
+- **Local index (implemented)**: `ulad`'s lazy stdlib `docindex.Engine` (`internal/docindex`) renders and indexes local `man(7)`/`mdoc(7)` (`.gz` and uncompressed), `info` and `/usr/share/doc/` on demand. Whitelisted wiki articles beyond the curated summaries, with `strict_local_llm` air-gap enforcement, are still planned:
   - **TOC Mode** surfaces section headings, line ranges, and up to 6 extracted top-level option/directive keys on Line 1 (~60–90 tokens):
     ```text
     [DOC man:iwlwifi(4) lines=312] SYNOPSIS: Intel Wireless Wi-Fi link driver | keys: power_save, power_scheme, swcrypto, 11n_disable
@@ -137,7 +137,7 @@ Instead of sending an ever-growing multi-turn message array (O(N²) token growth
   - step 2: ula-doc => rc=0 [DOC man:iwlwifi(4) L118-136 sec=OPTIONS match="power_save"] power_save=0 in /etc/modprobe.d/*.conf (step-2.log)
   - step 3: ula-etc-patch => rc=0 patched /etc/modprobe.d/iwlwifi-ax200.conf (step-3.log, git:8f3a1c)
   ```
-- In **Phase 2 MVP Milestone 2**, `SummarizeToolTurn` preserves up to `160` chars of `ula-doc`'s Line-1 synopsis in `[ACTION_LEDGER]` alongside `(step-N.log)` so looked-up configuration directives survive `Block 5` eviction across subsequent `ula-etc-snapshot` → `ula-fs write` → `ula-etc-patch` turns.
+- `SummarizeToolTurn` preserves up to `160` chars of `ula-doc`'s Line-1 synopsis in `[ACTION_LEDGER]` alongside `(step-N.log)` so looked-up configuration directives survive `Block 5` eviction across subsequent `ula-etc-snapshot` → `ula-fs write` → `ula-etc-patch` turns.
 - Combined with `Blocks 1–3` remaining cache-stable, input token consumption stays **flat (~800–1,200 tokens/turn)** from Step 1 through Step 30+.
 
 ---

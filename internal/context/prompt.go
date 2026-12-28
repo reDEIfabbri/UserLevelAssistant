@@ -29,7 +29,7 @@ RULES:
 	BaseToolsCatalog = `[BASE_TOOLS]
 - ula-see: [--display :99] (--tree|--widgets|--pane|--diff) (--widgets/--diff only for apps that publish them, e.g. the demo control panel; otherwise use --tree and click by coordinates)
 - ula-launch: list | [--display :99] [--dry-run] run <app> [-- args...]
-- ula-doc: wiki <arch|debian|gentoo|freebsd> <topic> [--section <n|name>] (curated outlines and summaries only)
+- ula-doc: man <page> [1-9] [opts] | info <file> [opts] | doc <pkg> [opts] | search <name-pattern> | wiki <arch|debian|gentoo|freebsd> <topic> [--section <n|name>] (opts: --match "<option|key>" [--section <n|name>], --section <n|name>, or --lines A:B; no opts = table of contents. Manuals installed on this host: check an option here before using it. Go straight to --match when you know the option or key. wiki has a few curated summaries only)
 - ula-slice: <step-N.log> (--lines start:end | --grep pat [-C 0..5])
 - ula-fs: map [--kv] [dir] | ls [-a] [-l] [-R] <dir> | find <dir> [--name pat] [--max N] | stat <path> | read <file> [--lines A:B] | mkdir [-p] <dir> | write <file> <text> | append <file> <text> | cp <src> <dst> | mv <src> <dst> | rm <path> | symlink <target> <link> | hardlink <src> <dst> (writes confined to $ULA_FS_WRITE_ROOT)
 - ula-hw-probe: (--kv | --kernel-advisor | --pci | --summary)
@@ -463,6 +463,48 @@ func SliceOutput(taskDir string, step int, raw string) (summary string, logPath 
 	return b.String(), logPath, nil
 }
 
+// SliceToolOutput slices like SliceOutput, except for ula-doc: reference text
+// is full of words like "error" and "fail", so a long excerpt keeps its first
+// 22 and last 3 lines instead of lines matching error keywords.
+func SliceToolOutput(tool, taskDir string, step int, raw string) (summary string, logPath string, err error) {
+	summary, logPath, err = SliceOutput(taskDir, step, raw)
+	if err != nil || logPath == "" || tool != "ula-doc" {
+		return summary, logPath, err
+	}
+	lines := strings.Split(strings.TrimRight(raw, "\n"), "\n")
+	const head, tail = 22, 3
+	var b strings.Builder
+	b.WriteString(strings.Join(lines[:head], "\n"))
+	fmt.Fprintf(&b, "\n[%d lines omitted -> use: ula-slice step-%d.log --lines %d:%d]\n", len(lines)-head-tail, step, head+1, len(lines)-tail)
+	b.WriteString(strings.Join(lines[len(lines)-tail:], "\n"))
+	return b.String(), logPath, nil
+}
+
+const (
+	ledgerSummaryMax    = 120
+	ledgerDocSummaryMax = 168 // "rc=N " and the synopsis line of ula-doc
+)
+
+// SummarizeToolTurn returns the text the action ledger keeps for a step.
+// ula-doc puts source, line range and first words of the entry on line 1, so
+// that line is kept whole; other tools use the given one-line preview.
+func SummarizeToolTurn(tool string, rc int, output, preview string) string {
+	if tool == "ula-doc" && rc == 0 {
+		line, _, _ := strings.Cut(strings.TrimSpace(output), "\n")
+		if strings.HasPrefix(line, "[DOC ") {
+			preview = clipRunes(line, 160)
+		}
+	}
+	return fmt.Sprintf("rc=%d %s", rc, preview)
+}
+
+func clipRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
 // ActionEntry represents one completed step in the O(1) Action Ledger.
 type ActionEntry struct {
 	Step     int
@@ -541,8 +583,12 @@ func AssemblePrompt(req PromptRequest) AssembledPrompt {
 		windowStart = len(req.History) - 2
 		for _, h := range req.History[:windowStart] {
 			summary := strings.ReplaceAll(strings.TrimSpace(h.Summary), "\n", " ")
-			if len(summary) > 120 {
-				summary = summary[:120] + "..."
+			limit := ledgerSummaryMax
+			if h.Action == "ula-doc" {
+				limit = ledgerDocSummaryMax
+			}
+			if cut := clipRunes(summary, limit); cut != summary {
+				summary = cut + "..."
 			}
 			logRef := h.LogFile
 			if logRef == "" {

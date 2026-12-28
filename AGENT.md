@@ -50,6 +50,7 @@ UserLevelAssistant/
 │   ├── brain/              # BrainBackend (demo, http_api, oauth_device, cli_bridge, local_lan) + failover
 │   ├── context/            # KV-cache prompt assembler, FactSheet, JIT tools, action ledger
 │   ├── dlp/                # Layer 3 DLP scrubber (vault Aho-Corasick + PEM/JWT/hash regexes)
+│   ├── docindex/           # Renders and indexes local man/info/package docs for ula-doc (via doc-proxy.sock)
 │   ├── ipc/                # SO_PEERCRED Unix socket servers/clients (operator, worker, doc-proxy)
 │   ├── replay/             # audit.jsonl, session.log, terminal.cast, reproduce.sh, .tar.gz export
 │   ├── store/              # Crash-safe atomic task & quota checkpoint persistence

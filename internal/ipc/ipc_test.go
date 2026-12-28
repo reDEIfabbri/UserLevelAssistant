@@ -3,6 +3,7 @@ package ipc
 import (
 	"bufio"
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"ula/internal/docindex"
 )
 
 func TestDocProxyAllowlist(t *testing.T) {
@@ -115,6 +118,51 @@ func TestHandleDocQueryNeverInventsContent(t *testing.T) {
 		got := HandleDocQuery(c.line)
 		if !strings.HasPrefix(got, c.prefix) || !strings.Contains(got, c.contains) {
 			t.Errorf("%s:\n got %q\nwant prefix %q containing %q", c.line, got, c.prefix, c.contains)
+		}
+	}
+}
+
+func TestDocProxyJSON(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "man", "man5"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	page := ".TH X 5\n.SH NAME\nx \\- y\n.SH OPTIONS\n.TP\nkey\nholds hunter2-secret here\n"
+	if err := os.WriteFile(filepath.Join(root, "man", "man5", "x.5"), []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sock := filepath.Join(root, "d.sock")
+	p, err := StartDocProxyWithAuth(ctx, sock, PeerAuthPolicy{AllowSelf: true}, DocOptions{
+		Engine: &docindex.Engine{ManRoots: []string{filepath.Join(root, "man")}},
+		Scrub:  func(s string) string { return strings.ReplaceAll(s, "hunter2-secret", "[REDACTED]") },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for _, c := range []struct{ req, prefix, contains string }{
+		{`{"op":"man","topic":"x","match":"key"}`, "DOC 0\n[DOC man:x(5) L", "holds [REDACTED] here"},
+		{`{"op":"man","topic":"absent"}`, "DOC 1\n", "no manual page absent"},
+		{`{"op":"wiki","src":"arch","topic":"PipeWire"}`, "DOC 0\nOK host=wiki.archlinux.org", "Troubleshooting"},
+		{`{"op":"wiki","src":"arch","topic":"Network configuration"}`, "DOC 1\n", "available: "},
+		{`{"op":"wiki","src":"evil.example","topic":"x"}`, "DOC 3\nSECURITY_DENY", "allowlist"},
+		{`{"op":"wiki","src":"arch","topic":"PipeWire","match":"x"}`, "DOC 4\n", "summaries only"},
+		{`{"op":"wiki","src":"arch","topic":"hunter2-secret"}`, "DOC 3\nSECURITY_DENY", "protected value"},
+		{`WIKI arch hunter2-secret TOC`, "ERR ", "protected value"},
+		{`{broken`, "DOC 2\n", "malformed"},
+	} {
+		conn, err := net.Dial("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = conn.Write([]byte(c.req + "\n"))
+		data, _ := io.ReadAll(conn)
+		_ = conn.Close()
+		got := string(data)
+		if !strings.HasPrefix(got, c.prefix) || !strings.Contains(got, c.contains) || strings.Contains(got, "hunter2") {
+			t.Errorf("%s:\n got %q\nwant prefix %q containing %q", c.req, got, c.prefix, c.contains)
 		}
 	}
 }

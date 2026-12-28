@@ -21,16 +21,16 @@ Prevents token blowup when reading manuals and online wikis by indexing local `m
 - **Mandatory 4-Step Startup Sequence** *(executed in `main()` before `argv` parsing)*:
   1. `ula_sandbox_init_no_new_privs()`: Sets `PR_SET_NO_NEW_PRIVS` (`prctl`) and scrubs dangerous loader/shell environment variables.
   2. `ula_sandbox_keep_only_caps(0)`: Drops all ambient, bounding, and effective capabilities.
-  3. **Landlock LSM**: Applies read-only rules (`ula_ll_ro_mask()`, `optional=1`) on `/usr/share/man`, `/usr/local/share/man`, `/usr/local/man` (FreeBSD/OpenBSD), `/usr/share/info`, `/usr/share/doc`, and `/var/cache/ula/docs-offline` (`0750 ulad:ula` dir, `0640 ulad:ula` files), plus a single-inode rule on `sock_path` (`/run/ula/doc-proxy.sock`, stripped by `!S_ISDIR` to file-only rights — zero directory write, create, or unlink access on `/run/ula` or `/run/ula/x11`). Test-only overrides (`ULA_TEST_DOC_ROOT`, custom `ULA_DOC_PROXY_SOCK`) are gated strictly behind `geteuid() != 0`.
+  3. **Landlock LSM**: One single-inode rule on the proxy socket (`/run/ula/doc-proxy.sock`) and nothing else. The helper reads no manuals itself: `ulad` finds, decompresses and renders them. The test override `ULA_DOC_PROXY_SOCK` is ignored for `euid 0`.
   4. **`seccomp-bpf` Policy**: Installs `ULA_SECCOMP_DENY_EXECVE | ULA_SECCOMP_DENY_PTRACE | ULA_SECCOMP_DENY_NET_ALL | ULA_SECCOMP_ALLOW_UNIX` (permits `AF_UNIX` only; blocks `execve`/`execveat`, `ptrace`, `AF_INET`, `AF_INET6`, `AF_NETLINK`, `AF_PACKET`, and `AF_BLUETOOTH`).
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
-**Implementation status (2026-12-14):** only `wiki` is implemented, answered by the doc proxy from a small curated set (outline + summary; section requests return the summary marked `cached=summary-only`). Unknown pages/sections are an error, not an invented outline. `man`, `info` and `search` wait for the Milestone 2 `docindex` work and exit `4`.
+**Implementation status (2026-12-28):** `man`, `info`, `doc` and `search` are implemented (`internal/docindex` behind `doc-proxy.sock`), with `--section`, `--match` and `--lines`. `wiki` still answers only from a small curated set (outline + summary; `--match`/`--lines` exit `4`). **Not implemented yet:** online wiki fetching, the `debian-man` source, `/var/cache/ula/docs-offline` and `[doc_proxy] offline_only`. Until then the proxy makes no network request at all, whatever `strict_local_llm` says.
 
 ```text
-ula-doc man <page> [(1..9)] [--section <name|idx>] [--match <pat>] [--lines <A:B>]
-ula-doc info <node> [--section <name|idx>] [--match <pat>] [--lines <A:B>]
+ula-doc man <page> [1..9] [--section <name|idx>] [--match <pat>] [--lines <A:B>]
+ula-doc info <file> [--section <name|idx>] [--match <pat>] [--lines <A:B>]
 ula-doc doc <pkg> [--section <name|idx>] [--match <pat>] [--lines <A:B>]
 ula-doc wiki <arch|debian|gentoo|freebsd|debian-man> "<topic>" [--section <name|idx>] [--match <pat>] [--lines <A:B>]
 ula-doc search "<keyword>"
@@ -38,7 +38,7 @@ ula-doc search "<keyword>"
 
 - **Two-Tier Input Validation**:
   - `validate_doc_slug` (`<page>`, `<node>`, `<pkg>`, `<topic>`, `--section`): `1..160` bytes; rejects `..`, `/`, shell metacharacters (`ula_has_shell_metachars`), and URL schemes (`://`, `http:`, `https:`).
-  - `validate_doc_pattern` (`--match <pat>`, `search "<keyword>"`): `1..128` printable ASCII bytes restricted to safe ERE/RE2 regex characters (`[A-Za-z0-9_.*+?^|()\[\] -]`), rejecting NUL/control bytes and URL schemes (`://`, `http:`, `https:`) so regex alternation (e.g., `--match "power_save|power_scheme"`) is not falsely rejected by shell-metacharacter checks.
+  - `validate_doc_pattern` (`--match <pat>`, `search "<keyword>"`): `1..128` printable ASCII bytes restricted to letters, digits and `_.*+?^|()[] -=/,:@%#$` (no quotes, backslashes or braces), rejecting NUL/control bytes and URL schemes (`://`, `http:`, `https:`) so regex alternation (e.g., `--match "power_save|power_scheme"`) is not falsely rejected by shell-metacharacter checks.
 - **`--lines <A:B>` Clamping**: Requires `1 <= A <= B` and clamps `B` to `A + 24` (`<= 25` content lines) so header + body + continuation hint stays `<= 28` total lines.
 
 ## 5. Hardcoded Safety Denylists & Boundaries
@@ -67,7 +67,10 @@ Every `ula-doc` mode caps stdout at `<= 28` lines (`~60–350` tokens), staying 
   [1 of 1 matches | adjacent: --lines 110:150]
   ```
 - **Section / Line Slice Mode (`--section` / `--lines`)**: Emits Line-1 synopsis header + up to `25` numbered content lines + a 1-line continuation footer (`[Showing L63-87 of L63-218 -> next: ula-doc man iwlwifi --lines 88:112]`) when the section exceeds `25` lines.
-- **Standalone Offline Fallback**: When `doc-proxy.sock` is offline, `ula-doc` parses uncompressed local manuals/docs or `/var/cache/ula/docs-offline` in pure C11, falling back in TOC mode to a `<100`-token `1:NAME...` outline if neither socket nor uncompressed file exists; returns `4` (`ULA_EXIT_UNAVAIL`) when a specific `--section`/`--match`/`--lines` slice requires an unavailable proxy or compressed/remote source.
+- **`--match` ranking**: entry heads that contain the pattern as a word come first and are shown with their whole entry; if there is one, passing mentions in running text are only listed (`more: L558 L880`). Otherwise other heads and paragraphs fill up to 25 lines.
+- **`search`** matches names of manual pages, info files and `/usr/share/doc` directories, not descriptions.
+- **No standalone fallback**: without the proxy every mode exits `4`. (An earlier plan had a second parser in C for uncompressed manuals; distributions compress them, so it would almost never have helped.)
+- **Limits**: 4 MiB uncompressed per page, `.gz`/`.bz2` only, 8 documents / 512 KiB cached, `.so` and page-defined macros expanded with depth and size limits. Files must resolve inside the manual directories and be world-readable.
 - **`reproduce.sh` Integration**: Read-only Tier A documentation lookups are omitted from `reproduce.sh`.
 - **Exit Codes**: `0` OK, `1` page/article/section not found, `--match` produced 0 hits, or `--lines` past EOF, `2` invalid arguments or malformed `--lines A:B`, `3` non-whitelisted host, URL scheme, traversal, or DLP-blocked exfiltration slug (`SECURITY_DENY: ...`), `4` `/run/ula/doc-proxy.sock` unavailable when required for remote fetch or `.gz` decompression.
 

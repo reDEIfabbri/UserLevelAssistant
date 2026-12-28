@@ -28,6 +28,8 @@ var promptExamples = map[string]struct {
 	"ula-see":    {true, [][]string{{"--tree"}, {"--widgets"}, {"--pane"}, {"--diff"}}},
 	"ula-launch": {true, [][]string{{"list"}, {"--dry-run", "run", "xterm"}}},
 	"ula-doc": {true, [][]string{
+		{"man", "modprobe.d", "5", "--match", "options|blacklist"}, {"info", "coreutils", "--section", "2"},
+		{"doc", "bash", "--lines", "1:20"}, {"search", "modprobe"},
 		{"wiki", "arch", "PipeWire"}, {"wiki", "debian", "systemd"},
 		{"wiki", "gentoo", "Kernel"}, {"wiki", "freebsd", "Handbook"},
 	}},

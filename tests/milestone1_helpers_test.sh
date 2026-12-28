@@ -136,7 +136,11 @@ fi
 
 assert_exit 3 "ula-doc rejects arbitrary URL" "$BIN_DIR/ula-doc" wiki arch "https://evil.example/exfil"
 assert_exit 3 "ula-doc rejects path traversal" "$BIN_DIR/ula-doc" man "../../etc/shadow"
-assert_exit 4 "ula-doc man is UNAVAILABLE (not implemented, no invented TOC)" "$BIN_DIR/ula-doc" man iwlwifi
+assert_exit 3 "ula-doc rejects a URL in --match" "$BIN_DIR/ula-doc" man bash --match "https://evil.example/x"
+assert_exit 3 "ula-doc rejects a path as package name" "$BIN_DIR/ula-doc" doc "/../../etc"
+assert_exit 2 "ula-doc rejects malformed --lines" "$BIN_DIR/ula-doc" man bash --lines 9:1
+assert_exit 2 "ula-doc rejects a repeated option" "$BIN_DIR/ula-doc" man bash --match a --match b
+assert_exit 4 "ula-doc man without the doc proxy is UNAVAILABLE (no invented TOC)" env ULA_DOC_PROXY_SOCK="$TMP_DIR/none.sock" "$BIN_DIR/ula-doc" man iwlwifi --match "power_save|power_scheme"
 assert_exit 4 "ula-doc wiki without the doc proxy is UNAVAILABLE (no invented TOC)" env ULA_DOC_PROXY_SOCK="$TMP_DIR/none.sock" "$BIN_DIR/ula-doc" wiki arch PipeWire
 
 mkdir -p "$TMP_DIR/task"
