@@ -197,7 +197,8 @@ start_session() {
             return 1
         fi
         if [ "$USE_TCP_FALLBACK" -eq 0 ]; then
-            if [ -S "$XSOCK" ]; then
+            # Listening, not just present: a killed server leaves its socket file.
+            if [ -S "$XSOCK" ] && grep -q " $XSOCK\$" /proc/net/unix; then
                 ready=1
                 break
             fi
@@ -269,7 +270,11 @@ stop_session() {
             pid="$(cat "$pf" 2>/dev/null || true)"
             if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
                 kill "$pid" 2>/dev/null || true
-                sleep 0.1
+                n=0
+                while [ "$n" -lt 20 ] && kill -0 "$pid" 2>/dev/null; do
+                    sleep 0.1
+                    n=$((n + 1))
+                done
                 if kill -0 "$pid" 2>/dev/null; then
                     kill -9 "$pid" 2>/dev/null || true
                 fi
