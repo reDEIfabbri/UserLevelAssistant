@@ -9,7 +9,7 @@ This is a verrrry much personal project of mine, and it is verrrry much ai assis
 **UserLevelAssistant (ULA)** is a security-hardened, zero-trust autonomous system troubleshooting, configuration, and GUI operations agent for Linux (with cross-platform PAL roadmap for FreeBSD/OpenBSD, macOS, and Windows).
 
 > [!WARNING]
-> **Pre-1.0 Experimental Snapshot**: ULA is currently at **Phase 1 POC + MVP Milestone 1** under active security hardening. Run it **only inside a dedicated single-user disposable VM or the Docker `:99` sandbox** while remaining Phase 2 hardening items are completed. See [`.github/SECURITY.md`](.github/SECURITY.md) for current boundaries, open limitations, and vulnerability reporting.
+> **Pre-1.0 Experimental Snapshot**: ULA is currently at **Phase 1 POC + MVP Milestones 1 and 2** under active security hardening. Run it **only inside a dedicated single-user disposable VM or the Docker `:99` sandbox** while remaining Phase 2 hardening items are completed. See [`.github/SECURITY.md`](.github/SECURITY.md) for current boundaries, open limitations, and vulnerability reporting.
 
 **User documentation:** <https://redeifabbri.github.io/UserLevelAssistant/> (installation, guides, manual pages). This README and the design documents below are for developers.
 

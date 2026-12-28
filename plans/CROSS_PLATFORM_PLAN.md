@@ -28,13 +28,15 @@ The platform sections in `ARCHITECTURE.md` §10, `PRIVILEGE_TIERS.md` §5, `plan
 
 ## 2. Where each platform stands today
 
+Checked 2026-12-28. No platform-specific code exists for BSD, macOS or Windows beyond compiling the Go programs and, on BSD and macOS, reading the peer's identity on a socket.
+
 | Item | FreeBSD / OpenBSD | macOS | Windows |
 | :--- | :--- | :--- | :--- |
-| Go core compiles | yes (CI) | yes (CI) | yes (local; not yet in CI) |
+| Go core compiles | yes (CI) | yes (CI) | yes (CI, since 2026-12-20) |
 | IPC peer identity | `LOCAL_PEERCRED` / `SO_PEERCRED` implemented | `LOCAL_PEERCRED` implemented | fails closed (`peercred_other.go`): every IPC call is refused |
 | C helpers | Linux-only: `<linux/landlock.h>`, seccomp, `capabilities(7)`, `/proc/self/fd`, `O_PATH`, `unshare(CLONE_NEWNET)` | same | same; also no POSIX |
-| Hard-coded paths | `/etc`, `/var`, `/run` literals spread over non-test Go code (17 lines) and every C helper | same | must all move |
-| Daemon control | `SIGHUP` reload works | works | no `SIGHUP` |
+| Hard-coded paths | Go: in one place (`internal/paths`, Linux values only so far); C helpers: literals | same | must all move |
+| Daemon control | `SIGHUP` and the `reload` IPC verb | same | `reload` IPC verb exists (§6 item 2), but IPC itself still fails closed |
 | Display stack | `Xvfb :99` + i3 + x11vnc, ports directly | XQuartz/Xvfb, ports with effort | no equivalent; new design (§4.7) |
 
 ## 3. Invariants (what must hold on every OS)

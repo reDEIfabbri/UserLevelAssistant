@@ -4,7 +4,8 @@
 > - **Architecture & Privilege Specs**: [ARCHITECTURE.md](../ARCHITECTURE.md) | [PRIVILEGE_TIERS.md](../PRIVILEGE_TIERS.md) | [PROMPT_AND_CONTEXT.md](../PROMPT_AND_CONTEXT.md)
 > - **Phase 1 POC Plan**: [plans/POC_PLAN.md](POC_PLAN.md)
 > - **Per-Binary Spec Suite**: [plans/specs/README.md](specs/README.md)
-> - **Last Updated**: `2026-12-14`
+> - **Last Updated**: `2026-12-28`
+> - **Status**: Milestones 1 and 2 done. Milestone 3: 1 of 15 helpers done (`ula-smart-diag`). Milestone 4: not started. Milestone 5: `ula doctor` done
 
 ---
 
@@ -102,7 +103,7 @@ UserLevelAssistant/
 - **Verified**: `CGO_ENABLED=0 go test ./internal/... ./cmd/...`, `go vet ./...`, and `tests/mvp_milestone1_controlplane_test.sh` (**11/11**) pass alongside all Phase 1 POC suites (`milestone1_helpers_test.sh` **123/123** locally, `milestone2_daemon_test.sh` **17/17**, `security_boundary_test.sh` **60/60** locally; CI skips a few host-dependent checks and adds the `:99` end-to-end `poc_e2e_test.sh`). Since 2026-12-14 every inline check in `milestone1_helpers_test.sh` counts a failure as `FAIL`; before that, some `a && b` checks could print `PASS` after failing.
 - **Docs**: Updated `ARCHITECTURE.md`, `README.md`, `AGENT.md`, `plans/MVP_PLAN.md`, `plans/specs/00_core/ulad.md`, and `plans/specs/00_core/ula.md`.
 
-### Milestone 2 — Remaining 3 Tier C Helpers, Smarter `ula-doc` Context Pipeline & Full Replay Integration
+### Milestone 2 (done 2026-12-28) — Remaining 3 Tier C Helpers, Smarter `ula-doc` Context Pipeline & Full Replay Integration
 - **Scope**:
   - ~~Implement [`ula-pkg-local.c`](specs/03_tier_c/ula-pkg-local.md)~~ (done: `inspect` / `install --sha256`; `ulad` inspects before asking and pins the hash), ~~[`ula-fw-install.c`](specs/03_tier_c/ula-fw-install.md)~~ (done), and ~~[`ula-cert-op.c`](specs/03_tier_c/ula-cert-op.md)~~ (done).
   - Wire the 6 package/config/firmware/key Tier C helpers into `internal/tierc` (broker allowlist), `cmd/ulad`, `cmd/ula-worker`, `scripts/install.sh`, and `internal/replay/replay.go` (`reproduce.sh` emission; done: templates from `patches/<sha256>.tmpl`, packages/firmware from `inputs/` by pinned SHA-256, `MISSING_INPUT` / `ON_MISSING`, `DRY_RUN`, cert keys regenerated not rotated).

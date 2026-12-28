@@ -17,7 +17,7 @@ Reads `/dev/rtc0` hardware clock state on older machines with dead CMOS CR2032 b
 
 ## 3. Privilege & Kernel Self-Confinement Contract
 
-- **Capability**: `cap_sys_time=ep` (drops all other capabilities).
+- **Capability**: `cap_sys_time=ep` (drops all other capabilities). *Check before implementing:* opening `/dev/rtc0` may need a second capability or group, because `ula` cannot open it by default (`root:clock 0660` on Arch; check Debian).
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
 - **Landlock LSM**: Permits read-only access strictly to `/dev/rtc0`, `/sys/class/rtc/rtc0`, `/etc/localtime`, `/run/ula/time-hint` and `/var/lib/systemd/timesync/clock`. (Landlock does not mediate `connect()`; `--sync-ntp` reaches `systemd-timesyncd` over `/run/dbus/system_bus_socket`, `AF_UNIX` only.)
 - **`seccomp-bpf` Policy**: Permits `clock_settime(CLOCK_REALTIME)` (clock id checked), and `ioctl` only with `RTC_RD_TIME`; **denies** `RTC_SET_TIME`, `settimeofday`, `adjtimex`/`clock_adjtime`, `execve`, and all internet sockets (`AF_INET`/`AF_INET6`).

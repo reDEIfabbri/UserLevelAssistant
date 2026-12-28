@@ -9,11 +9,11 @@
 **UserLevelAssistant (`ula`)** is a local, OS-isolated, zero-root-first, model- and subscription-agnostic autonomous system engineering harness. Instead of running inside a human operator's desktop session with broad `sudo` and plaintext credential access, `ula` separates trust across distinct OS identities (`ulad`, `ula`, `ula-operator`), executes tools along a strict 3-tier least-privilege ladder (`Tier A → B → C`), and protects secrets behind a 5-layer Data Loss Prevention (DLP) architecture.
 
 ### Current Implementation Snapshot
-- **Completed (Phase 1 POC + Phase 2 MVP Milestone 1)**:
+- **Completed (Phase 1 POC + Phase 2 MVP Milestones 1 and 2)**:
   - **4 static Go binaries**: [`cmd/ulad`](cmd/ulad/main.go) (control-plane daemon, `<15 MB` idle RAM), [`cmd/ula-worker`](cmd/ula-worker/main.go) (isolated worker), [`cmd/ula-tierc-broker`](cmd/ula-tierc-broker/main.go) (root Tier C executor in `ula-worker.slice` accepting jobs from `UID ulad` only), and [`cmd/ula`](cmd/ula/main.go) (operator CLI).
   - **23 compiled C11 helpers** (`helpers/`): **7 Tier A** (`ula-see`, `ula-gui`, `ula-launch`, `ula-doc`, `ula-slice`, `ula-hw-probe`, `ula-fs`), **10 Tier B** (`ula-smart-diag`, `ula-dmesg`, `ula-pci-diag`, `ula-net-diag`, `ula-net-ctl`, `ula-sock-diag`, `ula-fw-diag`, `ula-journal`, `ula-svc`, `ula-uinput`), and **6 Tier C** (`ula-etc-snapshot`, `ula-etc-patch`, `ula-pkg-install`, `ula-pkg-local`, `ula-fw-install`, `ula-cert-op`).
   - **MVP Milestone 1 features**: crash-safe atomic task store ([`internal/store`](internal/store/store.go)), Bearer/cookie Web UI operator auth & RFC 8628 device-code OAuth ([`internal/auth`](internal/auth/token.go)), Web UI API + embedded operator dashboard ([`internal/webui`](internal/webui/webui.go); the UI is [ula-dashboard](https://github.com/reDEIfabbri/ula-dashboard) vendored into `internal/webui/dist/` by `make dashboard`), on-demand FFmpeg streamer ([`internal/stream`](internal/stream/streamer.go)), Tier C approval gate & `ula rollback`, `ula secret` + `SIGHUP` DLP reload, rolling-window `429` quota sleep/resume, Docker `:99` sandbox ([`deploy/docker/`](deploy/docker)), and presentation/demo kit ([`plans/presentation/`](plans/presentation/README.md)).
-- **Next (Phase 2 MVP Milestones 2–5 in [`plans/MVP_PLAN.md`](plans/MVP_PLAN.md))**:
+- **Next (Phase 2 MVP Milestones 3–5 in [`plans/MVP_PLAN.md`](plans/MVP_PLAN.md))**:
   - **M2**: done (`ula-pkg-local`, `ula-fw-install`, `ula-cert-op`, `ula-doc` / `internal/docindex`, action ledger).
   - **M3** (`ula-smart-diag` done): Remaining 14 domain helpers across hardware, storage, Bluetooth, input, sound/camera, and RT/RTC domains (12 Tier B, plus `ula-kmod` and `ula-mount-ctl`, which are Tier C via the broker).
   - **M4**: FreeBSD / OpenBSD PAL (`internal/pal/`, `doas`, `pf`, `rc.d`, Capsicum / `pledge`+`unveil`).
@@ -122,7 +122,7 @@ UserLevelAssistant/
 - **Test-Only Environment Overrides**: Gate overrides such as `ULA_TEST_ETC_ROOT`, `ULA_VAULT_PATH`, and `ULA_MOCK_DRYRUN_OUTPUT` strictly behind `geteuid() != 0`.
 
 ### Checklist for Adding a New Helper
-1. Read its specification in `plans/specs/` first.
+1. Read its specification in `plans/specs/` first. Then measure on a real kernel (the VM) which capabilities each step needs before writing code: the specs of unbuilt helpers were written from documentation, and `ula-smart-diag`'s was wrong.
 2. Implement the C helper under `helpers/tier_{a,b,c}/` using `ula_sandbox.h`.
 3. Wire it into:
    - [`Makefile`](Makefile)

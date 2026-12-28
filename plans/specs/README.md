@@ -72,29 +72,29 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | Domain | Binary | Owner & Mode | Capability / Mechanism | Spec |
 | :--- | :--- | :--- | :--- | :--- |
 | **B1: Kernel, Crash & Locks** | `ula-dmesg` | `root:ula` `0750` | `cap_syslog=ep` | [ula-dmesg.md](02_tier_b/ula-dmesg.md) |
-| **B1: Kernel, Crash & Locks** | `ula-crash-irq-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` | [ula-crash-irq-diag.md](02_tier_b/ula-crash-irq-diag.md) |
-| **B1: Kernel, Crash & Locks** | `ula-proc-diag` | `root:ula` `0750` | `cap_sys_ptrace,cap_dac_read_search=p`, effective only in a directory-only scanner child | [ula-proc-diag.md](02_tier_b/ula-proc-diag.md) |
+| **B1: Kernel, Crash & Locks** | `ula-crash-irq-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep` | [ula-crash-irq-diag.md](02_tier_b/ula-crash-irq-diag.md) |
+| **B1: Kernel, Crash & Locks** | `ula-proc-diag` | `root:ula` `0750` | *(not implemented)* `cap_sys_ptrace,cap_dac_read_search=p`, effective only in a directory-only scanner child | [ula-proc-diag.md](02_tier_b/ula-proc-diag.md) |
 | **B2: Services & Journal** | `ula-journal` | `root:systemd-journal` `2750` + ACL `u:ula:rx` | `setgid systemd-journal` (filtered) | [ula-journal.md](02_tier_b/ula-journal.md) |
 | **B2: Services & Journal** | `ula-svc` | `root:ula` `0750` | System D-Bus + Polkit denylist | [ula-svc.md](02_tier_b/ula-svc.md) |
-| **B3: Board, ACPI, USB & Power** | `ula-pci-diag` | `root:ula` `0750` | `cap_sys_rawio=ep` (RO config space) | [ula-pci-diag.md](02_tier_b/ula-pci-diag.md) |
-| **B3: Board, ACPI, USB & Power** | `ula-dmi-acpi` | `root:ula` `0750` | `cap_dac_read_search=ep` (DMI/ACPI/EFI RO) | [ula-dmi-acpi.md](02_tier_b/ula-dmi-acpi.md) |
-| **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `root:ula` `0750` | `cap_dac_override=ep` (USB reset/rebind) | [ula-usb-ctl.md](02_tier_b/ula-usb-ctl.md) |
-| **B3: Board, ACPI, USB & Power** | `ula-power-thermal` | `root:ula` `0750` | `cap_dac_override=ep,cap_sys_rawio=ep` | [ula-power-thermal.md](02_tier_b/ula-power-thermal.md) |
-| **B3: Board, ACPI, USB & Power** | `ula-gpu-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` (DRM debugfs RO) | [ula-gpu-diag.md](02_tier_b/ula-gpu-diag.md) |
+| **B3: Board, ACPI, USB & Power** | `ula-pci-diag` | `root:ula` `0750` | `cap_sys_admin=ep`, effective only while opening (RO config space) | [ula-pci-diag.md](02_tier_b/ula-pci-diag.md) |
+| **B3: Board, ACPI, USB & Power** | `ula-dmi-acpi` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep` (DMI/ACPI/EFI RO) | [ula-dmi-acpi.md](02_tier_b/ula-dmi-acpi.md) |
+| **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `root:ula` `0750` | *(not implemented)* `cap_dac_override=ep` (USB reset/rebind) | [ula-usb-ctl.md](02_tier_b/ula-usb-ctl.md) |
+| **B3: Board, ACPI, USB & Power** | `ula-power-thermal` | `root:ula` `0750` | *(not implemented)* `cap_dac_override=ep,cap_sys_rawio=ep` | [ula-power-thermal.md](02_tier_b/ula-power-thermal.md) |
+| **B3: Board, ACPI, USB & Power** | `ula-gpu-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep` (DRM debugfs RO) | [ula-gpu-diag.md](02_tier_b/ula-gpu-diag.md) |
 | **B3: Board, ACPI, USB & Power** | `ula-kmod` | `root:root` `0700` | *(not implemented)* Tier C via `ula-tierc-broker`, always asks; keeps only `CAP_SYS_MODULE` (`/lib/modules` only) | [ula-kmod.md](02_tier_b/ula-kmod.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-net-diag` | `root:ula` `0750` | `cap_net_raw=ep,cap_net_bind_service=ep` | [ula-net-diag.md](02_tier_b/ula-net-diag.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-net-ctl` | `root:ula` `0750` | `cap_net_admin=ep` (netfilter blocked) | [ula-net-ctl.md](02_tier_b/ula-net-ctl.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-sock-diag` | `root:ula` `0750` | `cap_sys_ptrace,cap_dac_read_search=ep`, effective only in a directory-only scanner child | [ula-sock-diag.md](02_tier_b/ula-sock-diag.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-fw-diag` | `root:ula` `0750` | `cap_net_admin=ep` (RO netlink filter) | [ula-fw-diag.md](02_tier_b/ula-fw-diag.md) |
-| **B4: Net, Sockets, FW & BT** | `ula-bt-ctl` | `root:ula` `0750` | `cap_net_admin=ep,cap_net_raw=ep` (`AF_BLUETOOTH`) | [ula-bt-ctl.md](02_tier_b/ula-bt-ctl.md) |
+| **B4: Net, Sockets, FW & BT** | `ula-bt-ctl` | `root:ula` `0750` | *(not implemented)* `cap_net_admin=ep,cap_net_raw=ep` (`AF_BLUETOOTH`) | [ula-bt-ctl.md](02_tier_b/ula-bt-ctl.md) |
 | **B5: Storage, FS & Mounts** | `ula-smart-diag` | `root:ula` `0750` | `cap_dac_read_search,cap_sys_rawio,cap_sys_admin=ep` (SMART RO; one cap per step) | [ula-smart-diag.md](02_tier_b/ula-smart-diag.md) |
-| **B5: Storage, FS & Mounts** | `ula-fs-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` (superblock/UUID RO) | [ula-fs-diag.md](02_tier_b/ula-fs-diag.md) |
+| **B5: Storage, FS & Mounts** | `ula-fs-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep` (superblock/UUID RO) | [ula-fs-diag.md](02_tier_b/ula-fs-diag.md) |
 | **B5: Storage, FS & Mounts** | `ula-mount-ctl` | `root:root` `0700` | *(not implemented)* Tier C via `ula-tierc-broker`; RO loop/removable mounts (no udisks polkit grant) | [ula-mount-ctl.md](02_tier_b/ula-mount-ctl.md) |
 | **B6: Input, RT & RTC Clock** | `ula-uinput` | `root:ula-uinput` `2750` + ACL `u:ula:rx` | `setgid ula-uinput` (`ID_SEAT=seat-ula`) | [ula-uinput.md](02_tier_b/ula-uinput.md) |
-| **B6: Input, RT & RTC Clock** | `ula-input-diag` | `root:input` `2750` + ACL `u:ula:rx` | `setgid input`; one open, then ioctl-only (no read-type syscalls) | [ula-input-diag.md](02_tier_b/ula-input-diag.md) |
-| **B6: Input, RT & RTC Clock** | `ula-rt-test` | `root:ula` `0750` | `cap_sys_nice=ep` (`rtprio <= 80`) | [ula-rt-test.md](02_tier_b/ula-rt-test.md) |
+| **B6: Input, RT & RTC Clock** | `ula-input-diag` | `root:input` `2750` + ACL `u:ula:rx` | *(not implemented)* `setgid input`; one open, then ioctl-only (no read-type syscalls) | [ula-input-diag.md](02_tier_b/ula-input-diag.md) |
+| **B6: Input, RT & RTC Clock** | `ula-rt-test` | `root:ula` `0750` | *(not implemented)* `cap_sys_nice=ep` (`rtprio <= 80`) | [ula-rt-test.md](02_tier_b/ula-rt-test.md) |
 | **B6: Input, RT & RTC Clock** | `ula-av-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep`; control/camera nodes only, phase-2 ioctl-only (no capture) | [ula-av-diag.md](02_tier_b/ula-av-diag.md) |
-| **B6: Input, RT & RTC Clock** | `ula-time-ctl` | `root:ula` `0750` | `cap_sys_time=ep` (forward-only step) | [ula-time-ctl.md](02_tier_b/ula-time-ctl.md) |
+| **B6: Input, RT & RTC Clock** | `ula-time-ctl` | `root:ula` `0750` | *(not implemented)* `cap_sys_time=ep` (forward-only step) | [ula-time-ctl.md](02_tier_b/ula-time-ctl.md) |
 
 ### D. Tier C Narrow Single-Purpose `UID 0` Binaries (`03_tier_c/`) — 8 Binaries
 *(Installed in `/usr/local/libexec/ula/`, `root:root` `0700`, run only by `ula-tierc-broker` for `UID ulad`, confined to `ula-worker.slice`)*
