@@ -21,4 +21,6 @@ Restart=on-failure
 RestartSec=2
 
 [Install]
-WantedBy=multi-user.target
+# Requires= stops the broker together with the worker; the second entry starts
+# it again with the worker (only while this unit is enabled).
+WantedBy=multi-user.target ula-worker.service

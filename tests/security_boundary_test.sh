@@ -75,6 +75,7 @@ if [[ ! -e "$ROOT_DIR/configs/90-ula.sudoers" ]] && \
    ! grep -q 'use-sudo' "$ROOT_DIR/configs/ula-worker.service" && \
    ! grep -q '"sudo"' "$ROOT_DIR/cmd/ula-worker/main.go" && \
    grep -q 'Slice=ula-worker.slice' "$ROOT_DIR/configs/ula-tierc-broker.service" && \
+   grep -q '^WantedBy=.*ula-worker.service' "$ROOT_DIR/configs/ula-tierc-broker.service" && \
    grep -q -- '--allowed-user ulad' "$ROOT_DIR/configs/ula-tierc-broker.service"; then
     pass "no ula sudoers entry; Tier C runs only via ula-tierc-broker (ulad-only, worker slice)"
 else
