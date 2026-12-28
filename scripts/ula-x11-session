@@ -79,7 +79,10 @@ setup_xauth() {
     : > "$XAUTH_FILE"
     # FamilyWild (ffff) entry: valid for :N, unix/:N and 127.0.0.1:N alike.
     xauth -q -f "$XAUTH_FILE" add ":${DISP_IDX}" . "$cookie"
-    xauth -q -f "$XAUTH_FILE" nlist ":${DISP_IDX}" | sed -e 's/^..../ffff/' | xauth -q -f "$XAUTH_FILE" nmerge -
+    # Two steps, not one pipe: each xauth locks the file, and if nmerge got the
+    # lock first, both waited 20 s for each other and the entry was lost.
+    wild="$(xauth -q -f "$XAUTH_FILE" nlist ":${DISP_IDX}" | sed -e 's/^..../ffff/')"
+    printf '%s\n' "$wild" | xauth -q -f "$XAUTH_FILE" nmerge -
     umask "$old_umask"
     if command -v setfacl >/dev/null 2>&1 && getent passwd ulad >/dev/null 2>&1 && [ "$(id -un)" != "ulad" ]; then
         setfacl -m u:ulad:r "$XAUTH_FILE" || echo "WARN: could not grant ulad read access to $XAUTH_FILE (live stream will fail)" >&2
