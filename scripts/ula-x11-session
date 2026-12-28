@@ -223,7 +223,12 @@ start_session() {
 
     if command -v tmux >/dev/null 2>&1; then
         tmux -S "$RUN_DIR/tmux.sock" kill-server >/dev/null 2>&1 || true
-        DISPLAY="$CLIENT_DISPLAY" tmux -S "$RUN_DIR/tmux.sock" new-session -d -s ula >/dev/null 2>&1 || true
+        # No start-up files: Manjaro's default ~/.bashrc runs "xhost +local:root",
+        # which opens the display to every local user, cookie or not.
+        tmux_shell="/bin/sh"
+        ! command -v bash >/dev/null 2>&1 || tmux_shell="bash --noprofile --norc"
+        DISPLAY="$CLIENT_DISPLAY" tmux -f /dev/null -S "$RUN_DIR/tmux.sock" start-server \; \
+            set-option -g default-command "$tmux_shell" \; new-session -d -s ula >/dev/null 2>&1 || true
         DISPLAY="$CLIENT_DISPLAY" tmux -S "$RUN_DIR/tmux.sock" send-keys -t ula "printf '=== UserLevelAssistant (:99) Virtual Desktop Ready ===\n'" C-m >/dev/null 2>&1 || true
     fi
 

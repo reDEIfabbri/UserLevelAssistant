@@ -386,11 +386,13 @@ func newDaemon(cfg DaemonConfig) (*Daemon, error) {
 
 	// Xvfb :99 requires an MIT-MAGIC-COOKIE (ula-x11-session writes <x11 run dir>/xauth
 	// and grants ulad read access). ffmpeg inherits this for the live stream.
-	if os.Getenv("XAUTHORITY") == "" {
-		xauth := filepath.Join(cfg.RunDir, "x11", "xauth")
-		if _, err := os.Stat(filepath.Join(cfg.RunDir, "xauth")); err == nil {
-			xauth = filepath.Join(cfg.RunDir, "xauth")
-		}
+	// It wins over an inherited XAUTHORITY, which is the operator's own desktop
+	// when ulad is started from a terminal there.
+	xauth := filepath.Join(cfg.RunDir, "x11", "xauth")
+	if _, err := os.Stat(filepath.Join(cfg.RunDir, "xauth")); err == nil {
+		xauth = filepath.Join(cfg.RunDir, "xauth")
+	}
+	if _, err := os.Stat(xauth); err == nil || os.Getenv("XAUTHORITY") == "" {
 		_ = os.Setenv("XAUTHORITY", xauth)
 	}
 

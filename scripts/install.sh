@@ -148,6 +148,14 @@ if [ "$DRY_RUN" -eq 1 ] || [ -z "$DESTDIR" ]; then
     if [ "$DRY_RUN" -eq 1 ] || ! id -u ula >/dev/null 2>&1; then
         run_cmd useradd --system --create-home --home-dir /home/ula --shell /bin/bash --gid ula ula
     fi
+    # Manjaro's /etc/skel/.bashrc (copied to the new home) runs "xhost
+    # +local:root", which opens :99 to every local user.
+    for rc in .bashrc .bash_profile .profile .xprofile; do
+        if [ "$DRY_RUN" -eq 0 ] && [ -f "/home/ula/$rc" ] && [ ! -L "/home/ula/$rc" ] && grep -Eq '^[[:space:]]*xhost[[:space:]]+\+' "/home/ula/$rc"; then
+            sed -i -E 's/^[[:space:]]*xhost[[:space:]]+\+/# removed by ULA: &/' "/home/ula/$rc"
+            echo "Disabled 'xhost +' in /home/ula/$rc"
+        fi
+    done
     # Only rfkill. video/audio/render would let UID ula open camera
     # (/dev/video*), framebuffer (/dev/fb*) and microphone (/dev/snd/pcm*)
     # devices; sound/camera metadata comes from the ula-av-diag helper instead.

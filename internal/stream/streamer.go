@@ -30,6 +30,7 @@ type Config struct {
 type formatPipeline struct {
 	format  string
 	running bool
+	run     uint64 // counts captures; an older pump must not touch newer viewers
 	cancel  context.CancelFunc
 	waitFn  func() error
 	stopTmr *time.Timer
@@ -226,8 +227,9 @@ func (s *Streamer) startPipelineLocked(p *formatPipeline) error {
 	p.cancel = cancel
 	p.waitFn = waitFn
 	p.running = true
+	p.run++
 
-	go s.pump(p, rc, waitFn)
+	go s.pump(p, p.run, rc, waitFn)
 	return nil
 }
 
@@ -242,7 +244,7 @@ func (s *Streamer) stopPipelineLocked(p *formatPipeline) {
 	p.running = false
 }
 
-func (s *Streamer) pump(p *formatPipeline, rc io.ReadCloser, waitFn func() error) {
+func (s *Streamer) pump(p *formatPipeline, run uint64, rc io.ReadCloser, waitFn func() error) {
 	defer rc.Close()
 	buf := make([]byte, 16*1024)
 	for {
@@ -250,7 +252,7 @@ func (s *Streamer) pump(p *formatPipeline, rc io.ReadCloser, waitFn func() error
 		if n > 0 {
 			chunk := make([]byte, n)
 			copy(chunk, buf[:n])
-			s.broadcast(p, chunk)
+			s.broadcast(p, run, chunk)
 		}
 		if err != nil {
 			break
@@ -260,18 +262,24 @@ func (s *Streamer) pump(p *formatPipeline, rc io.ReadCloser, waitFn func() error
 		_ = waitFn()
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p.run != run {
+		return
+	}
 	p.running = false
 	for id, ch := range p.subs {
 		delete(p.subs, id)
 		close(ch)
 		atomic.AddInt64(&s.viewers, -1)
 	}
-	s.mu.Unlock()
 }
 
-func (s *Streamer) broadcast(p *formatPipeline, chunk []byte) {
+func (s *Streamer) broadcast(p *formatPipeline, run uint64, chunk []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if p.run != run {
+		return
+	}
 	for _, ch := range p.subs {
 		select {
 		case ch <- chunk:

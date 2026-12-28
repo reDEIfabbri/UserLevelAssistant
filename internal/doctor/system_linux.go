@@ -219,6 +219,24 @@ func (host) Get(sock, path string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 }
 
+func (host) XOpen(network, addr string) (bool, error) {
+	conn, err := net.DialTimeout(network, addr, 2*time.Second)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	// Connection setup: little endian, protocol 11.0, no authorization.
+	if _, err := conn.Write([]byte{'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0}); err != nil {
+		return false, err
+	}
+	reply := make([]byte, 1)
+	if _, err := io.ReadFull(conn, reply); err != nil {
+		return false, err
+	}
+	return reply[0] == 1, nil // 0 = refused, 2 = wants more authentication
+}
+
 // ConnectAs creates the socket with the file system UID set to uid, which is
 // what "meta skuid" matches. Only this thread changes, and it ends with the
 // goroutine because it is never unlocked.

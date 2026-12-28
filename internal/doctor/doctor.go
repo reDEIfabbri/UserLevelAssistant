@@ -65,6 +65,9 @@ type System interface {
 	// ConnectAs opens a TCP connection with a socket owned by uid. The
 	// error means "could not test".
 	ConnectAs(uid int, addr string) (bool, error)
+	// XOpen tries to open an X11 display without a cookie and reports whether
+	// the server let it in. The error means "could not test".
+	XOpen(network, addr string) (bool, error)
 	// Landlock returns the ABI version, 0 if the kernel does not offer it.
 	Landlock() (int, error)
 }

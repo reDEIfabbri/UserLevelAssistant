@@ -86,6 +86,9 @@ else
     fail "ula-x11-session start" "$(cat "$WORK_DIR/x11.log")"
     exit 1
 fi
+# The operator's own XAUTHORITY must not reach ulad: it is for another display.
+export XAUTHORITY="$WORK_DIR/other-display.xauth"
+: > "$XAUTHORITY"
 for _ in $(seq 1 50); do
     grep -q '^WIDGET 1 ' "$RUN_DIR/ula-see-cache.json" 2>/dev/null && break
     sleep 0.2
@@ -224,6 +227,21 @@ done
 WEB_ADDR="$(python3 -c 'import json; print(json.load(open("'"$RUN_DIR/ulad.json"'"))["web_addr"])')"
 ULA_CMD="$BIN_DIR/ula --sock $RUN_DIR/operator.sock"
 
+# By now the session's shells have run their start-up files: a client without
+# the cookie must still be refused (Manjaro's ~/.bashrc has "xhost +local:root").
+X_ACCESS="$(python3 - <<'PYEOF'
+import socket
+s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect("/tmp/.X11-unix/X99")
+s.sendall(b"l\0\x0b\0\0\0\0\0\0\0\0\0")
+print("OPEN" if s.recv(1) == b"\x01" else "REFUSED")
+PYEOF
+)"
+if [[ "$X_ACCESS" == REFUSED ]]; then
+    pass "display refuses clients without the cookie"
+else
+    fail "display access without a cookie" "${X_ACCESS:-could not connect}"
+fi
+
 # 6. Verify live on-demand ffmpeg x11grab (:99, -draw_mouse 1) MPEG-TS stream + 0->1->0 viewer lifecycle
 OP_TOK="$($ULA_CMD token 2>/dev/null || true)"
 STREAM_CHECK="$(python3 - "$WEB_ADDR" "$OP_TOK" <<'PYEOF'
@@ -256,7 +274,7 @@ PYEOF
 if [[ "$STREAM_CHECK" == STREAM_OK* ]]; then
     pass "on-demand ffmpeg x11grab (:99 -draw_mouse 1) /stream.ts emitted valid MPEG-TS ($STREAM_CHECK)"
 else
-    fail "live /stream.ts" "$STREAM_CHECK"
+    fail "live /stream.ts" "$STREAM_CHECK $(grep -i ffmpeg "$WORK_DIR/ulad.log" | tail -5)"
 fi
 
 # Allow IdleGrace (1.5s) to stop ffmpeg cleanly, then check active_viewers == 0 via ula --json status

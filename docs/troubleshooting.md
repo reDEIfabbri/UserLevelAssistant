@@ -40,6 +40,10 @@ A common cause is an invalid `[fetch]` section in `/etc/ula/config.toml`; the lo
 - Is the worker running? `systemctl status ula-worker`
 - Players need the token in the URL: `.../stream.ts?token=...`.
 
+## `ula doctor` says any local user can control the virtual desktop
+
+A start-up file such as `/home/ula/.bashrc` runs `xhost +...`, which switches off the desktop's access control. Manjaro's default `.bashrc` contains such a line. Remove it, then run `sudo systemctl restart ula-worker`. Running `scripts/install.sh` again also disables the line.
+
 ## A task is stuck
 
 Check its state with `ula status`:

@@ -611,8 +611,23 @@ func (c *checker) desktop() {
 		return
 	}
 	host, num, _ := strings.Cut(display, ":")
+	network, addr := "unix", "/tmp/.X11-unix/X"+num
+	if host != "" {
+		n, _ := strconv.Atoi(num)
+		network, addr = "tcp", fmt.Sprintf("%s:%d", host, 6000+n)
+	}
+	const access = "display access"
+	switch open, err := c.sys.XOpen(network, addr); {
+	case err != nil:
+		c.skip(access, "access to the virtual desktop: cannot connect to %s: %v", display, err)
+	case open:
+		c.fail(access, "remove any \"xhost +\" line from the start-up files in /home/ula, then: sudo systemctl restart ula-worker",
+			"any local user can see and control the virtual desktop %s", display)
+	default:
+		c.pass(access, "the virtual desktop refuses programs without its cookie")
+	}
 	if host == "" {
-		sock := "/tmp/.X11-unix/X" + num
+		sock := addr
 		if f, err := c.sys.Stat(sock); err != nil || f.Type != 's' || f.Owner != "ula" {
 			c.fail("display", wait, "the virtual desktop %s has no socket %s owned by ula", display, sock)
 		} else {

@@ -28,6 +28,7 @@ type fakeHost struct {
 	status   string
 	ifs      []string
 	ulaOpen  bool // the firewall lets ula through
+	xOpen    bool // the display accepts clients without a cookie
 	landlock int
 	denied   map[string]bool // paths only root can see
 }
@@ -196,6 +197,7 @@ func (h *fakeHost) Get(string, string) ([]byte, error) {
 	return []byte(h.status), nil
 }
 func (h *fakeHost) ConnectAs(uid int, _ string) (bool, error) { return uid == 0 || h.ulaOpen, nil }
+func (h *fakeHost) XOpen(string, string) (bool, error)        { return h.xOpen, nil }
 func (h *fakeHost) Run(name string, args ...string) (string, int, error) {
 	if name == "systemctl" {
 		unit := strings.TrimSuffix(args[1], ".service")
@@ -304,6 +306,7 @@ func TestFaults(t *testing.T) {
 		{"X socket of another user", func(h *fakeHost) { h.files["/tmp/.X11-unix/X99"] = File{'s', 0o777, "bob", "bob"} }, Fail, "X99"},
 		{"cookie readable", cmd(cmdXauth, "user::rw-\nuser:ulad:r--\ngroup::---\nother::r--\n"), Fail, "xauth"},
 		{"cookie without ACL", cmd(cmdXauth, "user::rw-\ngroup::---\nother::---\n"), Fail, "xauth"},
+		{"display open to everyone", func(h *fakeHost) { h.xOpen = true }, Fail, "any local user"},
 		{"no VNC password", remove("/run/ula/x11/vnc.passwd"), Warn, "VNC"},
 		{"unknown key", sub(configFile, "offline_only", "offline_onyl"), Warn, "offline_onyl"},
 		{"bad bool", sub(configFile, "offline_only = false", "offline_only = maybe"), Warn, "maybe"},

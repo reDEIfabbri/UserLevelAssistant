@@ -186,3 +186,57 @@ func TestStreamerServeHTTPReturns503WhenCaptureFails(t *testing.T) {
 		t.Fatalf("expected HTTP 503 when capture produces 0 bytes, got %d (%s)", rec.Code, rec.Body.String())
 	}
 }
+
+// A viewer who connects while the previous capture is still winding down must
+// get the new capture's frames and stay connected.
+func TestStreamerOldCaptureDoesNotDropNewViewer(t *testing.T) {
+	finishOld := make(chan struct{})
+	oldDone := make(chan struct{})
+	starts := 0
+	s := NewStreamer(Config{
+		IdleGrace: 10 * time.Millisecond,
+		StartProc: func(ctx context.Context, bin string, args []string) (io.ReadCloser, func() error, error) {
+			starts++
+			pr, pw := io.Pipe()
+			if starts == 1 {
+				go func() {
+					<-finishOld
+					_, _ = pw.Write([]byte("OLD"))
+					_ = pw.Close()
+				}()
+				return pr, func() error { close(oldDone); return nil }, nil
+			}
+			go func() {
+				<-oldDone
+				time.Sleep(30 * time.Millisecond)
+				_, _ = pw.Write([]byte("NEW"))
+			}()
+			return pr, nil, nil
+		},
+	})
+	_, release, err := s.Subscribe("mpegts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	for i := 0; s.IsRunning() && i < 100; i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+	ch, release2, err := s.Subscribe("mpegts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release2()
+	close(finishOld)
+	select {
+	case chunk, ok := <-ch:
+		if !ok || string(chunk) != "NEW" {
+			t.Fatalf("got %q, open=%v", chunk, ok)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no frame")
+	}
+	if s.ActiveViewers() != 1 || !s.IsRunning() {
+		t.Fatalf("viewers=%d running=%v", s.ActiveViewers(), s.IsRunning())
+	}
+}
