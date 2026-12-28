@@ -41,10 +41,10 @@ assert_exit() {
     fi
 }
 
-echo "=== 1. Binary Presence & Non-Empty Check (22 Helpers) ==="
+echo "=== 1. Binary Presence & Non-Empty Check (23 Helpers) ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs
-    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-fw-diag ula-journal ula-svc ula-uinput
+    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fw-diag ula-journal ula-svc ula-uinput
     ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op
 )
 for h in "${HELPERS[@]}"; do
@@ -234,6 +234,13 @@ if "$BIN_DIR/ula-dmesg" --input-file "$TMP_DIR/dmesg.txt" | grep -q '\[kptr\]'; 
 else
     echo "[FAIL] ula-dmesg scrubs kernel pointer addresses"; FAIL=$((FAIL + 1))
 fi
+
+assert_exit 2 "ula-smart-diag rejects a partition" "$BIN_DIR/ula-smart-diag" --device /dev/sda1
+assert_exit 2 "ula-smart-diag rejects path traversal" "$BIN_DIR/ula-smart-diag" --device /dev/../dev/sda
+assert_exit 2 "ula-smart-diag rejects /dev/mem" "$BIN_DIR/ula-smart-diag" --device /dev/mem
+assert_exit 3 "ula-smart-diag blocks self-tests" "$BIN_DIR/ula-smart-diag" --device /dev/sda --test
+assert_exit 3 "ula-smart-diag blocks erase" "$BIN_DIR/ula-smart-diag" --device /dev/sda --erase
+assert_exit 4 "ula-smart-diag reports a missing disk" "$BIN_DIR/ula-smart-diag" --device /dev/nvme9999
 
 assert_exit 3 "ula-pci-diag rejects /dev/mem" "$BIN_DIR/ula-pci-diag" --device /dev/mem
 assert_exit 2 "ula-pci-diag rejects invalid BDF" "$BIN_DIR/ula-pci-diag" --device bad_bdf

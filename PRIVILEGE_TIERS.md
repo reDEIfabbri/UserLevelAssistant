@@ -153,7 +153,7 @@ These commands run natively without `sudo` or capabilities:
 | **B4: Net, Sockets, FW & BT** | `ula-sock-diag` | `/usr/local/libexec/ula/ula-sock-diag` | `root:ula` `0750` | `cap_sys_ptrace,cap_dac_read_search=ep`, effective only in a directory-only scanner child; parent capability-free + Landlock | Map listening/active sockets to owning PID/unit (`NETLINK_SOCK_DIAG`) |
 | **B4: Net, Sockets, FW & BT** | `ula-fw-diag` | `/usr/local/libexec/ula/ula-fw-diag` | `root:ula` `0750` | `cap_net_admin=ep` + `seccomp-bpf` RO netlink filter | Read-only `nftables`/`iptables`/conntrack ruleset & counter dump |
 | **B4: Net, Sockets, FW & BT** | `ula-bt-ctl` | `/usr/local/libexec/ula/ula-bt-ctl` | `root:ula` `0750` | `cap_net_admin=ep,cap_net_raw=ep` + `seccomp-bpf` (`AF_BLUETOOTH` only) | Reset `hci0`, query HCI firmware, run BLE/BR-EDR scan |
-| **B5: Storage, FS & Mounts** | `ula-smart-diag` | `/usr/local/libexec/ula/ula-smart-diag` | `root:ula` `0750` | `cap_sys_rawio=ep` in a command child that sends only fixed commands and never parses; capless parent parses | Read-only SATA/NVMe/SAS SMART health, temps & error logs |
+| **B5: Storage, FS & Mounts** | `ula-smart-diag` | `/usr/local/libexec/ula/ula-smart-diag` | `root:ula` `0750` | `cap_dac_read_search,cap_sys_rawio,cap_sys_admin=ep`, one at a time: open, then one in a command child that sends only fixed commands; capless parent decodes | Read-only SATA/NVMe SMART health, temps & error logs |
 | **B5: Storage, FS & Mounts** | `ula-fs-diag` | `/usr/local/libexec/ula/ula-fs-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock rule for the one validated block node + seccomp `pread64` offset cap (1 MiB) | Read unmounted UUIDs (`blkid`), superblocks, MD-RAID & LVM headers |
 | **B5: Storage, FS & Mounts** | `ula-mount-ctl` | `/usr/local/libexec/ula/ula-mount-ctl` | `root:root` `0700` | *(not implemented)* Tier C via `ula-tierc-broker`; RO loop/removable mounts (no udisks polkit grant) | Mount `.iso`/images/USB strictly under `/run/ula/mounts/<name>` (`ro,nosuid,nodev,noexec`) |
 | **B6: Input, RT & RTC Clock** | `ula-uinput` | `/usr/local/libexec/ula/ula-uinput` | `root:ula-uinput` `2750` + ACL `u:ula:rx` | `setgid ula-uinput` + Landlock (`/dev/uinput`) | Seat-isolated virtual **pointer** on `seat-ula` (`ffff:0099`; no keyboard) |
@@ -310,12 +310,12 @@ These commands run natively without `sudo` or capabilities:
 #### Domain B5 — Storage SMART, Filesystem Superblocks & Safe Diagnostic Mounts *(Compensating for Banning `disk`)*
 
 ##### 17. `/usr/local/libexec/ula/ula-smart-diag`
-- **Capability & Confinement**: `cap_sys_rawio=ep` held only by a command child that sends commands from a fixed table and never parses device data (seccomp: three `ioctl` request numbers, `write` to its pipe, no `read`/`pread64`); the parent drops all capabilities and parses. seccomp cannot inspect the CDB/opcode behind `SG_IO`, hence the split.
-- **Purpose**: Queries disk SMART health attributes, error counters, and temperatures on older SATA/NVMe/SAS drives without adding `ula` to the `disk` group.
-- **Allowed Arguments**: `--device /dev/sdX` or `/dev/nvmeXnY`, `--health`, `--attributes`.
+- **Capability & Confinement**: `cap_dac_read_search,cap_sys_rawio,cap_sys_admin=ep`, never effective together: `cap_dac_read_search` for the one `open()` of the validated node (Landlock single-file rule), then `cap_sys_rawio` (SATA) **or** `cap_sys_admin` (NVMe; the kernel requires it for Get Log Page) in a command child that sends only built-in read commands and does not decode the answers (seccomp: one `ioctl` request on the device fd, `write` to its pipe, `exit_group`; anything else kills it). The parent drops all capabilities and decodes. seccomp cannot inspect the ATA command or NVMe opcode, hence the split.
+- **Purpose**: Reads disk health, attributes, error counters and temperature of SATA and NVMe disks without adding `ula` to the `disk` group.
+- **Allowed Arguments**: `--device /dev/sdX` or `/dev/nvmeX[nY]`, `--health`, `--attributes`, `--error-log`.
 - **Hardcoded Restrictions & What It Cannot Do**:
-  - Permits strictly read-only SMART status/log-page ioctls (`SMART_READ_VALUES`, `NVME_IOCTL_ADMIN_CMD` Get Log Page / Identify).
-  - Blocks raw block-sector reads (`pread`) and all block writes (`pwrite`), ATA security erase, and firmware flashing.
+  - No raw sector reads, writes, self-tests, erase, format or firmware commands; no partitions, `sg` or device-mapper nodes.
+  - Never prints the serial number; the model name is reduced to harmless characters.
 
 ##### 18. `/usr/local/libexec/ula/ula-fs-diag`
 - **Capability & Confinement**: `cap_dac_read_search=ep` + Landlock RO (`/sys/block`, `/sys/fs`, and a single-file rule for the one validated block node; never all of `/dev`, which with this capability would expose `/dev/input/event*` keystrokes) + `seccomp-bpf` (block fd: only `pread64` with `offset + count <= 1 MiB`).

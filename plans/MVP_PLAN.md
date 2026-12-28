@@ -114,7 +114,7 @@ UserLevelAssistant/
 ### Milestone 3 — Remaining 15 Domain Helpers: 13 Tier B + 2 Tier C (Kernel, Hardware, Storage, BT, Input, RT)
 - **Scope**:
   - **Batch 3A (Kernel, Board & BT — 8 helpers)**: `ula-crash-irq-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-usb-ctl`, `ula-power-thermal`, `ula-gpu-diag`, `ula-kmod` (Tier C, broker allowlist + `alwaysApprove`), `ula-bt-ctl`.
-  - **Batch 3B (Storage, Mount, Input, Sound/Camera & Clock — 7 helpers)**: `ula-smart-diag`, `ula-fs-diag`, `ula-mount-ctl` (Tier C, broker allowlist), `ula-input-diag`, `ula-rt-test`, `ula-time-ctl`, `ula-av-diag`.
+  - **Batch 3B (Storage, Mount, Input, Sound/Camera & Clock — 7 helpers)**: `ula-smart-diag` (**done**), `ula-fs-diag`, `ula-mount-ctl` (Tier C, broker allowlist), `ula-input-diag`, `ula-rt-test`, `ula-time-ctl`, `ula-av-diag`.
   - Wire Landlock + `seccomp-bpf` confinement, `setcap`/`setgid` + ACL rules in `scripts/install.sh`, `cmd/ulad` + `cmd/ula-worker` allowlists, and `internal/context/prompt.go` tool schemas.
 - **Verification**:
   - All 37 UNIX C helpers compile cleanly with `-Wall -Wextra -Werror`.

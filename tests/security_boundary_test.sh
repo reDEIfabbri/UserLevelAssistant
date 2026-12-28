@@ -545,6 +545,20 @@ if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
 else
     fail "seccomp DENY_ADMIN" "${DA_OUT:-could not compile tests/c/deny_admin.c}"
 fi
+# ula-smart-diag holds capabilities that could erase a disk: the child that
+# keeps one may only send its fixed read commands, and the decoder must stay
+# correct on failing, corrupt and random answers without leaking the serial.
+SD_BIN="$WORK_DIR/smart_diag"
+if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
+        "$ROOT_DIR/tests/c/smart_diag.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \
+        -o "$SD_BIN" -lm -ldl && "$SD_BIN" > "$WORK_DIR/smart.out" 2> "$WORK_DIR/smart.err" && \
+    ! grep -qi 'serial' "$WORK_DIR/smart.out" && ! LC_ALL=C grep -q '[^ -~]' "$WORK_DIR/smart.out" && \
+    grep -q 'health=PASSED temp=38C reallocated=24 pending=8 power_on_hrs=14210' "$WORK_DIR/smart.out" && \
+    grep -q 'below threshold: reallocated_sectors' "$WORK_DIR/smart.out"; then
+    pass "ula-smart-diag: command child limited to one ioctl and its pipe; decoder verified on synthetic disks"
+else
+    fail "ula-smart-diag" "$(grep FAIL "$WORK_DIR/smart.err" 2>/dev/null || echo 'compile error or unexpected report')"
+fi
 # A listener owned by this test's UID must be attributed to its PID (the scan
 # runs before Landlock, which would otherwise hide every owner).
 python3 -c 'import socket,time,sys; s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(); print(s.getsockname()[1], flush=True); time.sleep(5)' > "$WORK_DIR/listen.port" &

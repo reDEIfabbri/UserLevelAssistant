@@ -61,10 +61,12 @@ var promptExamples = map[string]struct {
 		{"arp", "nonexistent0", "192.0.2.1"}, {"dhcp-probe", "nonexistent0", "--timeout", "1"}, {"lldp", "nonexistent0", "--timeout", "5"},
 		{"pmtud", "-I", "nonexistent0", "192.0.2.1"},
 	}},
-	"ula-sock-diag": {true, [][]string{{"--listen", "--tcp"}, {"--all", "--udp"}, {"--unix"}}},
-	"ula-fw-diag":   {true, [][]string{{"--nft"}, {"--iptables", "--table", "filter"}, {"--conntrack-summary"}}},
-	"ula-net-ctl":   {true, [][]string{{"link-up", "lo", "--dry-run"}, {"link-down", "nonexistent0", "--dry-run"}, {"ethtool-info", "lo"}}},
-	"ula-journal":   {true, [][]string{{"--kernel", "--input-file", "@file"}, {"--unit", "NetworkManager", "--lines", "5", "--input-file", "@file"}}},
+	// No such disk: exit 4 before anything is opened.
+	"ula-smart-diag": {true, [][]string{{"--device", "/dev/nvme9999", "--health", "--attributes", "--error-log"}}},
+	"ula-sock-diag":  {true, [][]string{{"--listen", "--tcp"}, {"--all", "--udp"}, {"--unix"}}},
+	"ula-fw-diag":    {true, [][]string{{"--nft"}, {"--iptables", "--table", "filter"}, {"--conntrack-summary"}}},
+	"ula-net-ctl":    {true, [][]string{{"link-up", "lo", "--dry-run"}, {"link-down", "nonexistent0", "--dry-run"}, {"ethtool-info", "lo"}}},
+	"ula-journal":    {true, [][]string{{"--kernel", "--input-file", "@file"}, {"--unit", "NetworkManager", "--lines", "5", "--input-file", "@file"}}},
 	"ula-svc": {true, [][]string{
 		{"list", "--failed", "--dry-run"}, {"status", "cups.service", "--dry-run"}, {"start", "cups.service", "--dry-run"},
 		{"stop", "cups.service", "--dry-run"}, {"restart", "cups.service", "--dry-run"},

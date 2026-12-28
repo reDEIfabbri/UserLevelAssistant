@@ -48,6 +48,7 @@ var allowedHelpers = map[string]bool{
 	"ula-net-diag":     true,
 	"ula-net-ctl":      true,
 	"ula-sock-diag":    true,
+	"ula-smart-diag":   true,
 	"ula-fw-diag":      true,
 	"ula-journal":      true,
 	"ula-svc":          true,
