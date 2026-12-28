@@ -49,7 +49,7 @@ func errf(code int, format string, args ...any) error {
 
 // Request is one JSON line sent by ula-doc over doc-proxy.sock.
 type Request struct {
-	Op      string `json:"op"`            // man, info, doc, search (wiki is handled by the proxy)
+	Op      string `json:"op"`            // man, info, doc, search or wiki (Engine.Wiki)
 	Source  string `json:"src,omitempty"` // wiki source
 	Topic   string `json:"topic"`
 	Sec     string `json:"sec,omitempty"` // manual section, e.g. "5"
@@ -83,6 +83,7 @@ type Engine struct {
 	ManRoots  []string
 	InfoRoots []string
 	DocRoots  []string
+	Online    *Online // nil: no online pages
 
 	mu    sync.Mutex
 	cache []cached // most recently used last

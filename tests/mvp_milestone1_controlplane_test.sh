@@ -52,6 +52,7 @@ sed 's/^approval_policy = .*/approval_policy = "tier_c_pkg"/' "$ROOT_DIR/configs
 start_ulad() {
     local extra_args=("$@")
     "$BIN_DIR/ulad" \
+        --doc-offline \
         --config "$WORK_DIR/config.toml" \
         --run-dir "$RUN_DIR" \
         --state-dir "$STATE_DIR" \

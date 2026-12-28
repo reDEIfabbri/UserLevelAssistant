@@ -52,6 +52,31 @@ Default \f[B]true\f[R].
 \f[B]display\f[R] = \(dq\f[I]name\f[R]\(dq
 X11 display of the worker desktop.
 Default \f[B]\(dq:99\(dq\f[R].
+.SH [doc_proxy]
+.TP
+\f[B]offline_only\f[R] = \f[I]bool\f[R]
+Never contact documentation sites.
+Default \f[B]false\f[R]; any value other than \f[B]false\f[R] counts as
+\f[B]true\f[R].
+.PP
+The assistant\(aqs \f[B]ula\-doc wiki\f[R] tool reads pages of
+\f[I]wiki.archlinux.org\f[R], \f[I]wiki.debian.org\f[R],
+\f[I]wiki.gentoo.org\f[R], \f[I]docs.freebsd.org\f[R] (the FreeBSD
+Handbook) and \f[I]manpages.debian.org\f[R].
+\f[B]ulad\f[R] fetches them over HTTPS and contacts no other host for
+this, whatever \f[B][fetch]\f[R] allows.
+Only the page name is sent, a name that contains a vault secret is
+refused, and at most 30 new pages are fetched per hour.
+Pages are kept in \f[I]/var/lib/ula/docs\-offline\f[R] and fetched again
+after 7 days.
+.PP
+\f[B]ulad\f[R] also stays offline when \f[B]strict_local_llm\f[R] is on,
+when the \f[B]local_lan\f[R] backend is in use, and when
+\f[B][fetch]\f[R] \f[B]mode\f[R] is \f[B]\(dqoff\(dq\f[R].
+With \f[B]mode\f[R] = \f[B]\(dqallowlist\(dq\f[R], the sites must be
+listed in \f[B]allowed_hosts\f[R].
+Offline, pages fetched earlier and the manuals installed on this machine
+still work.
 .SH [fetch]
 The worker has no network access.
 \f[B]ulad\f[R] downloads on its behalf in two ways:
@@ -148,9 +173,8 @@ effect; delete them:
 \f[B]pointer_kinematics\f[R].
 .IP \(bu 2
 \f[B][doc_proxy]\f[R] \f[B]whitelist_domains\f[R],
-\f[B]max_response_bytes\f[R]: the documentation proxy always allows
-\f[I]wiki.archlinux.org\f[R], \f[I]wiki.debian.org\f[R],
-\f[I]wiki.gentoo.org\f[R] and \f[I]docs.freebsd.org\f[R].
+\f[B]max_response_bytes\f[R]: the list of documentation sites is fixed,
+see \f[B][doc_proxy]\f[R] above.
 .SH EXAMPLES
 Allow downloads only from a company\(aqs own mirrors over HTTPS:
 .IP
@@ -173,6 +197,10 @@ allowed_hosts = [\(dqgithub.com\(dq, \(dqobjects.githubusercontent.com\(dq]
 .TP
 \f[I]/etc/ula/config.toml\f[R]
 This file.
+.TP
+\f[I]/var/lib/ula/docs\-offline/\f[R]
+Documentation pages fetched for \f[B]ula\-doc wiki\f[R].
+May be deleted at any time.
 .TP
 \f[I]/var/lib/ula/prefs.json\f[R]
 Preferences that override \f[B]approval_policy\f[R] and the backend.

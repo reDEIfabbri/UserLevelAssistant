@@ -28,6 +28,7 @@ import (
 	"ula/internal/brain"
 	ulactx "ula/internal/context"
 	"ula/internal/dlp"
+	"ula/internal/docindex"
 	"ula/internal/fetch"
 	"ula/internal/ipc"
 	"ula/internal/paths"
@@ -58,6 +59,7 @@ type DaemonConfig struct {
 	ApprovalPolicy    string
 	Display           string
 	DmesgSample       string
+	DocOffline        bool
 }
 
 var allowedHelpers = map[string]bool{
@@ -220,6 +222,7 @@ func parseFlags() DaemonConfig {
 	flag.DurationVar(&cfg.QuotaShortMax, "quota-short-max", 15*time.Second, "Max inline 429 backoff before task transitions to paused_quota")
 	flag.StringVar(&cfg.WebTokenFile, "web-token-file", envOr("ULA_WEB_TOKEN_FILE", ""), "Operator Web UI token file (default <run-dir>/webui.token)")
 	flag.BoolVar(&cfg.DisableWebAuth, "disable-web-auth", false, "Disable operator bearer/cookie auth on Web UI routes")
+	flag.BoolVar(&cfg.DocOffline, "doc-offline", envOr("ULA_DOC_OFFLINE", "0") != "0" && !strings.EqualFold(os.Getenv("ULA_DOC_OFFLINE"), "false"), "Never contact documentation sites for ula-doc wiki")
 	flag.StringVar(&cfg.Display, "display", envOr("DISPLAY", ":99"), "Virtual X11 display")
 	flag.StringVar(&cfg.DmesgSample, "dmesg-sample", envOr("ULA_DMESG_INPUT", ""), "Optional dmesg sample file for non-root diagnostics")
 	flag.Parse()
@@ -241,6 +244,7 @@ var configKeys = map[string]bool{
 	"brain.strict_local_llm":    true,
 	"brain.quota_sleep_enabled": true,
 	"display.display":           true,
+	"doc_proxy.offline_only":    true,
 }
 
 // parseConfigValues reads the scalar settings of config.toml as
@@ -316,6 +320,10 @@ func applyTOMLDefaults(cfg *DaemonConfig, explicit map[string]bool) {
 	}
 	if v, ok := values["brain.quota_sleep_enabled"]; ok && !explicit["quota-sleep"] && os.Getenv("ULA_QUOTA_SLEEP") == "" {
 		cfg.QuotaSleepEnabled = isTrue(v)
+	}
+	if v, ok := values["doc_proxy.offline_only"]; ok && !explicit["doc-offline"] && os.Getenv("ULA_DOC_OFFLINE") == "" {
+		// Anything but a clear "false" keeps ulad offline.
+		cfg.DocOffline = !strings.EqualFold(v, "false") && v != "0"
 	}
 }
 
@@ -758,6 +766,66 @@ func buildBackendFromWebConfig(cfg webui.BrainConfig, scrubber *dlp.Scrubber, ma
 	}
 }
 
+// onlineDocs configures the documentation sites used by "ula-doc wiki".
+func (d *Daemon) onlineDocs() *docindex.Online {
+	o := &docindex.Online{
+		CacheDir:    filepath.Join(d.cfg.StateDir, "docs-offline"),
+		Offline:     d.docsOffline,
+		DebianSuite: debianSuite("/etc/os-release"),
+	}
+	if d.fetchPol != nil {
+		o.Dial = d.fetchPol.DialContext // refuses internal addresses
+	}
+	return o
+}
+
+// docsOffline returns why ulad must not contact a documentation host now, or
+// "". It is asked before every request because the backend can change.
+func (d *Daemon) docsOffline(host string) string {
+	d.mu.RLock()
+	brainCfg := d.brainCfg
+	d.mu.RUnlock()
+	brainCfg, _ = normalizeBrainConfig(brainCfg)
+	switch {
+	case d.cfg.DocOffline:
+		return "[doc_proxy] offline_only is set"
+	case d.cfg.StrictLocalLLM || brainCfg.StrictLocalLLM || strings.EqualFold(brainCfg.Backend, "local_lan"):
+		return "ulad only uses the local network (strict_local_llm)"
+	case d.fetchPol == nil || !d.fetchPol.Enabled():
+		return "downloads are turned off ([fetch] mode)"
+	case d.fetchPol.Config().Mode == fetch.ModeAllowlist:
+		if _, err := d.fetchPol.Check("https", host, 443, "https://"+host+"/"); err != nil {
+			return host + " is not in [fetch] allowed_hosts"
+		}
+	}
+	return ""
+}
+
+var suiteName = regexp.MustCompile(`^[a-z]{1,20}$`)
+
+// debianSuite returns the release name if this host runs Debian, so that
+// debian-man shows the matching manual pages.
+func debianSuite(osRelease string) string {
+	data, err := os.ReadFile(osRelease)
+	if err != nil {
+		return ""
+	}
+	id, suite := "", ""
+	for _, l := range strings.Split(string(data), "\n") {
+		k, v, _ := strings.Cut(strings.TrimSpace(l), "=")
+		switch v = strings.Trim(v, `"'`); k {
+		case "ID":
+			id = v
+		case "VERSION_CODENAME":
+			suite = v
+		}
+	}
+	if id != "debian" || !suiteName.MatchString(suite) {
+		return ""
+	}
+	return suite
+}
+
 func (d *Daemon) Run(ctx context.Context) error {
 	d.mu.Lock()
 	d.runCtx = ctx
@@ -778,11 +846,13 @@ func (d *Daemon) Run(ctx context.Context) error {
 		}
 	}
 
+	docs := docindex.New()
+	docs.Online = d.onlineDocs()
 	docProxy, err := ipc.StartDocProxyWithAuth(ctx, filepath.Join(d.cfg.RunDir, "doc-proxy.sock"), ipc.PeerAuthPolicy{
 		AllowSelf:     true,
 		AllowedUsers:  []string{"ula"},
 		AllowedGroups: []string{"ula"},
-	}, ipc.DocOptions{Scrub: d.scrubber.Scrub})
+	}, ipc.DocOptions{Engine: docs, Scrub: d.scrubber.Scrub})
 	if err != nil {
 		return fmt.Errorf("doc-proxy.sock: %w", err)
 	}

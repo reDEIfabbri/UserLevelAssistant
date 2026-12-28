@@ -14,7 +14,8 @@
 
 /* ula-doc sends one JSON request to ulad's documentation proxy and prints the
  * answer. ulad finds, decompresses and renders the manual (internal/docindex),
- * so this process needs no file access besides the socket. */
+ * so this process needs no file access besides the socket. For wiki pages ulad
+ * contacts one of five fixed sites, or none when it is set to work offline. */
 
 #define DEFAULT_SOCK "/run/ula/doc-proxy.sock"
 
@@ -25,7 +26,7 @@ static void print_usage(void) {
         "  ula-doc info <file> [--section <n|name>] [--match <pat>] [--lines <A:B>]\n"
         "  ula-doc doc <pkg> [--section <n|name>] [--match <pat>] [--lines <A:B>]\n"
         "  ula-doc search <name-pattern>\n"
-        "  ula-doc wiki <arch|debian|gentoo|freebsd> <topic> [--section <n|name>]\n");
+        "  ula-doc wiki <arch|debian|gentoo|freebsd|debian-man> <topic> [--section <n|name>] [--match <pat>] [--lines <A:B>]\n");
 }
 
 static int has_url_scheme(const char *q) {
@@ -171,7 +172,8 @@ int main(int argc, char **argv) {
     if (is_wiki) {
         src = argv[i++];
         if (strcmp(src, "arch") != 0 && strcmp(src, "debian") != 0 &&
-            strcmp(src, "gentoo") != 0 && strcmp(src, "freebsd") != 0) {
+            strcmp(src, "gentoo") != 0 && strcmp(src, "freebsd") != 0 &&
+            strcmp(src, "debian-man") != 0) {
             fprintf(stderr, "SECURITY_DENY: non-whitelisted wiki source\n");
             return ULA_EXIT_POLICY;
         }

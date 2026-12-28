@@ -32,6 +32,7 @@ var promptExamples = map[string]struct {
 		{"doc", "bash", "--lines", "1:20"}, {"search", "modprobe"},
 		{"wiki", "arch", "PipeWire"}, {"wiki", "debian", "systemd"},
 		{"wiki", "gentoo", "Kernel"}, {"wiki", "freebsd", "Handbook"},
+		{"wiki", "debian-man", "sshd_config.5", "--match", "Port"},
 	}},
 	"ula-slice": {true, [][]string{{"step-1.log", "--lines", "1:2"}, {"step-1.log", "--grep", "kernel", "-C", "1"}}},
 	"ula-fs": {true, [][]string{

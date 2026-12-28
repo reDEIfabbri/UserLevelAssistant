@@ -211,6 +211,7 @@ finally:
     step_note "Starting isolated ulad (--backend demo, --listen $LISTEN_ADDR)..."
     ULA_MOCK_DRYRUN_OUTPUT="Inst pipewire (1.0.0)" \
         "$BIN_DIR/ulad" \
+            --doc-offline \
         --config "$ROOT_DIR/configs/config.toml" \
         --run-dir "$RUN_DIR" \
         --state-dir "$STATE_DIR" \

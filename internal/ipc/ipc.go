@@ -3,6 +3,7 @@ package ipc
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -298,31 +299,43 @@ func (p *DocProxy) answer(line string) []byte {
 	}
 	var text string
 	if q.Op == "wiki" {
-		text, err = wikiAnswer(q)
+		text, err = p.wikiAnswer(q)
 	} else {
 		text, err = p.engine.Handle(q)
 	}
 	return []byte(p.scrub(string(docindex.Reply(text, err))))
 }
 
-// wikiAnswer serves the curated wiki outlines. Only an outline and a summary
-// exist for each page, so there are no lines to search or slice.
-func wikiAnswer(q docindex.Request) (string, error) {
-	if _, ok := allowedDocHosts[q.Source]; !ok {
+// wikiAnswer serves a page of a documentation site. If it is not cached and
+// cannot be fetched, the curated outline is used where there is one.
+func (p *DocProxy) wikiAnswer(q docindex.Request) (string, error) {
+	if _, ok := docindex.WebHost(q.Source); !ok {
 		return "", &docindex.Error{Code: docindex.CodePolicy, Msg: fmt.Sprintf("SECURITY_DENY: doc source %q is not on the allowlist", q.Source)}
 	}
-	if q.Match != "" || q.Lines != "" {
-		return "", &docindex.Error{Code: docindex.CodeUnavail, Msg: "UNAVAILABLE: wiki pages are curated summaries only; --match and --lines work with man, info and doc"}
+	text, err := p.engine.Wiki(q)
+	if err == nil {
+		return text, nil
 	}
-	section := q.Section
-	if section == "" {
-		section = "TOC"
+	var known *docindex.Error
+	if errors.As(err, &known) && known.Code != docindex.CodeUnavail {
+		return "", err
 	}
-	resp := HandleDocQuery("WIKI " + q.Source + " " + strings.Join(strings.Fields(q.Topic), "_") + " " + section)
-	if msg, isErr := strings.CutPrefix(resp, "ERR "); isErr {
-		return "", &docindex.Error{Code: docindex.CodeErr, Msg: strings.TrimSpace(msg)}
+	topic := strings.Join(strings.Fields(q.Topic), "_")
+	if _, ok := curatedDocs[q.Source+":"+strings.ToLower(topic)]; ok && q.Match == "" && q.Lines == "" {
+		section := q.Section
+		if section == "" {
+			section = "TOC"
+		}
+		resp := HandleDocQuery("WIKI " + q.Source + " " + topic + " " + section)
+		if msg, isErr := strings.CutPrefix(resp, "ERR "); isErr {
+			return "", &docindex.Error{Code: docindex.CodeErr, Msg: strings.TrimSpace(msg)}
+		}
+		return resp + "[built-in summary only: " + strings.TrimPrefix(err.Error(), "UNAVAILABLE: ") + "]\n", nil
 	}
-	return resp, nil
+	if errors.Is(err, docindex.ErrNotCached) {
+		return "", &docindex.Error{Code: docindex.CodeUnavail, Msg: fmt.Sprintf("UNAVAILABLE: %s page %q is %v; use man, info or doc", q.Source, topic, err)}
+	}
+	return "", err
 }
 
 // HandleDocQuery processes `WIKI <src> <topic> <section|TOC>` safely within the host allowlist.

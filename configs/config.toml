@@ -20,6 +20,13 @@ quota_sleep_enabled = true
 # X11 display of the worker desktop.
 display = ":99"
 
+[doc_proxy]
+# `ula-doc wiki` reads pages of wiki.archlinux.org, wiki.debian.org,
+# wiki.gentoo.org, docs.freebsd.org and manpages.debian.org through ulad. Set
+# to true to never contact them (cached pages and local manuals still work).
+# strict_local_llm = true and [fetch] mode = "off" have the same effect.
+offline_only = false
+
 [fetch]
 # Downloads for the AI worker, which has no network access of its own. ulad
 # fetches on its behalf: package managers run by ula-tierc-broker use the

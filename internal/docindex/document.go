@@ -1,7 +1,8 @@
 // Package docindex turns the manuals installed on this host (man(7), mdoc(7),
-// info, /usr/share/doc) into numbered plain-text lines with a section index,
-// and answers ula-doc requests with excerpts of at most MaxOutputLines lines.
-// It reads only files below its configured roots and never uses the network.
+// info, /usr/share/doc) and pages of a few documentation sites into numbered
+// plain-text lines with a section index, and answers ula-doc requests with
+// excerpts of at most MaxOutputLines lines. It reads only files below its
+// configured roots; only Online uses the network.
 package docindex
 
 import (

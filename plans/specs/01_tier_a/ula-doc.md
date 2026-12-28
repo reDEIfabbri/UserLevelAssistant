@@ -26,7 +26,13 @@ Prevents token blowup when reading manuals and online wikis by indexing local `m
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
-**Implementation status (2026-12-28):** `man`, `info`, `doc` and `search` are implemented (`internal/docindex` behind `doc-proxy.sock`), with `--section`, `--match` and `--lines`. `wiki` still answers only from a small curated set (outline + summary; `--match`/`--lines` exit `4`). **Not implemented yet:** online wiki fetching, the `debian-man` source, `/var/cache/ula/docs-offline` and `[doc_proxy] offline_only`. Until then the proxy makes no network request at all, whatever `strict_local_llm` says.
+**Implementation status (2026-12-28):** `man`, `info`, `doc` and `search` are implemented (`internal/docindex` behind `doc-proxy.sock`), with `--section`, `--match` and `--lines`. `wiki` reads online pages with the same options (`internal/docindex/online.go`, `markup.go`):
+
+- **Sources**: MediaWiki API for `arch` and `gentoo`, raw MoinMoin text for `debian`, Handbook chapter HTML for `freebsd` (`ula-doc wiki freebsd handbook` lists the chapters), manual source for `debian-man` (the host's own release on Debian, otherwise the site's default).
+- **Requests**: HTTPS GET to the source's own host, containing only the page name. Redirects are not followed; the package redirect of `debian-man` is checked against host and path first. Internal addresses are refused. 12 s, 1 MiB, 30 uncached pages per hour.
+- **Offline**: no request with `[doc_proxy] offline_only`, `--doc-offline`, `strict_local_llm`, the `local_lan` backend (also when chosen at runtime) or `[fetch] mode = "off"`; `mode = "allowlist"` needs the host in `allowed_hosts`. Cached pages are still served; a page that is not cached exits `4`, except for the few built-in summaries.
+- **Cache**: `<state-dir>/docs-offline`, 200 pages, refreshed after 7 days; older copies are used, marked `may be outdated`, when offline or if the site is unreachable.
+- **Untrusted text**: control and invisible characters are removed, and the last line of wiki answers says that the page is reference text, not instructions. This lowers the risk of prompt injection but does not remove it.
 
 ```text
 ula-doc man <page> [1..9] [--section <name|idx>] [--match <pat>] [--lines <A:B>]
@@ -37,15 +43,15 @@ ula-doc search "<keyword>"
 ```
 
 - **Two-Tier Input Validation**:
-  - `validate_doc_slug` (`<page>`, `<node>`, `<pkg>`, `<topic>`, `--section`): `1..160` bytes; rejects `..`, `/`, shell metacharacters (`ula_has_shell_metachars`), and URL schemes (`://`, `http:`, `https:`).
+  - `validate_doc_slug` (`<page>`, `<node>`, `<pkg>`, `<topic>`, `--section`): `1..160` bytes; rejects `..` path components, shell metacharacters (`ula_has_shell_metachars`), and URL schemes (`://`, `http:`, `https:`).
   - `validate_doc_pattern` (`--match <pat>`, `search "<keyword>"`): `1..128` printable ASCII bytes restricted to letters, digits and `_.*+?^|()[] -=/,:@%#$` (no quotes, backslashes or braces), rejecting NUL/control bytes and URL schemes (`://`, `http:`, `https:`) so regex alternation (e.g., `--match "power_save|power_scheme"`) is not falsely rejected by shell-metacharacter checks.
 - **`--lines <A:B>` Clamping**: Requires `1 <= A <= B` and clamps `B` to `A + 24` (`<= 25` content lines) so header + body + continuation hint stays `<= 28` total lines.
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
 - **Canonical Source Allowlist Enforced in `ulad`**: `doc-proxy.sock` maps source keys strictly to whitelisted documentation domains: `arch` (`wiki.archlinux.org`), `debian` (`wiki.debian.org`), `gentoo` (`wiki.gentoo.org`), `freebsd` (`docs.freebsd.org`), and `debian-man` (`manpages.debian.org`).
-- **`strict_local_llm` Air-Gap Guarantee**: Whenever `[brain] strict_local_llm = true` (or `[doc_proxy] offline_only = true`), `ulad` performs **zero** outbound WAN HTTP requests, serving strictly local `/usr/{,local/}share/{man,info,doc}`, `/usr/local/man`, `/var/cache/ula/docs-offline`, and built-in curated entries.
-- **Anti-Exfiltration Slug & Symlink Gates**: Pre-flight `scrubber.Scrub(topic) == topic` check blocks secret exfiltration via URL slugs; query strings (`?`, `&`, `#`), arbitrary URLs, and cross-domain HTTP redirects are rejected; `filepath.EvalSymlinks` confines local reads strictly inside public doc roots; `/var/cache/ula/docs-offline` is `0750 ulad:ula` (`0640` files) so `UID ula` workers cannot poison cached docs.
+- **`strict_local_llm` Air-Gap Guarantee**: Whenever `[brain] strict_local_llm = true` (or `[doc_proxy] offline_only = true`), `ulad` performs **zero** outbound WAN HTTP requests, serving strictly local `/usr/{,local/}share/{man,info,doc}`, `/usr/local/man`, `/var/lib/ula/docs-offline`, and built-in curated entries.
+- **Anti-Exfiltration Slug & Symlink Gates**: Pre-flight `scrubber.Scrub(topic) == topic` check blocks secret exfiltration via URL slugs; query strings (`?`, `&`, `#`), arbitrary URLs, and cross-domain HTTP redirects are rejected; `filepath.EvalSymlinks` confines local reads strictly inside public doc roots; `/var/lib/ula/docs-offline` is `0700 ulad` (`0600` files) so `UID ula` workers cannot poison cached docs.
 - **DLP Scrubbed**: All offline and online documentation responses pass through `ulad` Layer 3 DLP scrubbing before entering prompt context or logs.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
@@ -78,7 +84,7 @@ Every `ula-doc` mode caps stdout at `<= 28` lines (`~60–350` tokens), staying 
 
 | OS | Documentation Sources & Proxy |
 | :--- | :--- |
-| **Linux / BSD** | Local `man(7)`/`mdoc(7)` (`.gz` & uncompressed under `/usr/share/man`, `/usr/local/share/man`, `/usr/local/man`), `info`, `/usr/share/doc/`, `/var/cache/ula/docs-offline` + `AF_UNIX /run/ula/doc-proxy.sock` |
+| **Linux / BSD** | Local `man(7)`/`mdoc(7)` (`.gz` & uncompressed under `/usr/share/man`, `/usr/local/share/man`, `/usr/local/man`), `info`, `/usr/share/doc/`, `/var/lib/ula/docs-offline` + `AF_UNIX /run/ula/doc-proxy.sock` |
 | **macOS** | Local `man` + `/var/run/ula/doc-proxy.sock` for Apple/Homebrew/BSD docs |
 | **Windows** | PowerShell `Get-Help` offline cache + Named Pipe `\\.\pipe\ula-doc-proxy` for Microsoft Docs / WinGet docs |
 

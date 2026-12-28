@@ -47,6 +47,15 @@ Settings are applied in this order, later ones winning: built-in defaults, this 
 **display** = "*name*"
 :   X11 display of the worker desktop. Default **":99"**.
 
+## [doc_proxy]
+
+**offline_only** = *bool*
+:   Never contact documentation sites. Default **false**; any value other than **false** counts as **true**.
+
+The assistant's **ula-doc wiki** tool reads pages of *wiki.archlinux.org*, *wiki.debian.org*, *wiki.gentoo.org*, *docs.freebsd.org* (the FreeBSD Handbook) and *manpages.debian.org*. **ulad** fetches them over HTTPS and contacts no other host for this, whatever **[fetch]** allows. Only the page name is sent, a name that contains a vault secret is refused, and at most 30 new pages are fetched per hour. Pages are kept in */var/lib/ula/docs-offline* and fetched again after 7 days.
+
+**ulad** also stays offline when **strict_local_llm** is on, when the **local_lan** backend is in use, and when **[fetch]** **mode** is **"off"**. With **mode** = **"allowlist"**, the sites must be listed in **allowed_hosts**. Offline, pages fetched earlier and the manuals installed on this machine still work.
+
 ## [fetch]
 
 The worker has no network access. **ulad** downloads on its behalf in two ways:
@@ -101,7 +110,7 @@ The daemon still starts. Keys are only read in their own section, so **display**
 - **[daemon]** **operator_socket**, **worker_socket**, **doc_proxy_socket**: the sockets are always in the **\-\-run-dir** directory.
 - **[brain]** **failover_order**: use **\-\-backend** or **ula pref set backend**.
 - **[display]** **backend**, **resolution**, **cursor_name**, **ffmpeg_draw_mouse**, **pointer_kinematics**.
-- **[doc_proxy]** **whitelist_domains**, **max_response_bytes**: the documentation proxy always allows *wiki.archlinux.org*, *wiki.debian.org*, *wiki.gentoo.org* and *docs.freebsd.org*.
+- **[doc_proxy]** **whitelist_domains**, **max_response_bytes**: the list of documentation sites is fixed, see **[doc_proxy]** above.
 
 ## EXAMPLES
 
@@ -127,6 +136,9 @@ allowed_hosts = ["github.com", "objects.githubusercontent.com"]
 
 */etc/ula/config.toml*
 :   This file.
+
+*/var/lib/ula/docs-offline/*
+:   Documentation pages fetched for **ula-doc wiki**. May be deleted at any time.
 
 */var/lib/ula/prefs.json*
 :   Preferences that override **approval_policy** and the backend.

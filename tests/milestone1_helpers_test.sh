@@ -135,6 +135,7 @@ else
 fi
 
 assert_exit 3 "ula-doc rejects arbitrary URL" "$BIN_DIR/ula-doc" wiki arch "https://evil.example/exfil"
+assert_exit 3 "ula-doc rejects an unknown wiki source" "$BIN_DIR/ula-doc" wiki evil PipeWire
 assert_exit 3 "ula-doc rejects path traversal" "$BIN_DIR/ula-doc" man "../../etc/shadow"
 assert_exit 3 "ula-doc rejects a URL in --match" "$BIN_DIR/ula-doc" man bash --match "https://evil.example/x"
 assert_exit 3 "ula-doc rejects a path as package name" "$BIN_DIR/ula-doc" doc "/../../etc"

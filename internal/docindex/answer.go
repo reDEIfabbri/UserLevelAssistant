@@ -14,6 +14,7 @@ const (
 	maxContent     = 25  // numbered lines per answer
 	maxSynopsis    = 160 // line 1; this much survives in the action ledger
 	maxLineWidth   = 160
+	maxStanza      = 400 // lines searched around a match for its entry
 )
 
 func clip(s string, n int) string {
@@ -28,6 +29,9 @@ func (d *Document) command() string {
 	kind, name, _ := strings.Cut(d.ID, ":")
 	if i := strings.LastIndexByte(name, '('); kind == "man" && i > 0 {
 		return "ula-doc man " + name[:i] + " " + strings.Trim(name[i:], "()")
+	}
+	if kind == "wiki" {
+		name = strings.Replace(name, "/", " ", 1)
 	}
 	return "ula-doc " + kind + " " + name
 }
@@ -183,7 +187,7 @@ type stanza struct{ from, to, hit int }
 func (d *Document) stanzaAt(hit, lo, hi int) stanza {
 	start := hit
 	if !d.Lines[hit-1].Tag {
-		for n := hit; n >= lo; n-- {
+		for n := hit; n >= max(lo, hit-maxStanza); n-- {
 			l := d.Lines[n-1]
 			if l.Tag && l.Indent < d.Lines[hit-1].Indent {
 				start = n
@@ -195,11 +199,11 @@ func (d *Document) stanzaAt(hit, lo, hi int) stanza {
 		}
 	}
 	if start == hit && !d.Lines[hit-1].Tag {
-		for start > lo && !d.Lines[start-1].Para {
+		for start > max(lo, hit-maxStanza) && !d.Lines[start-1].Para {
 			start--
 		}
 		end := hit
-		for end < hi && !d.Lines[end].Para {
+		for end < min(hi, hit+maxStanza) && !d.Lines[end].Para {
 			end++
 		}
 		return stanza{start, end, hit}
@@ -210,7 +214,7 @@ func (d *Document) stanzaAt(hit, lo, hi int) stanza {
 	for end < hi && d.Lines[end].Tag && d.Lines[end].Indent == base {
 		end++
 	}
-	for end < hi && d.Lines[end].Indent > base {
+	for end < min(hi, hit+maxStanza) && d.Lines[end].Indent > base {
 		end++
 	}
 	if end == start {

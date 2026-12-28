@@ -81,6 +81,7 @@ printf '#!/bin/sh\necho "$*" >> "%s/mkconfig.calls"\n[ "$1" = "-o" ] && echo "ge
 export ULA_TEST_BOOT_ROOT="$BOOT_ROOT" ULA_TEST_GRUB_MKCONFIG="$WORK_DIR/grub-mkconfig"
 export ULA_TEST_PKG_LOCAL_ROOT="$PKG_ROOT" ULA_TEST_PKG_LOCAL_STAGE="$WORK_DIR/pkgstage" ULA_TEST_PKG_BIN_DIR="$WORK_DIR/pkgbin"
 "$BIN_DIR/ulad" \
+    --doc-offline \
     --run-dir "$RUN_DIR" \
     --state-dir "$STATE_DIR" \
     --log-dir "$LOG_DIR" \
@@ -273,6 +274,13 @@ else
     echo "[SKIP] ula-doc man: no bash manual on this host"
 fi
 DOC_RC=0
+WIKI_RC=0
+WIKI_OUT="$(ULA_DOC_PROXY_SOCK="$RUN_DIR/doc-proxy.sock" "$ROOT_DIR/build/libexec/ula/ula-doc" wiki debian-man sshd_config.5 --match Port 2>&1)" || WIKI_RC=$?
+if [[ "$WIKI_RC" -eq 4 && "$WIKI_OUT" == *offline_only* ]]; then
+    pass "ula-doc wiki stays offline with --doc-offline (exit=4)"
+else
+    fail "ula-doc wiki offline" "exit=$WIKI_RC $WIKI_OUT"
+fi
 ULA_DOC_PROXY_SOCK="$RUN_DIR/doc-proxy.sock" "$ROOT_DIR/build/libexec/ula/ula-doc" man no-such-page-ula >/dev/null 2>&1 || DOC_RC=$?
 if [[ "$DOC_RC" -eq 1 ]]; then
     pass "ula-doc reports a missing manual page (exit=1)"

@@ -84,6 +84,9 @@ Each option can also be set with the environment variable shown. A command-line 
 **\-\-display** *name*
 :   X11 display of the worker desktop (**DISPLAY**, default **:99**).
 
+**\-\-doc-offline**
+:   Never contact documentation sites for **ula-doc wiki** (**ULA_DOC_OFFLINE**). See **[doc_proxy]** in **ula-config**(5).
+
 **\-\-run-dir** *dir*
 :   Directory for sockets and runtime files (**ULA_RUN_DIR**, default */run/ula*).
 

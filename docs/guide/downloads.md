@@ -2,10 +2,11 @@
 
 The assistant's tools run without network access. When a task needs something from the internet, the daemon downloads it on the assistant's behalf, following rules you set in the `[fetch]` section of `/etc/ula/config.toml`.
 
-There are two ways a download happens:
+There are three ways a download happens:
 
 - **Package installation.** `apt` and `pacman` started by ULA go through a proxy run by the daemon.
 - **The `ula-fetch` tool.** The assistant can save a single file (a driver, a tarball) to `/var/lib/ula/workspace/downloads`.
+- **Documentation pages.** The assistant can look things up in the Arch, Debian and Gentoo wikis, the FreeBSD Handbook and the Debian manual pages. See [Documentation pages](#documentation-pages).
 
 The daemon records the SHA-256, URL, time and task of every `ula-fetch` download in `/var/lib/ula/fetch-ledger.tsv`. When the assistant later asks to install a file, the approval request says whether that exact file was downloaded and from where, or that it was not. See [Approvals and rollback](approvals-and-rollback.md).
 
@@ -52,6 +53,21 @@ If a site redirects to a CDN, the CDN host must be allowed too.
 [fetch]
 mode = "off"
 ```
+
+## Documentation pages
+
+The assistant reads the manuals installed on the machine first. For wiki pages, the daemon contacts five fixed sites over HTTPS: `wiki.archlinux.org`, `wiki.debian.org`, `wiki.gentoo.org`, `docs.freebsd.org` and `manpages.debian.org`. This works in `sources` mode without listing them in `allowed_hosts`.
+
+The site sees the page name and your IP address. Fetched pages are kept for later use in `/var/lib/ula/docs-offline`. Anyone can edit a wiki, so the assistant is told to treat these pages as reference text and not as instructions. This does not guarantee that it ignores a malicious page; root actions still wait for your approval by default.
+
+To turn it off:
+
+```toml
+[doc_proxy]
+offline_only = true
+```
+
+It is also off with a local-only LLM (`strict_local_llm = true` or the `local_lan` backend) and with `mode = "off"`. In `allowlist` mode, add the sites you want to `allowed_hosts`.
 
 Restart the daemon after a change: `sudo systemctl restart ulad`. If the `[fetch]` section is invalid, the daemon refuses to start and logs the reason (`journalctl -u ulad`).
 

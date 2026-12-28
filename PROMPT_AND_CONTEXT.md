@@ -119,7 +119,8 @@ Raw `dmesg`, `apt-cache`, compiler, or `make.log` outputs can easily exceed 5,00
 ### C. Section-Indexed & Stanza-Matched Documentation Reader (`/usr/local/libexec/ula/ula-doc`)
 Dumping an entire `man` page or Arch Wiki article wastes thousands of tokens on irrelevant flags:
 - **Transport**: `ula-doc` (Tier A, `0750 root:ula`, unprivileged) connects strictly via **`AF_UNIX /run/ula/doc-proxy.sock`** (`0660 ulad:ula`) to `ulad`'s Read-Only Documentation Proxy (maintaining zero TCP egress inside `ula-worker.slice`) and gets back at most 28 lines.
-- **Local index (implemented)**: `ulad`'s lazy stdlib `docindex.Engine` (`internal/docindex`) renders and indexes local `man(7)`/`mdoc(7)` (`.gz` and uncompressed), `info` and `/usr/share/doc/` on demand. Whitelisted wiki articles beyond the curated summaries, with `strict_local_llm` air-gap enforcement, are still planned:
+- **Local index (implemented)**: `ulad`'s lazy stdlib `docindex.Engine` (`internal/docindex`) renders and indexes local `man(7)`/`mdoc(7)` (`.gz` and uncompressed), `info` and `/usr/share/doc/` on demand.
+- **Wiki pages (implemented)**: `docindex.Online` fetches pages of five fixed HTTPS hosts, caches them in `/var/lib/ula/docs-offline`, and answers in the same format plus a last line with the URL, fetch date and a reminder that wiki text is reference, not instructions. No request is made with `offline_only`, `strict_local_llm`, `local_lan` or `[fetch] mode = "off"`. Output modes:
   - **TOC Mode** surfaces section headings, line ranges, and up to 6 extracted top-level option/directive keys on Line 1 (~60–90 tokens):
     ```text
     [DOC man:iwlwifi(4) lines=312] SYNOPSIS: Intel Wireless Wi-Fi link driver | keys: power_save, power_scheme, swcrypto, 11n_disable
