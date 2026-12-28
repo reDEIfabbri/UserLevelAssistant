@@ -17,11 +17,15 @@ Reads partition UUIDs/labels (`blkid`-style probing), ext4/XFS/Btrfs superblock 
 
 ## 3. Privilege & Kernel Self-Confinement Contract
 
-- **Capability**: `cap_dac_read_search=ep` (drops all other capabilities).
+- **Capability**: `cap_dac_read_search=ep`, enough to open a `root:disk 0660` node (checked in the VM, Linux 6.12). It is effective only for that one `open()`; `--raid` and `--lvm` drop it at once and read `/sys`.
 - **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Read-only rules for `/sys/block`, `/sys/fs`, `/proc/mdstat`, `/run/lvm`, `/run/udev/data`, and a **single-file rule for the one validated block node** (added at runtime after the regex check and `S_ISBLK` + major-number check). Never a rule for `/dev` as a whole: with `CAP_DAC_READ_SEARCH` that would make `/dev/input/event*` (keystrokes), `/dev/tty*` and `/dev/snd/*` readable. `/home/*`, `/etc/shadow*`, `/etc/ula/*` stay denied.
-- **Header reads in a separate phase**: the block node is opened `O_RDONLY`, then all capabilities are dropped and a second seccomp filter allows on that fd only `pread64` with `offset + count <= 1 MiB` (64-bit argument compare) and the size ioctls `BLKGETSIZE64`/`BLKSSZGET`; `read`, `readv`, `lseek`, `mmap` and every other `ioctl` are denied. The 1 MiB cap is therefore kernel-enforced, not just a code convention.
-- **`seccomp-bpf` Policy**: `openat` only with `O_RDONLY`; blocks `execve` and all network sockets.
+- **Landlock LSM**: Read-only rule for `/sys` and a **single-file rule for the one validated block node**. Never a rule for `/dev` as a whole: with `CAP_DAC_READ_SEARCH` that would make `/dev/input/event*` (keystrokes), `/dev/tty*` and `/dev/snd/*` readable.
+- **Device check**: `O_NOFOLLOW`, block device, and its number must equal `/sys/class/block/<name>/dev`, so a misnamed node cannot select another device. The only link followed is `/dev/mapper/NAME` to `../dm-N`.
+- **Reader and decoder are separate processes**, both without capabilities:
+  - The **reader child** has the open device. Its seccomp filter allows `pread64` on that fd with `offset + count <= 1 MiB` (64-bit compare), `write` to its pipe and `exit_group`; anything else kills it. The 1 MiB cap is therefore kernel-enforced, not just a code convention.
+  - The **parent** closes the device and restricts itself to `/sys` before it decodes the headers, which whoever wrote the disk controls.
+- **`seccomp-bpf` Policy (both)**: no `execve`, network sockets, `ptrace` or administrative system calls.
+- **Timeout**: 30 s in total.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
@@ -32,28 +36,34 @@ ula-fs-diag --raid
 ula-fs-diag --lvm
 ```
 
-- `<block-dev>` strictly matches `^/dev/(sd[a-z][0-9]*|nvme[0-9]+n[0-9]+(p[0-9]+)?|vd[a-z][0-9]*|md[0-9]+|mapper/[A-Za-z0-9._-]+)$`.
+- `<block-dev>` is `/dev/` followed by `sdXN`, `vdXN`, `hdXN`, `nvmeNnM[pK]`, `mmcblkN[pK]`, `loopN[pK]`, `mdN[pK]`, `dm-N` or `mapper/NAME` (letters, digits, `._+-`, no leading dot). Whole disks are accepted and reported as a partition table.
+- `--probe` prints type, UUID, label and size; `--superblock` adds the recorded state, errors and checksum result.
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
-- **Header-Only Offset Cap (`<= 1 MiB`)**: Reads **only** fixed filesystem magic/superblock and LVM/MD metadata header offsets (`offset <= 1048576` bytes) and parses structured metadata fields (`UUID`, `fs_type`, `state`, `errors_count`, `block_size`)—never emits raw disk payload bytes and never reads files or directories inside the filesystem. MD superblocks v0.90/v1.0 sit at the end of the device and are reported from `/proc/mdstat` and `/sys/block/md*/md/` instead.
-- **Zero Partition/Filesystem Writes**: Never repairs (`fsck -y`), resizes, or formats (`mkfs`) any block device.
+- **Header-Only Offset Cap (`<= 1 MiB`)**: Emits decoded fields only, never raw bytes, and never reads files or directories inside the file system. Labels, names and paths are text chosen by whoever wrote the disk; they are reduced to letters, digits and `._-+/:` before they can reach the prompt.
+- MD superblocks v0.90/v1.0 sit at the end of the device and are not found on a member; active arrays are reported by `--raid`.
+- **Zero Partition/Filesystem Writes**: Never repairs, resizes or formats. Options that suggest it, or another read offset, exit 3.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
-- **Output**: `FS_SUPER dev=/dev/sda2 type=ext4 uuid=a1b2... state=clean errors=0 last_mount=/`
-- **Exit Codes**: `0` OK, `1` unknown/corrupt magic header, `2` invalid block device path, `3` blocked read beyond header cap or write attempt, `4` device node absent.
+- **Output**: `FS_PROBE` / `FS_SUPER dev=/dev/sda2 type=ext4 uuid=a1b2... label=root size=20351MiB state=clean errors=0 last_mount=/`, `LVM_VG`, `LVM_LV`, `BTRFS_DEV`, `RAID`, `RAID_MEMBER`, `LVM_ACTIVE`, then `WARN ...` and `NOTE ...` lines.
+- **State**: ext2/3/4 record errors and a clean flag; FAT and exFAT a dirty flag; XFS only "needs repair". Btrfs, NTFS and a healthy XFS record nothing: `state=not_recorded` is not a clean bill of health.
+- **Mounted file systems**: error counters come from `/sys/fs/ext4` and `/sys/fs/btrfs`; stale header values (free space, clean flag, checksum) are left out.
+- **Exit Codes**: `0` recognized (also if damaged: see `state=` and `WARN`), `1` nothing recognized or a read error, `2` invalid device name or option, `3` blocked option or a node that is not the named device, `4` no such device, or missing capability.
+- **`reproduce.sh`**: nothing; the helper changes nothing.
 
 ## 7. Cross-Platform PAL Mapping
 
 | OS | Equivalent Mechanism |
 | :--- | :--- |
-| **Linux** | `/usr/local/libexec/ula/ula-fs-diag` (`cap_dac_read_search=ep` + `<= 1 MiB` metadata offset filter) |
+| **Linux** | `/usr/local/libexec/ula/ula-fs-diag` (`cap_dac_read_search=ep` for one `open()`, 1 MiB `pread64` filter in a capless reader) |
 | **FreeBSD / OpenBSD** | `gpart show` / `zpool status` + `doas` rule pinned to the `ula-fs-diag` helper (`cmd /usr/local/libexec/ula/ula-fs-diag`), which validates the unmounted device and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `dumpfs -m` (superblock header summary only) |
 | **macOS** | As `ula`, no privilege: `diskutil info` / `diskutil apfs list` |
 | **Windows** | As `ula`, no privilege: `Get-Volume` / `Get-Partition` / `Get-PhysicalDisk` storage queries; properties that need administrator rights are left out |
 
 ## 8. Verification & Security Test Cases
 
-1. **Header-Cap Isolation Test**: Place a canary secret string at offset `4 MiB` of a test loopback raw disk file and run `ula-fs-diag --superblock /dev/loop0`; confirm only superblock fields return and the canary string never appears.
-2. **Write Block Test**: Confirm `O_RDWR` / `pwrite` attempts fail under `seccomp` + Landlock.
+1. **Reader Filter & Decoder Test** (`tests/c/fs_diag.c`, run by `tests/security_boundary_test.sh`): reads past 1 MiB, another fd, `read`, `write`, `lseek`, `open`, `ioctl` and `execve` kill the reader; synthetic, damaged and random headers are decoded without errors.
+2. **Images**: build the harness with sanitizers; `--image FILE` must agree with `blkid -p`, `--mutate N FILE` must not crash.
+3. **Real Devices (VM)**: ext4, XFS, Btrfs, LUKS, LVM and RAID on a spare disk, mounted and not; an ext4 error (`/sys/fs/ext4/<dev>/trigger_fs_error`) before and after `e2fsck`; a failed RAID member; a canary at 4 MiB that must never appear.

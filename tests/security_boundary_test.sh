@@ -559,6 +559,19 @@ if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
 else
     fail "ula-smart-diag" "$(grep FAIL "$WORK_DIR/smart.err" 2>/dev/null || echo 'compile error or unexpected report')"
 fi
+# ula-fs-diag can open any disk: its reader must not get past the first MiB, and
+# the decoder must stay correct on damaged and random headers.
+FD_BIN="$WORK_DIR/fs_diag"
+if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
+        "$ROOT_DIR/tests/c/fs_diag.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \
+        -o "$FD_BIN" -lm -ldl && "$FD_BIN" > "$WORK_DIR/fs.out" 2> "$WORK_DIR/fs.err" && \
+    ! LC_ALL=C grep -q '[^ -~]' "$WORK_DIR/fs.out" && \
+    grep -q 'type=ext4 .* label=a_WARN_b_1m .* state=clean errors=0' "$WORK_DIR/fs.out" && \
+    grep -q 'state=errors errors=7' "$WORK_DIR/fs.out" && grep -q '^LVM_LV name=home$' "$WORK_DIR/fs.out"; then
+    pass "ula-fs-diag: reader limited to the first MiB of one device; decoder verified on synthetic headers"
+else
+    fail "ula-fs-diag" "$(grep FAIL "$WORK_DIR/fs.err" 2>/dev/null || echo 'compile error or unexpected report')"
+fi
 # A listener owned by this test's UID must be attributed to its PID (the scan
 # runs before Landlock, which would otherwise hide every owner).
 python3 -c 'import socket,time,sys; s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(); print(s.getsockname()[1], flush=True); time.sleep(5)' > "$WORK_DIR/listen.port" &

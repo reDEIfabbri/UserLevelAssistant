@@ -4,8 +4,8 @@
 > - **Architecture & Privilege Specs**: [ARCHITECTURE.md](../ARCHITECTURE.md) | [PRIVILEGE_TIERS.md](../PRIVILEGE_TIERS.md) | [PROMPT_AND_CONTEXT.md](../PROMPT_AND_CONTEXT.md)
 > - **Phase 1 POC Plan**: [plans/POC_PLAN.md](POC_PLAN.md)
 > - **Per-Binary Spec Suite**: [plans/specs/README.md](specs/README.md)
-> - **Last Updated**: `2026-12-28`
-> - **Status**: Milestones 1 and 2 done. Milestone 3: 1 of 15 helpers done (`ula-smart-diag`). Milestone 4: not started. Milestone 5: `ula doctor` done
+> - **Last Updated**: `2026-12-29`
+> - **Status**: Milestones 1 and 2 done. Milestone 3: 2 of 15 helpers done (`ula-smart-diag`, `ula-fs-diag`). Milestone 4: not started. Milestone 5: `ula doctor` done
 
 ---
 
@@ -26,7 +26,7 @@
    - **Smarter `ula-doc` & `DocProxy` Context-Retention Pipeline (`internal/docindex`, `internal/ipc`, `internal/context`, `helpers/tier_a/ula-doc.c`)**: Zero-dependency Go `compress/gzip` + `man(7)`/`mdoc(7)`/`info`/`/usr/share/doc`/whitelisted-wiki indexer behind `/run/ula/doc-proxy.sock` (dual JSON-line + legacy `WIKI` framing, `<= 8`-doc / `<512 KiB` lazy LRU, `strict_local_llm` zero-WAN air-gap & pre-flight DLP slug guard, `0700/0600 ulad` `/var/lib/ula/docs-offline`), paired with single-turn `--match <pat>` / `--lines <A:B>` stanzas (`<= 28` lines), `SliceToolOutput` doc-safe fallback, and `SummarizeToolTurn` Line-1 synopsis retention in `[ACTION_LEDGER]`.
 2. **Full Linux + BSD Toolbelt (4 Go Core + 37 C Helpers = 41 UNIX Binaries)**:
    - **Remaining 3 Tier C Helpers**: `ula-pkg-local` (done: inspect report + SHA-256-pinned offline install of a locally built `.deb` / AUR package; no `makepkg` shim), `ula-fw-install` (done: provenance + pinned SHA-256, installs into `/lib/firmware/updates/`, undone by rollback), and `ula-cert-op` (done: TLS/SSH/WireGuard keys at fixed ULA paths, public material only, `--rotate` keeps the old key).
-   - **Remaining 15 Domain Helpers Across B1/B3/B4/B5/B6 (13 Tier B + Tier C `ula-kmod` and `ula-mount-ctl`)**: `ula-crash-irq-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-usb-ctl`, `ula-power-thermal`, `ula-gpu-diag`, `ula-kmod`, `ula-bt-ctl`, `ula-smart-diag`, `ula-fs-diag`, `ula-mount-ctl`, `ula-input-diag`, `ula-rt-test`, `ula-time-ctl`, and `ula-av-diag` (sound/camera metadata, replacing the `video`/`audio`/`render` groups).
+   - **15 Domain Helpers Across B1/B3/B4/B5/B6 (13 Tier B + Tier C `ula-kmod` and `ula-mount-ctl`)**: `ula-crash-irq-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-usb-ctl`, `ula-power-thermal`, `ula-gpu-diag`, `ula-kmod`, `ula-bt-ctl`, `ula-smart-diag`, `ula-fs-diag`, `ula-mount-ctl`, `ula-input-diag`, `ula-rt-test`, `ula-time-ctl`, and `ula-av-diag` (sound/camera metadata, replacing the `video`/`audio`/`render` groups).
    - **Go PAL Abstraction (`internal/pal/`) & BSD Configs**: Clean `PrivilegeBackend`, `VirtualDisplayBackend`, and `SystemPackageBackend` interfaces covering Linux and FreeBSD/OpenBSD (`90-ula.doas`, `90-ula-egress.pf`, `rc.d` units, and BSD `ula_sandbox` compilation paths).
 3. **Packaging, Self-Diagnostics & Bootable ISOs**:
    - **`ula doctor`**: Pre-flight health & security check validating `systemd`/`rc.d` units, `SO_PEERCRED` sockets, `:99` Xvfb + `x11vnc`, absence of any `UID ula` `sudoers`/`doas` entry, `ula-tierc-broker` health, Polkit, `udev`, `nftables`/`pf`, and `setcap`/ACL bits on `/usr/local/libexec/ula/*`.
@@ -115,7 +115,7 @@ UserLevelAssistant/
 ### Milestone 3 — Remaining 15 Domain Helpers: 13 Tier B + 2 Tier C (Kernel, Hardware, Storage, BT, Input, RT)
 - **Scope**:
   - **Batch 3A (Kernel, Board & BT — 8 helpers)**: `ula-crash-irq-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-usb-ctl`, `ula-power-thermal`, `ula-gpu-diag`, `ula-kmod` (Tier C, broker allowlist + `alwaysApprove`), `ula-bt-ctl`.
-  - **Batch 3B (Storage, Mount, Input, Sound/Camera & Clock — 7 helpers)**: `ula-smart-diag` (**done**), `ula-fs-diag`, `ula-mount-ctl` (Tier C, broker allowlist), `ula-input-diag`, `ula-rt-test`, `ula-time-ctl`, `ula-av-diag`.
+  - **Batch 3B (Storage, Mount, Input, Sound/Camera & Clock — 7 helpers)**: `ula-smart-diag` (**done**), `ula-fs-diag` (**done**), `ula-mount-ctl` (Tier C, broker allowlist), `ula-input-diag`, `ula-rt-test`, `ula-time-ctl`, `ula-av-diag`.
   - Wire Landlock + `seccomp-bpf` confinement, `setcap`/`setgid` + ACL rules in `scripts/install.sh`, `cmd/ulad` + `cmd/ula-worker` allowlists, and `internal/context/prompt.go` tool schemas.
 - **Verification**:
   - All 37 UNIX C helpers compile cleanly with `-Wall -Wextra -Werror`.

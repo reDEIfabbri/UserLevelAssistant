@@ -197,6 +197,7 @@ if [ -z "$DESTDIR" ]; then
         run_cmd setcap cap_sys_ptrace,cap_dac_read_search=ep "$LIBEXEC/ula-sock-diag"
         run_cmd setcap cap_net_admin=ep "$LIBEXEC/ula-fw-diag"
         run_cmd setcap cap_dac_read_search,cap_sys_rawio,cap_sys_admin=ep "$LIBEXEC/ula-smart-diag"
+        run_cmd setcap cap_dac_read_search=ep "$LIBEXEC/ula-fs-diag"
         run_cmd chmod 2750 "$LIBEXEC/ula-journal" "$LIBEXEC/ula-uinput"
         run_cmd setfacl -m u:ula:rx "$LIBEXEC/ula-journal" "$LIBEXEC/ula-uinput"
     else
@@ -207,6 +208,7 @@ if [ -z "$DESTDIR" ]; then
         [ ! -x "$LIBEXEC/ula-sock-diag" ] || setcap cap_sys_ptrace,cap_dac_read_search=ep "$LIBEXEC/ula-sock-diag" || true
         [ ! -x "$LIBEXEC/ula-fw-diag" ] || setcap cap_net_admin=ep "$LIBEXEC/ula-fw-diag" || true
         [ ! -x "$LIBEXEC/ula-smart-diag" ] || setcap cap_dac_read_search,cap_sys_rawio,cap_sys_admin=ep "$LIBEXEC/ula-smart-diag" || true
+        [ ! -x "$LIBEXEC/ula-fs-diag" ] || setcap cap_dac_read_search=ep "$LIBEXEC/ula-fs-diag" || true
         [ ! -x "$LIBEXEC/ula-uinput" ] || { chgrp ula-uinput "$LIBEXEC/ula-uinput"; chmod 2750 "$LIBEXEC/ula-uinput"; setfacl -m u:ula:rx "$LIBEXEC/ula-uinput" || true; }
         [ ! -x "$LIBEXEC/ula-journal" ] || { ! getent group systemd-journal >/dev/null 2>&1 || chgrp systemd-journal "$LIBEXEC/ula-journal"; chmod 2750 "$LIBEXEC/ula-journal"; setfacl -m u:ula:rx "$LIBEXEC/ula-journal" || true; }
     fi

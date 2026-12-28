@@ -41,10 +41,10 @@ assert_exit() {
     fi
 }
 
-echo "=== 1. Binary Presence & Non-Empty Check (23 Helpers) ==="
+echo "=== 1. Binary Presence & Non-Empty Check (24 Helpers) ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs
-    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fw-diag ula-journal ula-svc ula-uinput
+    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-fw-diag ula-journal ula-svc ula-uinput
     ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op
 )
 for h in "${HELPERS[@]}"; do
@@ -241,6 +241,16 @@ assert_exit 2 "ula-smart-diag rejects /dev/mem" "$BIN_DIR/ula-smart-diag" --devi
 assert_exit 3 "ula-smart-diag blocks self-tests" "$BIN_DIR/ula-smart-diag" --device /dev/sda --test
 assert_exit 3 "ula-smart-diag blocks erase" "$BIN_DIR/ula-smart-diag" --device /dev/sda --erase
 assert_exit 4 "ula-smart-diag reports a missing disk" "$BIN_DIR/ula-smart-diag" --device /dev/nvme9999
+
+assert_exit 2 "ula-fs-diag rejects /dev/mem" "$BIN_DIR/ula-fs-diag" --probe /dev/mem
+assert_exit 2 "ula-fs-diag rejects input devices" "$BIN_DIR/ula-fs-diag" --probe /dev/input/event0
+assert_exit 2 "ula-fs-diag rejects path traversal" "$BIN_DIR/ula-fs-diag" --superblock /dev/mapper/../sda1
+assert_exit 3 "ula-fs-diag blocks repair" "$BIN_DIR/ula-fs-diag" --repair /dev/sda1
+assert_exit 3 "ula-fs-diag blocks a read offset" "$BIN_DIR/ula-fs-diag" --probe /dev/sda1 --offset 4194304
+assert_exit 3 "ula-fs-diag rejects a mapper name that is no link" "$BIN_DIR/ula-fs-diag" --probe /dev/mapper/control
+assert_exit 4 "ula-fs-diag reports a missing partition" "$BIN_DIR/ula-fs-diag" --probe /dev/sdzz99
+assert_exit 0 "ula-fs-diag lists RAID arrays" "$BIN_DIR/ula-fs-diag" --raid
+assert_exit 0 "ula-fs-diag lists logical volumes" "$BIN_DIR/ula-fs-diag" --lvm
 
 assert_exit 3 "ula-pci-diag rejects /dev/mem" "$BIN_DIR/ula-pci-diag" --device /dev/mem
 assert_exit 2 "ula-pci-diag rejects invalid BDF" "$BIN_DIR/ula-pci-diag" --device bad_bdf

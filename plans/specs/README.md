@@ -88,7 +88,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | **B4: Net, Sockets, FW & BT** | `ula-fw-diag` | `root:ula` `0750` | `cap_net_admin=ep` (RO netlink filter) | [ula-fw-diag.md](02_tier_b/ula-fw-diag.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-bt-ctl` | `root:ula` `0750` | *(not implemented)* `cap_net_admin=ep,cap_net_raw=ep` (`AF_BLUETOOTH`) | [ula-bt-ctl.md](02_tier_b/ula-bt-ctl.md) |
 | **B5: Storage, FS & Mounts** | `ula-smart-diag` | `root:ula` `0750` | `cap_dac_read_search,cap_sys_rawio,cap_sys_admin=ep` (SMART RO; one cap per step) | [ula-smart-diag.md](02_tier_b/ula-smart-diag.md) |
-| **B5: Storage, FS & Mounts** | `ula-fs-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep` (superblock/UUID RO) | [ula-fs-diag.md](02_tier_b/ula-fs-diag.md) |
+| **B5: Storage, FS & Mounts** | `ula-fs-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` (superblock/UUID RO; only for the one open) | [ula-fs-diag.md](02_tier_b/ula-fs-diag.md) |
 | **B5: Storage, FS & Mounts** | `ula-mount-ctl` | `root:root` `0700` | *(not implemented)* Tier C via `ula-tierc-broker`; RO loop/removable mounts (no udisks polkit grant) | [ula-mount-ctl.md](02_tier_b/ula-mount-ctl.md) |
 | **B6: Input, RT & RTC Clock** | `ula-uinput` | `root:ula-uinput` `2750` + ACL `u:ula:rx` | `setgid ula-uinput` (`ID_SEAT=seat-ula`) | [ula-uinput.md](02_tier_b/ula-uinput.md) |
 | **B6: Input, RT & RTC Clock** | `ula-input-diag` | `root:input` `2750` + ACL `u:ula:rx` | *(not implemented)* `setgid input`; one open, then ioctl-only (no read-type syscalls) | [ula-input-diag.md](02_tier_b/ula-input-diag.md) |
