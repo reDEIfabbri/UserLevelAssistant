@@ -42,6 +42,7 @@ func main() {
 		"export":   {"out": true},
 		"pref":     {},
 		"token":    {},
+		"doctor":   {"v": false, "verbose": false},
 		// secret and auth parse their own options (see cmdSecret, cmdAuth).
 	}
 	pa, err := parseArgs(os.Args[1:], specs)
@@ -87,6 +88,8 @@ func main() {
 		cmdAuth(client, sockPath, rest, jsonOut)
 	case "token":
 		cmdToken(client, jsonOut)
+	case "doctor":
+		cmdDoctor(sockPath, rest, pa.has("v") || pa.has("verbose"), jsonOut)
 	default:
 		fmt.Fprintf(os.Stderr, "ula: unknown command %q\n", pa.cmd)
 		printUsage()
@@ -104,6 +107,7 @@ Commands:
   rollback <task-id>                 Roll back patched /etc files via pre-task snapshot
   export <task-id> [--out file|-]    Save sanitized support bundle (default ./<id>-bundle.tar.gz)
   pref (list | set <k> <v>)          Inspect or update daemon preferences
+  doctor [-v]                        Check the installation (use sudo for all checks)
   token                              Print Web UI operator token from ulad
   secret (set <name> [val|--stdin]|list|rm) [--vault-file <p>] [--pid <n>]
                                      Manage DLP secret vault (never displays values)

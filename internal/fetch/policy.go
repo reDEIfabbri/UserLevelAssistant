@@ -66,16 +66,21 @@ func DefaultConfig() Config {
 // ParseConfigFile reads the [fetch] section of a TOML-like config file on top
 // of base. Unknown keys are ignored; a missing file returns base unchanged.
 func ParseConfigFile(path string, base Config) (Config, error) {
-	cfg := base
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return cfg, nil
+			return base, nil
 		}
-		return cfg, err
+		return base, err
 	}
+	return ParseConfig(string(data), base)
+}
+
+// ParseConfig is ParseConfigFile for the text of a config file.
+func ParseConfig(data string, base Config) (Config, error) {
+	cfg := base
 	section := ""
-	for _, raw := range strings.Split(string(data), "\n") {
+	for _, raw := range strings.Split(data, "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue

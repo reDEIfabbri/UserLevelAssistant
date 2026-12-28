@@ -24,6 +24,8 @@ ula \- operator command\-line client for the UserLevelAssistant daemon
 .PP
 \f[B]ula token\f[R]
 .PP
+\f[B]ula doctor\f[R] [\f[B]\-v\f[R]]
+.PP
 \f[B]ula secret set\f[R] \f[I]name\f[R] [\f[I]value\f[R] |
 \f[B]\-\-stdin\f[R]] [\f[B]\-\-vault\-file\f[R] \f[I]path\f[R]]
 [\f[B]\-\-pid\f[R] \f[I]n\f[R]]
@@ -187,6 +189,22 @@ Every dashboard API and the live stream require it; for players that
 cannot log in, append it to the stream URL:
 \f[I]http://127.0.0.1:8420/stream.ts?token=TOKEN\f[R].
 Fails if Web UI authentication is disabled.
+.SS Diagnostics
+.TP
+\f[B]doctor\f[R] [\f[B]\-v\f[R] | \f[B]\-\-verbose\f[R]]
+Check the installation on this machine: service users and their rights,
+services and sockets, owners, permissions and capabilities of the
+installed files, both firewall tables, Landlock, the virtual desktop,
+and \f[I]/etc/ula/config.toml\f[R].
+It only reads; it never changes anything.
+Problems are printed with a suggested fix.
+\f[B]\-v\f[R] also lists every check that passed.
+Run it with \f[B]sudo\f[R] for a complete result: without root, checks
+that need it are reported as \f[B]SKIP\f[R], never as passed.
+With root, it also opens one local connection as the user \f[B]ula\f[R]
+to test that the firewall blocks it.
+Linux with systemd only.
+See \f[B]EXIT STATUS\f[R] for use in scripts.
 .SS Secrets
 Secrets are stored in the vault (\f[I]/var/lib/ula/secrets.vault\f[R],
 mode 0600, owned by \f[B]ulad\f[R]) and loaded into the \f[B]ulad\f[R]
@@ -402,6 +420,10 @@ Success.
 Error: the daemon returned an error (the HTTP status and message are
 printed), a task was not found, a file could not be written, or a vault
 file could not be read or written.
+For \f[B]ula doctor\f[R]: at least one check failed.
+Warnings and skipped checks do not change its exit status; with
+\f[B]\-\-json\f[R] they are counted in \f[I]warned\f[R] and
+\f[I]skipped\f[R].
 .TP
 \f[B]2\f[R]
 Usage error: no command, an unknown command or option, or missing or
@@ -415,6 +437,12 @@ in \f[B]ula\-operator\f[R]), or \f[B]ulad\f[R] answered 401 or 403.
 \f[B]ulad\f[R] is not running: the operator socket does not exist or
 refuses connections.
 .SH EXAMPLES
+Check the installation, for example after an upgrade:
+.IP
+.EX
+sudo ula doctor
+.EE
+.PP
 Give your user access to the daemon (log in again afterwards):
 .IP
 .EX

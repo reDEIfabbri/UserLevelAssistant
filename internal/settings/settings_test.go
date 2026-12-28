@@ -1,4 +1,4 @@
-package main
+package settings
 
 import (
 	"os"
@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-func TestParseConfigValuesIsSectionAware(t *testing.T) {
-	values, warnings := parseConfigValues(`
+func TestParseIsSectionAware(t *testing.T) {
+	values, warnings := Parse(`
 # comment
 [daemon]
 listen_http = "127.0.0.1:9000"   # trailing comment
@@ -54,11 +54,11 @@ func TestShippedConfigHasNoUnusedKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	values, warnings := parseConfigValues(string(data))
+	values, warnings := Parse(string(data))
 	if len(warnings) != 0 {
 		t.Fatalf("configs/config.toml has keys ulad does not use: %v", warnings)
 	}
-	if len(values) != len(configKeys) {
-		t.Errorf("shipped config sets %d of %d keys: %v", len(values), len(configKeys), values)
+	if len(values) != len(Keys) {
+		t.Errorf("shipped config sets %d of %d keys: %v", len(values), len(Keys), values)
 	}
 }

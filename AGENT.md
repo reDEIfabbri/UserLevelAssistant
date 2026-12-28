@@ -14,10 +14,10 @@
   - **19 compiled C11 helpers** (`helpers/`): **7 Tier A** (`ula-see`, `ula-gui`, `ula-launch`, `ula-doc`, `ula-slice`, `ula-hw-probe`, `ula-fs`), **9 Tier B** (`ula-dmesg`, `ula-pci-diag`, `ula-net-diag`, `ula-net-ctl`, `ula-sock-diag`, `ula-fw-diag`, `ula-journal`, `ula-svc`, `ula-uinput`), and **3 Tier C** (`ula-etc-snapshot`, `ula-etc-patch`, `ula-pkg-install`).
   - **MVP Milestone 1 features**: crash-safe atomic task store ([`internal/store`](internal/store/store.go)), Bearer/cookie Web UI operator auth & RFC 8628 device-code OAuth ([`internal/auth`](internal/auth/token.go)), Web UI API + embedded operator dashboard ([`internal/webui`](internal/webui/webui.go); the UI is [ula-dashboard](https://github.com/reDEIfabbri/ula-dashboard) vendored into `internal/webui/dist/` by `make dashboard`), on-demand FFmpeg streamer ([`internal/stream`](internal/stream/streamer.go)), Tier C approval gate & `ula rollback`, `ula secret` + `SIGHUP` DLP reload, rolling-window `429` quota sleep/resume, Docker `:99` sandbox ([`deploy/docker/`](deploy/docker)), and presentation/demo kit ([`plans/presentation/`](plans/presentation/README.md)).
 - **Next (Phase 2 MVP Milestones 2–5 in [`plans/MVP_PLAN.md`](plans/MVP_PLAN.md))**:
-  - **M2**: Remaining 3 Tier C helpers (`ula-pkg-local`, `ula-fw-install` and `ula-cert-op` done) plus smarter `ula-doc` / `DocProxy` stanza indexer & `[ACTION_LEDGER]` context-retention pipeline (`internal/docindex`, `internal/context`).
+  - **M2**: done (`ula-pkg-local`, `ula-fw-install`, `ula-cert-op`, `ula-doc` / `internal/docindex`, action ledger).
   - **M3**: Remaining 15 domain helpers across hardware, storage, Bluetooth, input, sound/camera, and RT/RTC domains (13 Tier B, plus `ula-kmod` and `ula-mount-ctl`, which are Tier C via the broker).
   - **M4**: FreeBSD / OpenBSD PAL (`internal/pal/`, `doas`, `pf`, `rc.d`, Capsicum / `pledge`+`unveil`).
-  - **M5**: `ula doctor`, hardened `install.sh`, Arch/Debian packages, and bootable rescue ISOs.
+  - **M5**: `ula doctor` done ([`internal/doctor`](internal/doctor/checks.go); update its tables when you add a helper, capability, unit or installed file, `go test ./internal/doctor` checks them against `helpers/` and `install.sh`); open: hardened `install.sh`, Arch/Debian packages, and bootable rescue ISOs.
 
 ---
 
@@ -44,15 +44,17 @@ UserLevelAssistant/
 │   ├── ulad/               # Control-plane daemon (LLM router, DLP, store, Web UI, streamer, IPC)
 │   ├── ula-worker/         # UID ula worker polling /run/ula/worker.sock & owning :99 X11 session
 │   ├── ula-tierc-broker/   # Root Tier C executor in ula-worker.slice (ulad-only SO_PEERCRED)
-│   └── ula/                # Operator CLI over /run/ula/operator.sock (ask, status, approve, rollback, secret, auth, token)
+│   └── ula/                # Operator CLI over /run/ula/operator.sock (ask, status, approve, rollback, secret, auth, token, doctor)
 ├── internal/
 │   ├── auth/               # Web UI operator token & RFC 8628 OAuth device-code flow
 │   ├── brain/              # BrainBackend (demo, http_api, oauth_device, cli_bridge, local_lan) + failover
 │   ├── context/            # KV-cache prompt assembler, FactSheet, JIT tools, action ledger
 │   ├── dlp/                # Layer 3 DLP scrubber (vault Aho-Corasick + PEM/JWT/hash regexes)
 │   ├── docindex/           # Renders and indexes local man/info/package docs for ula-doc (via doc-proxy.sock)
+│   ├── doctor/             # `ula doctor`: read-only installation health & security checks (Linux)
 │   ├── ipc/                # SO_PEERCRED Unix socket servers/clients (operator, worker, doc-proxy)
 │   ├── replay/             # audit.jsonl, session.log, terminal.cast, reproduce.sh, .tar.gz export
+│   ├── settings/           # /etc/ula/config.toml parser shared by ulad and ula doctor
 │   ├── store/              # Crash-safe atomic task & quota checkpoint persistence
 │   ├── stream/             # On-demand FFmpeg x11grab streamer (/stream.ts, /stream.mjpeg)
 │   ├── tierc/              # Tier C broker client, allowlist & env sanitizer

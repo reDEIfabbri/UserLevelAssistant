@@ -132,7 +132,7 @@ UserLevelAssistant/
 
 ### Milestone 5 — `ula doctor`, Native Packages (`.pkg.tar.zst` / `.deb`) & Bootable ISO Profiles
 - **Scope**:
-  - Implement `ula doctor` in `cmd/ula` (verifying users, sockets, `:99` X11 + `x11vnc`, permissions/ACLs/`setcap`, `/var/lib/ula/docs-offline` `0700 ulad` ownership/permissions, no `UID ula` `sudoers`/`doas` entry + `ula-tierc-broker`, Polkit, `nftables`/`pf`, and unit health).
+  - **Done:** `ula doctor` in `cmd/ula` + `internal/doctor` (Linux/systemd only; unit tests with a simulated host instead of a shell suite; BSD checks come with Milestone 4). Original scope: (verifying users, sockets, `:99` X11 + `x11vnc`, permissions/ACLs/`setcap`, `/var/lib/ula/docs-offline` `0700 ulad` ownership/permissions, no `UID ula` `sudoers`/`doas` entry + `ula-tierc-broker`, Polkit, `nftables`/`pf`, and unit health).
   - Harden `scripts/install.sh` (`--uninstall`, `--with-egress-firewall`, idempotent upgrades across Linux & BSD).
   - Create Arch `packaging/arch/PKGBUILD` + `.install`, Debian `packaging/debian/`, and offline-capable ISO profiles `deploy/iso/archiso/` and `deploy/iso/debian-live/` (pre-seeding `/var/lib/ula/docs-offline` slices), plus `Makefile` `test-mvp` target.
 - **Verification**:

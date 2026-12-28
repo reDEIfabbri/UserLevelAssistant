@@ -1,5 +1,21 @@
 # Troubleshooting
 
+## Start here: `ula doctor`
+
+```bash
+sudo ula doctor
+```
+
+It checks the services, users, file permissions, firewall, sandbox, virtual desktop and configuration, and suggests a fix for each problem. It changes nothing itself. Without `sudo`, some checks are skipped.
+
+| Result | Meaning |
+| :--- | :--- |
+| `FAIL` | Something is broken or insecure |
+| `WARN` | Works, but limited or not as shipped |
+| `SKIP` | Could not be checked, usually because it needs root |
+
+If you stop `ula-worker` by hand, `ula-tierc-broker` stops with it and does not come back when you start the worker again. Use `sudo systemctl restart ula-worker`, or start `ula-tierc-broker` as well.
+
 ## `ula` says the daemon is unreachable
 
 - Is it running? `systemctl status ulad`

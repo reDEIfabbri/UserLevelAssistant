@@ -49,6 +49,14 @@ ula status
 !!! note
     Membership in `ula-operator` is administrative access: operators can ask the assistant to change system configuration.
 
+## Check the installation
+
+```bash
+sudo ula doctor
+```
+
+Every line should say `PASS`. For anything else, follow the suggested fix; see [Troubleshooting](../troubleshooting.md).
+
 ## Connect an LLM
 
 The daemon starts with the `demo` backend, which follows a fixed script and needs no network. To use a real model, store its API key in the vault and switch the backend:

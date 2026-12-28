@@ -32,6 +32,8 @@ ula - operator command-line client for the UserLevelAssistant daemon
 
 **ula token**
 
+**ula doctor** \[**-v**\]
+
 **ula secret set** *name* \[*value* | **\-\-stdin**\] \[**\-\-vault-file** *path*\] \[**\-\-pid** *n*\]
 
 **ula secret list** \[**\-\-vault-file** *path*\]
@@ -98,6 +100,11 @@ Global options and a command's own options may appear anywhere on the command li
 
 **token**
 :   Print the Web UI operator bearer token. Use it to log in to the dashboard at *http://127.0.0.1:8420* (or the address shown by **ula status**). Every dashboard API and the live stream require it; for players that cannot log in, append it to the stream URL: *http://127.0.0.1:8420/stream.ts?token=TOKEN*. Fails if Web UI authentication is disabled.
+
+### Diagnostics
+
+**doctor** \[**-v** | **\-\-verbose**\]
+:   Check the installation on this machine: service users and their rights, services and sockets, owners, permissions and capabilities of the installed files, both firewall tables, Landlock, the virtual desktop, and */etc/ula/config.toml*. It only reads; it never changes anything. Problems are printed with a suggested fix. **-v** also lists every check that passed. Run it with **sudo** for a complete result: without root, checks that need it are reported as **SKIP**, never as passed. With root, it also opens one local connection as the user **ula** to test that the firewall blocks it. Linux with systemd only. See **EXIT STATUS** for use in scripts.
 
 ### Secrets
 
@@ -234,7 +241,7 @@ The **approval_policy** preference (initial value taken from **ula-config**(5)) 
 :   Success.
 
 **1**
-:   Error: the daemon returned an error (the HTTP status and message are printed), a task was not found, a file could not be written, or a vault file could not be read or written.
+:   Error: the daemon returned an error (the HTTP status and message are printed), a task was not found, a file could not be written, or a vault file could not be read or written. For **ula doctor**: at least one check failed. Warnings and skipped checks do not change its exit status; with **\-\-json** they are counted in *warned* and *skipped*.
 
 **2**
 :   Usage error: no command, an unknown command or option, or missing or extra arguments.
@@ -246,6 +253,12 @@ The **approval_policy** preference (initial value taken from **ula-config**(5)) 
 :   **ulad** is not running: the operator socket does not exist or refuses connections.
 
 ## EXAMPLES
+
+Check the installation, for example after an upgrade:
+
+```
+sudo ula doctor
+```
 
 Give your user access to the daemon (log in again afterwards):
 
