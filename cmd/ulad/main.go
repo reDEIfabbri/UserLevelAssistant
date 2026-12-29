@@ -1876,7 +1876,7 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 					Summary:  d.scrubber.Scrub(inspectSummary(report)),
 				})
 			}
-		} else if toolBase == "ula-pkg-install" && len(dec.Args) > 0 && dec.Args[0] == "install" && !hasArg(dec.Args, "--dry-run") {
+		} else if toolBase == "ula-pkg-install" && len(dec.Args) > 0 && dec.Args[0] == "install" && !isDryRun(dec.Args) {
 			// The operator is asked only about packages that can be
 			// installed, and sees source and size.
 			report, failRC := d.pkgPreflight(dec.Args, rec.Dir())
@@ -1885,7 +1885,7 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			} else {
 				approvalDetail = report
 			}
-		} else if toolBase == "ula-fsck" && len(dec.Args) > 0 && dec.Args[0] == "repair" && !hasArg(dec.Args, "--dry-run") {
+		} else if toolBase == "ula-fsck" && len(dec.Args) > 0 && dec.Args[0] == "repair" && !isDryRun(dec.Args) {
 			// The operator sees which file system it is and whether the
 			// repair can be undone; a refused repair is not asked at all.
 			report, failRC := d.runHelper("ula-fsck", append([]string{"repair", "--dry-run"}, dec.Args[1:]...), rec.Dir())
@@ -1894,7 +1894,7 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			} else {
 				approvalDetail = report
 			}
-		} else if toolBase == "ula-kmod" && !hasArg(dec.Args, "--dry-run") && len(dec.Args) > 0 {
+		} else if toolBase == "ula-kmod" && !isDryRun(dec.Args) && len(dec.Args) > 0 {
 			// The operator sees every module that goes or comes and what it
 			// cuts off; what is refused or changes nothing is not asked at all.
 			report, failRC := d.runHelper("ula-kmod", append([]string{dec.Args[0], "--dry-run"}, dec.Args[1:]...), rec.Dir())
@@ -1903,7 +1903,7 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			} else {
 				approvalDetail = report
 			}
-		} else if toolBase == "ula-mount-ctl" && len(dec.Args) > 0 && dec.Args[0] == "mount" && !hasArg(dec.Args, "--dry-run") {
+		} else if toolBase == "ula-mount-ctl" && len(dec.Args) > 0 && dec.Args[0] == "mount" && !isDryRun(dec.Args) {
 			// The operator sees which file system it is; a refused source is
 			// not asked at all.
 			report, failRC := d.runHelper("ula-mount-ctl", append([]string{"mount", "--dry-run"}, dec.Args[1:]...), rec.Dir())
@@ -2404,6 +2404,20 @@ func (d *Daemon) etcPatchPreflight(rec *replay.Recorder, args []string) (pinned 
 	return append(base, "--sha256", sha), out, "", 0
 }
 
+// isDryRun reports whether a helper reads --dry-run as an option: after "--"
+// it is an operand, and the call must be treated as a real one.
+func isDryRun(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if a == "--dry-run" {
+			return true
+		}
+	}
+	return false
+}
+
 func hasArg(args []string, want string) bool {
 	for _, a := range args {
 		if a == want {
@@ -2624,14 +2638,14 @@ func (d *Daemon) requiresApproval(toolBase string, args []string) bool {
 	if toolBase == "ula-cert-op" && len(args) > 0 && args[0] == "pubinfo" {
 		return false
 	}
-	if toolBase == "ula-pkg-install" && (hasArg(args, "--dry-run") || len(args) > 0 && args[0] == "check") {
+	if toolBase == "ula-pkg-install" && (isDryRun(args) || len(args) > 0 && args[0] == "check") {
 		return false
 	}
-	if toolBase == "ula-fsck" && (hasArg(args, "--dry-run") || len(args) > 0 && args[0] == "check") {
+	if toolBase == "ula-fsck" && (isDryRun(args) || len(args) > 0 && args[0] == "check") {
 		return false
 	}
 	// Listing mounts and unmounting expose nothing new.
-	if toolBase == "ula-mount-ctl" && len(args) > 0 && (args[0] == "list" || args[0] == "umount" || hasArg(args, "--dry-run")) {
+	if toolBase == "ula-mount-ctl" && len(args) > 0 && (args[0] == "list" || args[0] == "umount" || isDryRun(args)) {
 		return false
 	}
 	if alwaysApprove[toolBase] || isRepoInstall(toolBase, args) {

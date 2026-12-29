@@ -464,6 +464,11 @@ printf 'GRUB_CMDLINE_LINUX="x={{ULA_SECRET:wifi_psk}}"\n' > "$WORK_DIR/tmpl-grub
 assert_exit 3 "ula-etc-patch refuses secrets in world-readable targets (grub cmdline)" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/default/grub" --template "$WORK_DIR/tmpl-grubsec"
 assert_exit 0 "ula-etc-patch accepts allowlisted modprobe options" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/modprobe.d/x.conf" --template "$WORK_DIR/tmpl-ok"
 assert_exit 3 "ula-pkg-install blocks Remv systemd" env ULA_MOCK_DRYRUN_OUTPUT="Remv systemd" "$LIBEXEC_DIR/ula-pkg-install" install -- vim
+PKGS64="$(printf 'vim%.0s ' $(seq 64))"
+# shellcheck disable=SC2086 # a list of package names
+assert_exit 0 "ula-pkg-install accepts 64 packages" "$LIBEXEC_DIR/ula-pkg-install" install -- $PKGS64
+# shellcheck disable=SC2086
+assert_exit 2 "ula-pkg-install refuses a 65th argument instead of ignoring it" "$LIBEXEC_DIR/ula-pkg-install" install -- $PKGS64 --dry-run
 assert_exit 3 "ula-etc-snapshot blocks Layer 5 excluded /etc/shadow" env ULA_GIT_DIR="$WORK_DIR/git" ULA_ETC_ROOT="$WORK_DIR/etc" "$LIBEXEC_DIR/ula-etc-snapshot" diff a1b2c3d --file /etc/shadow
 
 if "$BIN_DIR/ulad" --backend local_lan --strict-local-llm --llm-url https://8.8.8.8/v1 >/dev/null 2>&1; then

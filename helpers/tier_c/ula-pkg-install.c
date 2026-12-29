@@ -426,7 +426,12 @@ int main(int argc, char **argv) {
 
     const char *pkgs[64];
     int pkg_count = 0;
-    for (int i = sep_idx + 1; i < argc && pkg_count < 64; i++) {
+    /* Refuse, never cut off: every argument must have been checked. */
+    if (argc - sep_idx - 1 > (int)(sizeof(pkgs) / sizeof(pkgs[0]))) {
+        fprintf(stderr, "At most %zu packages at once\n", sizeof(pkgs) / sizeof(pkgs[0]));
+        return ULA_EXIT_USAGE;
+    }
+    for (int i = sep_idx + 1; i < argc; i++) {
         if (argv[i][0] == '-' || strstr(argv[i], "Pre-Invoke") != NULL ||
             strstr(argv[i], ".deb") != NULL || strstr(argv[i], ".pkg.tar") != NULL ||
             ula_has_path_traversal(argv[i]) || ula_has_shell_metachars(argv[i])) {
