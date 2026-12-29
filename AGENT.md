@@ -172,8 +172,14 @@ Development runs in more than one session, on different machines. They share onl
 1. `scripts/task next`, then `scripts/task claim <id>`. If the claim is refused, take another task. Work on nothing that is not claimed; add missing work with `scripts/task add`.
 2. `git fetch && git switch -c task/<id>-<slug> origin/main`. One task per branch.
 3. Build, test and document it (§5, §6). Rebase on `origin/main` before the last test run.
-4. Push the branch and open a pull request once the operator has approved that; then `scripts/task review <id>`. CI must be green before a merge. If CI fails, fix that before anything else.
+4. Push the branch, open a pull request that names the task, and run `scripts/task review <id>`. When CI is green on the last commit and the branch contains the newest `origin/main`, merge it (squash). If CI fails, fix that before anything else.
 5. After the merge: `scripts/task done <id> <commit>`. Give up a task with `release`, or `block` it with the reason.
+
+**Ask the operator first** (the pull request stays open until they answer):
+- Changes to a security boundary: a new capability, group, setuid bit or root helper that its spec does not already list; anything that loosens the sandbox (`ula_sandbox.*`, `ula_tool.*`), the broker, approval rules, egress rules, polkit/udev rules, DLP, secrets, or authentication. Making one of them stricter is fine.
+- Releases and tags, repository settings, rewriting history, new dependencies.
+- Physical hardware, and tasks that need `operator`.
+- Unfixed security holes: tell the operator only, not the board, an issue or a pull request.
 
 **Rules**:
 - Only board changes are pushed to `main` directly, and without asking. Code goes through a branch.
