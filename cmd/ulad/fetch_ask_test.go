@@ -62,6 +62,7 @@ func TestFetchFromUnlistedHostAsks(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("done", "")
+	waitSaved(t, d, snap.ID)
 	for i, want := range []string{"FETCH_ERROR", "FETCH_DENY", "OPERATOR_DENIED reason: unknown site", "FETCH_ERROR"} {
 		if !strings.Contains(b.saw[i+1], want) {
 			t.Errorf("after step %d the AI saw %q, want %q", i+1, b.saw[i+1], want)
