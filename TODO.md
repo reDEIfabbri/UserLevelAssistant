@@ -57,3 +57,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T45 | done | desk dd3d049 | dashboard | - | - | Pin ula-dashboard `4411518` (D15): Policy page, approval card and helper catalog follow the current approval rules |
 | T46 | done | desk 141bf94 | dashboard | - | - | Pin ula-dashboard `8a32bd4` (D14): deny an action with a reason |
 | T47 | open | - | dashboard | - | - | CI in the ula-dashboard repository: type check, tests and build on every pull request |
+| T48 | open | - | ci | - | - | `scripts/task done` refuses a commit that changes only `TODO.md` (T31 was closed with its claim commit) |
