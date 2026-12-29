@@ -30,7 +30,7 @@ ula ask "Intel AX200 PCIe on DDR3 + Kali kernel 7+. BT works, Wi-Fi fails. Conne
 - **Tier B Hardware, Clock & Ring Buffer (`ula-time-ctl`, `ula-dmesg`, `ula-dmi-acpi`, `ula-pci-diag`, `ula-bt-ctl`, `ula-proc-diag` — all Landlock/`seccomp`-confined)**:
   - `ula-time-ctl --rtc-status` spots a dead CMOS CR2032 battery (booted at `2009-01-01`, which would break `apt` GPG signatures) and steps the system clock forward to NTP time while refusing backward time shifts.
   - `ula-dmesg --level=err,warn` reveals `Direct firmware load for iwlwifi-cc-a0-77.ucode failed (-2)` and `CSR_GP_CNTRL 0xffffffff` (DDR3 PCIe 2.0 root bridge choking on ASPM L1 power-saving).
-  - `ula-dmi-acpi --dmi --gpe` and `ula-pci-diag --device 0000:03:00.0` inspect SMBIOS/ACPI quirks and `/sys/bus/pci/devices/0000:03:00.0/config` (`O_RDONLY`) to confirm L1 ASPM state faults while stripping serial/UUID identifiers.
+  - `ula-dmi-acpi --dmi`, `ula-dmi-acpi --gpe` and `ula-pci-diag --device 0000:03:00.0` inspect SMBIOS/ACPI quirks and `/sys/bus/pci/devices/0000:03:00.0/config` (`O_RDONLY`) to confirm L1 ASPM state faults while stripping serial/UUID identifiers.
   - `ula-bt-ctl info hci0` verifies the USB Bluetooth controller health/firmware (with ACL/HID payload packets filtered in-kernel); if a package lock stalls, `ula-proc-diag --locks /var/lib/dpkg/lock-frontend` identifies the holding PID without `SYS_ptrace`.
 
 ### 2. Tier C Audited Repairs (`UID 0`, Inheriting `ula-worker.slice`)
