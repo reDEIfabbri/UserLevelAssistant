@@ -559,6 +559,7 @@ var jitCatalog = []jitSpec{
 	{tag: "integrity", line: "- ula-pkg-verify: (--all | <pkg...>) (installed files compared with the package database; --all takes up to several minutes)\n- ula-sec-audit: (no arguments) security checklist with lynis, about a minute. Its findings are hints: confirm each before a change"},
 	{tag: "process", line: "- ula-proc-diag: --holders <path> (which processes have it open) | --locks <path> (who locks it) | --dstate (tasks hanging on a disk or driver) | --psi [/sys/fs/cgroup/<path>] (CPU/memory/IO pressure). Paths: dpkg/apt/pacman locks, /run/lock/*, /dev/snd/*, /dev/dri/*, /dev/videoN, /dev/ttyUSBN, /dev/ttyACMN, /dev/rfkill. It cannot stop a process."},
 	{tag: "crash", line: "- ula-crash-irq-diag: --pstore [--latest | --id <entry>] (records of earlier kernel crashes: cause, faulting function and module) | --edac (memory error counters per module) | --irq [<number> | --storms] (interrupts per second and their drivers)"},
+	{tag: "power", line: "- ula-power-thermal: --thermal (temperatures, fans, CPU throttling, frequency, power limits) | --battery (charge, wear) | --governor <performance|schedutil|powersave|ondemand|conservative> | --turbo <0|1> | --aspm <default|performance|powersave|powersupersave> (settings last until reboot; the output names the undo command)"},
 	{tag: "firmware", line: "- ula-dmi-acpi: --dmi [--memory|--bios|--board] (mainboard, BIOS version, memory slots) | --acpi-tables [--list | --summary <FACP|MCFG|...>] | --gpe [--storms] (ACPI interrupts per second; a storm keeps a CPU core busy) | --efi-vars [--boot-order] (UEFI boot entries). Read-only, no serial numbers"},
 	{tag: "pci", line: "- ula-pci-diag: (--device <NNNN:NN:NN.N> [--aspm|--aer] | --all)"},
 	{tag: "storage", line: "- ula-smart-diag: --device </dev/sdX|/dev/nvmeN> [--health] [--attributes] [--error-log] (disk health; whole SATA/NVMe disks only, names from ula-fs ls /sys/block; exit 1 = failing or unknown health)\n- ula-fs-diag: (--probe|--superblock) </dev/sdXN|/dev/nvmeNnMpK|/dev/mdN|/dev/dm-N|/dev/mapper/NAME> | --raid | --lvm (what is on a partition: type, UUID, label; --superblock adds clean/error state; reads headers only, never files; exit 1 = nothing recognized)\n- ula-fsck: check </dev/sdXN|...> (unmounted ext, XFS, FAT, Btrfs; changes nothing) | repair --uuid <uuid-from-check> [--dry-run] <dev> (ext, XFS, FAT; always asks the operator; check disk health first. TOOL_MISSING names the package: rule 5)"},
@@ -686,6 +687,9 @@ func selectJITTools(req PromptRequest) []string {
 	}
 	if containsAny(lower, "panic", "crash", "oops", "reboot", "restarts", "freez", "frozen", "lockup", "hang", "ecc", "edac", "mce", "machine check", "memory error", "irq", "interrupt", "kworker", "ksoftirqd") {
 		enabled["crash"] = true
+	}
+	if containsAny(lower, "thermal", "throttl", "overheat", "temperature", "too hot", "gets hot", "fan ", "fans", "governor", "cpufreq", "turbo", "aspm", "battery", "power limit", "power consumption", "slow cpu", "cpu is slow") {
+		enabled["power"] = true
 	}
 	if containsAny(lower, "bios", "uefi", "firmware", "motherboard", "mainboard", "dmi", "smbios", "acpi", "gpe", "interrupt", "kworker", "kacpid", " ram", "memory", "dimm", "ddr", "boot", "suspend", "laptop") {
 		enabled["firmware"] = true

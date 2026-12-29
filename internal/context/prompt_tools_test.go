@@ -67,6 +67,7 @@ var promptExamples = map[string]struct {
 	"ula-proc-diag":      {true, [][]string{{"--holders", "/run/lock/ula-none"}, {"--locks", "/run/lock/ula-none"}, {"--dstate"}, {"--psi"}}},
 	"ula-dmi-acpi":       {true, [][]string{{"--dmi", "--memory"}, {"--acpi-tables", "--list"}, {"--acpi-tables", "--summary", "FACP"}, {"--gpe", "--storms"}, {"--efi-vars", "--boot-order"}}},
 	"ula-crash-irq-diag": {true, [][]string{{"--pstore", "--latest"}, {"--pstore", "--id", "dmesg-none-0"}, {"--edac"}, {"--irq", "0"}, {"--irq", "--storms"}}},
+	"ula-power-thermal":  {true, [][]string{{"--thermal"}, {"--battery"}}},
 	// Slow (they read the whole system); run in tests/milestone1_helpers_test.sh.
 	"ula-pkg-verify": {false, [][]string{{"--all"}, {"bash"}}},
 	"ula-sec-audit":  {false, [][]string{{}}},

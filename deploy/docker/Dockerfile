@@ -76,6 +76,7 @@ RUN chmod 0755 /usr/local/sbin/ulad /usr/local/sbin/ula-worker /usr/local/sbin/u
     && { setcap cap_sys_ptrace,cap_dac_read_search=p /usr/local/libexec/ula/ula-proc-diag || true; } \
     && { setcap cap_dac_read_search=p /usr/local/libexec/ula/ula-dmi-acpi || true; } \
     && { setcap cap_dac_read_search=p /usr/local/libexec/ula/ula-crash-irq-diag || true; } \
+    && { setcap cap_dac_override=p /usr/local/libexec/ula/ula-power-thermal || true; } \
     && chown -R ulad:ula-net /var/lib/ula /var/log/ula /run/ula \
     && chown root:root /var/lib/ula/config-history.git && chmod 0700 /var/lib/ula/config-history.git \
     && chown root:root /var/cache/ula/pkg-local /var/cache/ula/fw-stage && chmod 0711 /var/cache/ula/pkg-local /var/cache/ula/fw-stage \
