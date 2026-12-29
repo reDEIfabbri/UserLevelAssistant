@@ -20,7 +20,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T08 | done | laptop 5b227cc | helper | vm | - | `ula-usb-ctl` |
 | T09 | done | desk 30a9ed1 | core | - | - | `ula fetch-log` command (data and Web API exist); optional approval per download for `mode = "any"` |
 | T10 | done | laptop 8cae9c2 | helper | vm | - | `ula-kmod` (Tier C, always asks) |
-| T11 | open | - | helper | vm | - | `ula-mount-ctl` (Tier C) |
+| T11 | doing | laptop 2026-12-29 | helper | vm | - | `ula-mount-ctl` (Tier C) |
 | T12 | open | - | helper | vm | - | `ula-input-diag` |
 | T13 | open | - | helper | vm | - | `ula-gpu-diag` |
 | T14 | open | - | helper | vm hw | - | `ula-bt-ctl` |
