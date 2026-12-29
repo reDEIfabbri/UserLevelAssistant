@@ -60,3 +60,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T48 | open | - | ci | - | - | `scripts/task done` refuses a commit that changes only `TODO.md` (T31 was closed with its claim commit) |
 | T49 | open | - | daemon | - | - | One Go table for the facts of each helper (tier, capabilities, approval rule, replay); `ulad`, `ula doctor` and the replay code read it. Tests show that approvals do not change. Changes approval code: the operator reviews it |
 | T50 | open | - | dashboard | - | T49 | Serve the helper table and the approval rules (`GET /api/helpers`), and remove the copies in ula-dashboard; before D16 |
+| T51 | open | - | ci | - | T49 | CI compares the helper table with `install.sh`, the Dockerfile, the spec index and the helper counts in the documents |
