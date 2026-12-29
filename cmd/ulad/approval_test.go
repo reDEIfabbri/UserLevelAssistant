@@ -112,3 +112,19 @@ func TestRequiresApproval(t *testing.T) {
 		}
 	}
 }
+
+// Only what the helper itself reads as --dry-run may skip the approval.
+func TestDryRunAfterSeparatorAsks(t *testing.T) {
+	many := []string{"install", "--"}
+	for i := 0; i < 64; i++ {
+		many = append(many, "jq")
+	}
+	for _, policy := range []string{"auto", "tier_c_pkg", "tier_c_all"} {
+		d := &Daemon{prefs: map[string]string{"approval_policy": policy}}
+		for _, args := range [][]string{{"install", "--", "--dry-run"}, {"install", "--", "jq", "--dry-run"}, append(many, "--dry-run")} {
+			if got := d.approvalReason("ula-pkg-install", args, false); got != "always" {
+				t.Errorf("policy=%q: %d arguments with --dry-run after --: %q, want always", policy, len(args), got)
+			}
+		}
+	}
+}

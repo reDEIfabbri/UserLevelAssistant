@@ -27,7 +27,7 @@ Performs passwordless, zero-prompt repository package installation and synchroni
 ```text
 ula-pkg-install update [--dry-run]
 ula-pkg-install check -- <pkg1> [<pkg2> ...]
-ula-pkg-install install [--dry-run] -- <pkg1> [<pkg2> ...]
+ula-pkg-install install [--dry-run] -- <pkg1> [<pkg2> ...]   # at most 64 packages
 ```
 
 - Package names strictly match `^[a-z0-9][a-z0-9+._-]{0,127}$` (blocks `-o`, `--pre-invoke`, arbitrary `.deb`/`.pkg.tar.zst` paths—local packages must go through `ula-pkg-local`).
