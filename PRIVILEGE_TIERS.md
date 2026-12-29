@@ -147,7 +147,7 @@ These commands run natively without `sudo` or capabilities:
 | **B3: Board, ACPI, USB & Power** | `ula-dmi-acpi` | `/usr/local/libexec/ula/ula-dmi-acpi` | `root:ula` `0750` | `cap_dac_read_search=p`, effective only while the DMI/ACPI tables are copied into memory; other modes capability-free; Landlock RO | Inspect SMBIOS/DMI, ACPI tables/GPE storms, RO EFI vars |
 | **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `/usr/local/libexec/ula/ula-usb-ctl` | `root:ula` `0750` | `cap_dac_override=p`, effective only while the files of one action on one checked device are opened; Landlock single-file rules; one ioctl | List and reset USB devices, switch autosuspend, unbind/bind drivers |
 | **B3: Board, ACPI, USB & Power** | `ula-power-thermal` | `/usr/local/libexec/ula/ula-power-thermal` | `root:ula` `0750` | `cap_dac_override=p`, effective only while the files of one setting are opened; Landlock (sysfs read-only, plus those files); no CPU register access | Temperatures, throttling, power limits, battery; governor, turbo, ASPM policy until reboot |
-| **B3: Board, ACPI, USB & Power** | `ula-gpu-diag` | `/usr/local/libexec/ula/ula-gpu-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock RO (`/sys/class/drm`, single-file rules for allowlisted debugfs text files; never `amdgpu_vram`) | Inspect GPU ring hangs, KMS clocks, debugfs & EDID state |
+| **B3: Board, ACPI, USB & Power** | `ula-gpu-diag` | `/usr/local/libexec/ula/ula-gpu-diag` | `root:ula` `0750` | `cap_dac_read_search=p`, effective only for one open + Landlock RO (`/sys/class/drm`, single-file rules for allowlisted debugfs text files; never `amdgpu_vram`) | Inspect GPU ring hangs, KMS clocks, debugfs & EDID state |
 | **B3: Board, ACPI, USB & Power** | `ula-kmod` | `/usr/local/libexec/ula/ula-kmod` | `root:root` `0700` | **Tier C** via `ula-tierc-broker`, always asks the operator; keeps only `CAP_SYS_MODULE` + Landlock RO + `seccomp-bpf` (no forced load or removal) | Load/reload installed `root:root` kernel modules with params |
 | **B4: Net, Sockets, FW & BT** | `ula-net-diag` | `/usr/local/libexec/ula/ula-net-diag` | `root:ula` `0750` | `cap_net_raw=ep,cap_net_bind_service=ep` | ICMP echo, ARP, Path-MTU blackhole probe, DHCP dry-run, LLDP/CDP |
 | **B4: Net, Sockets, FW & BT** | `ula-net-ctl` | `/usr/local/libexec/ula/ula-net-ctl` | `root:ula` `0750` | `cap_net_admin=ep` + Landlock (`/proc/sys/net/{ipv4,core}`) | Link up/down, Wi-Fi scan, ethtool, whitelisted net sysctl tests |
@@ -255,11 +255,12 @@ These commands run natively without `sudo` or capabilities:
   - If one CPU refuses a setting, the others get their old value back. Never prints battery serial numbers.
 
 ##### 10. `/usr/local/libexec/ula/ula-gpu-diag`
-- **Capability & Confinement**: `cap_dac_read_search=ep` + Landlock RO (`/sys/class/drm` and single-file rules for allowlisted debugfs text files; a rule for all of `/sys/kernel/debug/dri` would expose raw video memory) + `seccomp-bpf`.
-- **Purpose**: Inspects `0700 root:root` DRM/KMS debugfs nodes for GPU ring hangs, active framebuffer planes, clock frequencies (`i915_frequency_info`, `radeon_pm_info`, `amdgpu_pm_info`), and raw connector EDID errors on older GPUs.
-- **Allowed Arguments**: `--card <N>`, `--clocks`, `--edid`, `--hangcheck`.
+- **Capability & Confinement**: `cap_dac_read_search=p`, effective only while the Landlock rules are made and one debugfs file is opened, then dropped. Landlock RO: `/sys/class/drm`, `/sys/devices` and **single-file rules** for allowlisted debugfs text files (a rule for all of `/sys/kernel/debug/dri` would expose raw video memory) + `seccomp-bpf`.
+- **Purpose**: Connectors, monitor EDID errors, clocks and throttling (from world-readable sysfs, without the capability), stuck GPU rings and the active planes and modes (debugfs, `0700 root:root`).
+- **Allowed Arguments**: `--list`, `--card <0..7>`, and one of `--clocks`, `--edid`, `--hangcheck`, `--framebuffer`.
 - **Hardcoded Restrictions & What It Cannot Do**:
-  - Strictly `O_RDONLY`; blocks debugfs fault-injection or GPU reset triggers (`i915_wedged`, etc.) and never reads other users' compositor buffers.
+  - Never opens for writing, and never opens `amdgpu_gpu_recover` (reading it resets the card), `i915_wedged`, video memory or saved error states (they contain buffer contents).
+  - Monitor serial numbers, names of programs that own a framebuffer, and kernel addresses are not printed.
 
 ##### 11. `/usr/local/libexec/ula/ula-kmod`
 - **Mechanism & Confinement**: A **Tier C** helper (`0700 root:root`) run only by `ula-tierc-broker` on behalf of `ulad`, and one of the helpers `ulad` always holds for the operator (`alwaysApprove`, under every `approval_policy`, including `auto`). A `cap_sys_module` file capability is not used: `UID ula` could run it from its `:99` shell and load modules without any approval. At start the helper drops every capability except `CAP_SYS_MODULE`, then applies Landlock (read-only: the running kernel's module directory, `modprobe.d`, module and device information) and `seccomp-bpf` (the flags that skip version checks or force a removal, and `init_module`, end the process).
