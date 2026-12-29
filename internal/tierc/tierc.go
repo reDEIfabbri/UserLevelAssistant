@@ -1,5 +1,5 @@
-// Package tierc defines the Tier C (root helper) set and the wire protocol
-// between ulad and ula-tierc-broker.
+// Package tierc defines the wire protocol between ulad and ula-tierc-broker, which
+// runs the Tier C (root) helpers.
 package tierc
 
 import (
@@ -13,25 +13,14 @@ import (
 	"strings"
 	"time"
 
+	"ula/internal/helpers"
 	"ula/internal/ipc"
 )
 
-// Helpers lists every Tier C helper. Only ula-tierc-broker runs these as root,
-// and only on behalf of ulad; UID ula (the AI worker) can never invoke them.
-var Helpers = map[string]bool{
-	"ula-etc-snapshot": true,
-	"ula-etc-patch":    true,
-	"ula-pkg-install":  true,
-	"ula-pkg-local":    true,
-	"ula-fw-install":   true,
-	"ula-cert-op":      true,
-	"ula-fsck":         true,
-	"ula-kmod":         true, // ulad always asks the operator first
-	"ula-mount-ctl":    true, // read-only, only below /run/ula/mounts
-}
-
-// IsTierC reports whether tool (a bare helper name) is a Tier C helper.
-func IsTierC(tool string) bool { return Helpers[tool] }
+// IsTierC reports whether tool (a bare helper name) is a Tier C helper. Only
+// ula-tierc-broker runs these as root, and only on behalf of ulad; UID ula
+// (the AI worker) can never invoke them. The set is in internal/helpers.
+func IsTierC(tool string) bool { return helpers.IsTierC(tool) }
 
 // Request is one Tier C job sent from ulad to the broker.
 type Request struct {

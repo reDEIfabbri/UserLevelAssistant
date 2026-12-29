@@ -46,7 +46,7 @@ Each invariant comes from a Linux defect that was found and fixed. The "Linux me
 | # | Invariant | Linux mechanism | Learned from |
 | :--- | :--- | :--- | :--- |
 | I1 | **The approval gate holds at the root boundary.** Only `ulad` can start a root job. The AI's account has no other path to root: no `sudo`/`doas`/`sudoers` rule, no free shell that has one. | `ula-tierc-broker` (`SO_PEERCRED`, `UID ulad` only); Tier C helpers `0700 root:root` | P0: `sudoers` let `ula` skip the gate |
-| I2 | **Some operations always need approval,** whatever `approval_policy` says: kernel code, firmware, and package scripts that run as root. | `alwaysApprove` (`ula-pkg-local`, `ula-fw-install`, `ula-kmod`) | P1 |
+| I2 | **Some operations always need approval,** whatever `approval_policy` says: kernel code, firmware, and package scripts that run as root. | `Ask: Always` in `internal/helpers` (`ula-pkg-local`, `ula-fw-install`, `ula-kmod`, `ula-fsck`, `ula-pkg-install install`) | P1 |
 | I3 | **Service and system management is deny-by-default.** The AI gets lifecycle verbs on an explicit list of units. It never gets the ability to change what a unit executes. | polkit `ULA_MANAGED_UNITS`; `manage-unit-files`, transient units and `set-environment` denied | P0: polkit prefix grants = root |
 | I4 | **Root writes go only to an allowlist,** with a validator per target. Anything that can name code to run (hooks, `install` lines, environment, init scripts) is refused. | `ula-etc-patch`: 10 target patterns, a line validator each, mode `0644`/`0600` | P0: denylist missed cron, `ld.so.preload`, … |
 | I5 | **Installs are inspected, pinned and attributed.** `ulad` runs the inspection itself, pins the SHA-256 of a root-owned staged copy, adds provenance from the fetch ledger, and shows the report in the approval request. The install re-checks the hash. | `installPreflight`, `ula_stage_copy`, fetch ledger | `440cb1c`, `0530218` |
@@ -77,7 +77,7 @@ Each cell says how the invariant is met, or marks **GAP** with the reduced featu
 | Broker | Same Go `ula-tierc-broker` under `rc.d`; peer auth implemented | Same Go broker as a root `launchd` daemon on a Unix socket (peer auth implemented). Only if an XPC front end is wanted: check the `audit_token_t` and the code-signing requirement of `ulad` (`xpc_connection_set_peer_code_signing_requirement`, macOS 12+). Note: `SMJobBless` is deprecated; use `SMAppService` or a plain `launchd` plist from the installer | `ulad-svc` as a `LocalSystem` service. Pipe DACL: SYSTEM + `NT SERVICE\ulad` only. Also: (a) verify the client's token user on every connection, not only the DACL; (b) create the pipe with `FILE_FLAG_FIRST_PIPE_INSTANCE` and have `ulad` verify the server PID's image and account (pipe squatting is the Windows form of a stale-socket attack); (c) same typed-verb dispatch as the broker's helper allowlist |
 | Who may call | `UID ulad` | `UID ulad` (`_ulad`) | `NT SERVICE\ulad` (virtual service account) |
 | AI account has no root path | no `doas` rule for Tier C; Tier B `doas` only with pinned `args` or a ULA helper (`3e49b8c`) | no `sudoers` entry; `ula` not in `admin` | `ula` not in Administrators; no `SeImpersonate`, `SeAssignPrimaryToken`, `SeLoadDriver`, `SeDebug`, `SeBackup`/`SeRestore`, `SeTakeOwnership` or `SeTcb` on its token (each one is a known route to SYSTEM) |
-| `alwaysApprove` | same (in `ulad`) | same | same; `kmod` and `fw-install` (driver) verbs always approved |
+| `Ask: Always` (`internal/helpers`) | same (in `ulad`) | same | same; `kmod` and `fw-install` (driver) verbs always approved |
 | Separate daemon account | `_ulad` | `_ulad` | virtual service account `NT SERVICE\ulad`; worker as a separate local user `ula` |
 
 ### 4.2 Service management (I3)
@@ -123,7 +123,7 @@ OpenBSD's `pkg_add` refuses packages without a valid `signify` signature unless 
 2. **Approval request** offers three choices: *deny*; *approve once*; *approve and add to the unsigned-package allowlist*. The second and third pass `-D unsigned` for this one install only.
 3. **Allowlist entry** = package name, version, **SHA-256**, approving operator, date and an optional reason. It is keyed on the hash, not the name: a name-only entry would let any later file with that name through. A new version is a new hash and asks again.
 4. **Storage:** in `ulad`'s state directory, `0600 _ulad`. It is written only from an operator approval (operator socket or Web UI), never from a worker request. The broker receives `--allow-unsigned` from `ulad` only when the staged hash matches an entry or the current approval said so.
-5. **What the allowlist changes:** the warning becomes "unsigned, allowlisted on <date> by <operator>". It does **not** remove the approval: local package installs stay in `alwaysApprove` (I2).
+5. **What the allowlist changes:** the warning becomes "unsigned, allowlisted on <date> by <operator>". It does **not** remove the approval: local package installs stay `Ask: Always` (I2).
 6. **Operator commands:** `ula pkg-allow list | remove <sha256>`; a dashboard view. Removing an entry does not uninstall anything.
 
 The same mechanism can later cover unsigned macOS `.pkg` and Windows `.msi` files, if wanted.

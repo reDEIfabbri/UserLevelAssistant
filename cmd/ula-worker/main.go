@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"ula/internal/helpers"
 	"ula/internal/ipc"
 	"ula/internal/paths"
 )
@@ -33,40 +34,6 @@ type execResult struct {
 	ID       string `json:"id"`
 	Output   string `json:"output"`
 	ExitCode int    `json:"exit_code"`
-}
-
-var allowedHelpers = map[string]bool{
-	"ula-see":            true,
-	"ula-gui":            true,
-	"ula-launch":         true,
-	"ula-doc":            true,
-	"ula-slice":          true,
-	"ula-pkg-verify":     true,
-	"ula-sec-audit":      true,
-	"ula-hw-probe":       true,
-	"ula-fs":             true,
-	"ula-dmesg":          true,
-	"ula-pci-diag":       true,
-	"ula-net-diag":       true,
-	"ula-net-ctl":        true,
-	"ula-sock-diag":      true,
-	"ula-smart-diag":     true,
-	"ula-fs-diag":        true,
-	"ula-proc-diag":      true,
-	"ula-dmi-acpi":       true,
-	"ula-crash-irq-diag": true,
-	"ula-power-thermal":  true,
-	"ula-usb-ctl":        true,
-	"ula-input-diag":     true,
-	"ula-gpu-diag":       true,
-	"ula-rt-test":        true,
-	"ula-fw-diag":        true,
-	"ula-journal":        true,
-	"ula-svc":            true,
-	"ula-uinput":         true,
-	"ula-etc-snapshot":   true,
-	"ula-etc-patch":      true,
-	"ula-pkg-install":    true,
 }
 
 func envOr(k, def string) string {
@@ -213,7 +180,7 @@ func sanitizeWorkerEnv(in []string) []string {
 
 func runJobHelper(ctx context.Context, libexecDir string, job execJob) (string, int) {
 	base := filepath.Base(strings.TrimSpace(job.Tool))
-	if base != job.Tool || !allowedHelpers[base] {
+	if base != job.Tool || !helpers.WorkerRuns(base) {
 		return fmt.Sprintf("POLICY_DENY: disallowed helper %q", job.Tool), 3
 	}
 

@@ -16,6 +16,7 @@ import (
 
 	"ula/configs"
 	"ula/internal/fetch"
+	"ula/internal/helpers"
 	"ula/internal/paths"
 	"ula/internal/settings"
 )
@@ -295,56 +296,23 @@ func (c *checker) files() {
 	}
 }
 
-// helper describes how install.sh sets up a helper program.
-type helper struct {
-	caps  string // Tier B: file capabilities
-	group string // Tier B: setgid group, with an ACL entry for ula
-	root  bool   // Tier C: only root may run it
-}
-
-var helperSetup = map[string]helper{
-	"ula-doc": {}, "ula-fs": {}, "ula-gui": {}, "ula-hw-probe": {}, "ula-launch": {}, "ula-see": {}, "ula-slice": {}, "ula-pkg-verify": {}, "ula-sec-audit": {}, "ula-svc": {},
-	"ula-dmesg":          {caps: "cap_syslog=ep"},
-	"ula-pci-diag":       {caps: "cap_sys_admin=ep"},
-	"ula-net-diag":       {caps: "cap_net_bind_service,cap_net_raw=ep"},
-	"ula-net-ctl":        {caps: "cap_net_admin=ep"},
-	"ula-sock-diag":      {caps: "cap_dac_read_search,cap_sys_ptrace=ep"},
-	"ula-fw-diag":        {caps: "cap_net_admin=ep"},
-	"ula-smart-diag":     {caps: "cap_dac_read_search,cap_sys_admin,cap_sys_rawio=ep"},
-	"ula-fs-diag":        {caps: "cap_dac_read_search=ep"},
-	"ula-proc-diag":      {caps: "cap_dac_read_search,cap_sys_ptrace=p"},
-	"ula-dmi-acpi":       {caps: "cap_dac_read_search=p"},
-	"ula-crash-irq-diag": {caps: "cap_dac_read_search=p"},
-	"ula-power-thermal":  {caps: "cap_dac_override=p"},
-	"ula-usb-ctl":        {caps: "cap_dac_override=p"},
-	"ula-journal":        {group: "systemd-journal"},
-	"ula-uinput":         {group: "ula-uinput"},
-	"ula-input-diag":     {group: "input"},
-	"ula-gpu-diag":       {caps: "cap_dac_read_search=p"},
-	"ula-rt-test":        {caps: "cap_sys_nice=p"},
-	"ula-etc-snapshot":   {root: true}, "ula-etc-patch": {root: true}, "ula-pkg-install": {root: true},
-	"ula-pkg-local": {root: true}, "ula-fw-install": {root: true}, "ula-cert-op": {root: true}, "ula-fsck": {root: true}, "ula-kmod": {root: true}, "ula-mount-ctl": {root: true},
-}
-
 var helperScripts = []string{"ula-x11-session", "ula-l2-egress", "ula-x11-panel.py"}
 
 func (c *checker) helpers() {
 	dir := paths.LibexecDir
 	c.checkFile(want{path: dir, typ: 'd', mode: 0o755, owner: "root", group: "ula"}, "")
-	var names []string
-	for n := range helperSetup {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		h, p := helperSetup[n], path.Join(dir, n)
+	for _, h := range helpers.All() {
+		if h.Tier == helpers.Daemon {
+			continue // no program
+		}
+		p := path.Join(dir, h.Name)
 		w := want{path: p, typ: 'f', mode: 0o750, owner: "root", group: "ula"}
 		switch {
-		case h.root:
+		case h.Tier == helpers.C:
 			w.mode, w.group = 0o700, "root"
-		case h.group != "" && c.sys.HasGroup(h.group):
-			w.mode, w.group = 0o2750, h.group
-		case h.group != "":
+		case h.Group != "" && c.sys.HasGroup(h.Group):
+			w.mode, w.group = 0o2750, h.Group
+		case h.Group != "":
 			w.mode = 0o2750
 		}
 		// chown would drop the capabilities, so always point to the installer.
@@ -355,14 +323,14 @@ func (c *checker) helpers() {
 		switch {
 		case err != nil:
 			c.unreadable(p+" capabilities", p, err)
-		case caps == h.caps && caps != "":
+		case caps == h.Caps && caps != "":
 			c.pass(p+" capabilities", "%s has %s", p, caps)
-		case caps != h.caps && caps == "":
-			c.fail(p+" capabilities", reinstall, "%s lacks %s, so it cannot work", p, h.caps)
-		case caps != h.caps:
-			c.fail(p+" capabilities", reinstall, "%s has %s, expected %q", p, caps, h.caps)
+		case caps != h.Caps && caps == "":
+			c.fail(p+" capabilities", reinstall, "%s lacks %s, so it cannot work", p, h.Caps)
+		case caps != h.Caps:
+			c.fail(p+" capabilities", reinstall, "%s has %s, expected %q", p, caps, h.Caps)
 		}
-		if h.group != "" {
+		if h.Group != "" {
 			c.acl(p, "user:ula:r-x", "r-x", reinstall)
 		}
 	}
@@ -374,7 +342,7 @@ func (c *checker) helpers() {
 		return // reported above
 	}
 	for _, n := range entries {
-		if _, known := helperSetup[n]; known || contains(helperScripts, n) {
+		if h, known := helpers.Get(n); known && h.Tier != helpers.Daemon || contains(helperScripts, n) {
 			continue
 		}
 		c.warn("unknown helper "+n, "remove it if you did not put it there", "%s is not part of this version of ula", path.Join(dir, n))

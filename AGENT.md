@@ -17,7 +17,7 @@
   - **M2**: done (`ula-pkg-local`, `ula-fw-install`, `ula-cert-op`, `ula-doc` / `internal/docindex`, action ledger).
   - **M3** (`ula-smart-diag`, `ula-fs-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-crash-irq-diag`, `ula-power-thermal`, `ula-usb-ctl`, `ula-kmod`, `ula-mount-ctl`, `ula-input-diag`, `ula-gpu-diag`, `ula-rt-test` done): Remaining 3 domain helpers (all Tier B) across Bluetooth, sound/camera, and clock domains.
   - **M4**: FreeBSD / OpenBSD PAL (`internal/pal/`, `doas`, `pf`, `rc.d`, Capsicum / `pledge`+`unveil`).
-  - **M5**: `ula doctor` done ([`internal/doctor`](internal/doctor/checks.go); update its tables when you add a helper, capability, unit or installed file, `go test ./internal/doctor` checks them against `helpers/` and `install.sh`); open: hardened `install.sh`, Arch/Debian packages, and bootable rescue ISOs.
+  - **M5**: `ula doctor` done ([`internal/doctor`](internal/doctor/checks.go); update its tables when you add a unit or installed file; helpers and capabilities come from [`internal/helpers`](internal/helpers/helpers.go); `go test ./internal/doctor ./internal/helpers` checks both against `helpers/` and `install.sh`); open: hardened `install.sh`, Arch/Debian packages, and bootable rescue ISOs.
 
 ---
 
@@ -52,6 +52,7 @@ UserLevelAssistant/
 │   ├── dlp/                # Layer 3 DLP scrubber (vault Aho-Corasick + PEM/JWT/hash regexes)
 │   ├── docindex/           # Renders and indexes local man/info/package docs for ula-doc (via doc-proxy.sock)
 │   ├── doctor/             # `ula doctor`: read-only installation health & security checks (Linux)
+│   ├── helpers/            # The table of helper facts: tier, capabilities, approval and replay rules
 │   ├── ipc/                # SO_PEERCRED Unix socket servers/clients (operator, worker, doc-proxy)
 │   ├── replay/             # audit.jsonl, session.log, terminal.cast, reproduce.sh, .tar.gz export
 │   ├── settings/           # /etc/ula/config.toml parser shared by ulad and ula doctor
@@ -83,7 +84,7 @@ UserLevelAssistant/
    - `ula-worker` (`UID ula`, `ula-worker.slice`) runs `:99` X11 and C helpers with zero outbound IP egress (on-link TTL-1 ICMP excepted).
    - Human operators (`GID ula-operator`) connect to `/run/ula/operator.sock` verified via kernel `SO_PEERCRED`. **Never** allow `UID ula` to access `operator.sock`, join `ula-net`, or `ptrace` / inspect `ulad` memory.
 2. **Zero-Root-First 3-Tier Ladder**:
-   - **Never** add raw package managers (`apt`, `apt-get`, `dpkg`, `pacman`), raw block tools (`dd`, `mkfs`), shells, or monolithic root wrappers to the Tier C set in [`internal/tierc/tierc.go`](internal/tierc/tierc.go) or to [`configs/90-ula.rules.polkit`](configs/90-ula.rules.polkit), and **never** give `UID ula` any `sudo`/`doas` rights (Tier C runs only via `ula-tierc-broker` for `UID ulad`).
+   - **Never** add raw package managers (`apt`, `apt-get`, `dpkg`, `pacman`), raw block tools (`dd`, `mkfs`), shells, or monolithic root wrappers to the Tier C rows in [`internal/helpers/helpers.go`](internal/helpers/helpers.go) or to [`configs/90-ula.rules.polkit`](configs/90-ula.rules.polkit), and **never** give `UID ula` any `sudo`/`doas` rights (Tier C runs only via `ula-tierc-broker` for `UID ulad`).
    - **Never** add user `ula` to forbidden groups: `root`, `wheel`, `sudo`, `adm`, `systemd-journal`, `shadow`, `input`, `uinput`, `disk`, `kmem`, `docker`, `lxd`, `ula-operator`, `ula-net`.
 3. **5-Layer Zero-Secret-Exposure & DLP**:
    - Plaintext secrets must **never** enter LLM prompts, terminal buffers, logs, `audit.jsonl`, `terminal.cast`, `state.json`, Web UI payloads, `reproduce.sh`, or git snapshots.
@@ -126,11 +127,11 @@ UserLevelAssistant/
 2. Implement the C helper under `helpers/tier_{a,b,c}/` using `ula_sandbox.h`.
 3. Wire it into:
    - [`Makefile`](Makefile)
-   - [`cmd/ulad/main.go`](cmd/ulad/main.go) & [`cmd/ula-worker/main.go`](cmd/ula-worker/main.go) allowlists
+   - [`internal/helpers/helpers.go`](internal/helpers/helpers.go): one row with its tier, capabilities or group, approval rule and replay rule. `ulad`, `ula-worker`, `ula-tierc-broker`, `ula doctor` and `reproduce.sh` read it; never write these facts down again in Go. Add its actions to [`cmd/ulad/approval_golden_test.go`](cmd/ulad/approval_golden_test.go) and review the difference in `testdata/approvals.golden`: it shows what the operator is asked about
    - [`internal/context/prompt.go`](internal/context/prompt.go) tool schemas (core vs. JIT)
-   - [`internal/replay/replay.go`](internal/replay/replay.go) (if state-mutating, emit into `reproduce.sh`)
+   - [`internal/replay/replay.go`](internal/replay/replay.go) (only if its step in `reproduce.sh` needs more than the plain command)
    - [`scripts/install.sh`](scripts/install.sh) & [`deploy/docker/Dockerfile`](deploy/docker/Dockerfile) (`chmod`/`setcap`/ACLs)
-   - [`configs/ula-tierc-broker.service`](configs/ula-tierc-broker.service) + [`internal/tierc/tierc.go`](internal/tierc/tierc.go) (**Tier C only**; root broker accepting jobs from `UID ulad` only)
+   - [`configs/ula-tierc-broker.service`](configs/ula-tierc-broker.service) (**Tier C only**; root broker accepting jobs from `UID ulad` only)
 4. Add both positive functional tests and negative boundary tests (`exit 3`) in `tests/`.
 5. Update `ARCHITECTURE.md`, `PRIVILEGE_TIERS.md`, `PROMPT_AND_CONTEXT.md`, and `plans/MVP_PLAN.md` in lockstep.
 
@@ -191,5 +192,5 @@ Development runs in more than one session, on different machines. They share onl
 **Rules**:
 - Only board changes are pushed to `main` directly, and without asking. Code goes through a branch.
 - Never push to, rebase or delete another session's branch, and never take over its task without the operator's word.
-- New helpers all add lines to the same lists (`Makefile`, `install.sh`, `tierc.go`, `checks.go`, helper counts in the documents). In a conflict keep both sides, then correct the counts and run the tests again.
+- New helpers all add lines to the same lists (`Makefile`, `install.sh`, `internal/helpers/helpers.go`, helper counts in the documents). In a conflict keep both sides, then correct the counts and run the tests again.
 - The Web UI has its own repository and board: `docs/SYNC_PLAN.md` in ula-dashboard. From here, edit only that file there.

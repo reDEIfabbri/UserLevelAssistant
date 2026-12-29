@@ -1,0 +1,70 @@
+# call                                             tier_c_all tier_c_pkg auto
+ula-see                                            -          -          -
+ula-gui click                                      -          -          -
+ula-launch xterm                                   -          -          -
+ula-doc --man ls                                   -          -          -
+ula-slice x                                        -          -          -
+ula-pkg-verify                                     -          -          -
+ula-sec-audit                                      -          -          -
+ula-hw-probe --kv                                  -          -          -
+ula-fs write                                       -          -          -
+ula-dmesg                                          -          -          -
+ula-pci-diag                                       -          -          -
+ula-net-diag ifaces                                -          -          -
+ula-net-ctl link                                   -          -          -
+ula-sock-diag                                      -          -          -
+ula-smart-diag                                     -          -          -
+ula-fs-diag                                        -          -          -
+ula-proc-diag                                      -          -          -
+ula-dmi-acpi                                       -          -          -
+ula-crash-irq-diag                                 -          -          -
+ula-power-thermal --governor powersave             -          -          -
+ula-usb-ctl reset 1-2                              -          -          -
+ula-input-diag                                     -          -          -
+ula-gpu-diag                                       -          -          -
+ula-rt-test                                        -          -          -
+ula-fw-diag                                        -          -          -
+ula-journal                                        -          -          -
+ula-svc restart x                                  -          -          -
+ula-uinput                                         -          -          -
+ula-fetch https://example.com/x x                  -          -          -
+ula-etc-snapshot commit                            -          -          -
+ula-etc-snapshot rollback                          -          -          -
+ula-etc-patch                                      policy     -          -
+ula-etc-patch --diff                               policy     -          -
+ula-etc-patch --grub-rebuild                       policy     -          -
+ula-pkg-install                                    policy     policy     -
+ula-pkg-install check -- jq                        -          -          -
+ula-pkg-install update                             policy     policy     -
+ula-pkg-install update --dry-run                   -          -          -
+ula-pkg-install install -- jq                      always     always     always
+ula-pkg-install install --dry-run -- jq            -          -          -
+ula-pkg-install install -- jq --dry-run            always     always     always
+ula-pkg-local                                      always     always     always
+ula-pkg-local inspect x                            -          -          -
+ula-pkg-local install x                            always     always     always
+ula-pkg-local remove x                             always     always     always
+ula-fw-install                                     always     always     always
+ula-fw-install inspect x                           -          -          -
+ula-fw-install install x                           always     always     always
+ula-fw-install remove x                            always     always     always
+ula-cert-op                                        policy     -          -
+ula-cert-op pubinfo                                -          -          -
+ula-cert-op wireguard-gen                          policy     -          -
+ula-cert-op tls-selfsigned                         policy     -          -
+ula-cert-op tls-csr                                policy     -          -
+ula-cert-op ssh-keygen                             policy     -          -
+ula-fsck                                           always     always     always
+ula-fsck check /dev/sdb1                           -          -          -
+ula-fsck repair /dev/sdb1                          always     always     always
+ula-fsck repair --dry-run /dev/sdb1                -          -          -
+ula-kmod                                           always     always     always
+ula-kmod load x                                    always     always     always
+ula-kmod load --dry-run x                          always     always     always
+ula-kmod unload x                                  always     always     always
+ula-kmod reload x                                  always     always     always
+ula-mount-ctl                                      policy     -          -
+ula-mount-ctl list                                 -          -          -
+ula-mount-ctl mount /dev/sdb1 stick                policy     -          -
+ula-mount-ctl mount --dry-run /dev/sdb1 stick      -          -          -
+ula-mount-ctl umount stick                         -          -          -

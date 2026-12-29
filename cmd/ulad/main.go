@@ -31,6 +31,7 @@ import (
 	"ula/internal/dlp"
 	"ula/internal/docindex"
 	"ula/internal/fetch"
+	"ula/internal/helpers"
 	"ula/internal/ipc"
 	"ula/internal/paths"
 	"ula/internal/replay"
@@ -63,47 +64,6 @@ type DaemonConfig struct {
 	Display           string
 	DmesgSample       string
 	DocOffline        bool
-}
-
-var allowedHelpers = map[string]bool{
-	"ula-see":            true,
-	"ula-gui":            true,
-	"ula-launch":         true,
-	"ula-doc":            true,
-	"ula-slice":          true,
-	"ula-pkg-verify":     true,
-	"ula-sec-audit":      true,
-	"ula-hw-probe":       true,
-	"ula-fs":             true,
-	"ula-dmesg":          true,
-	"ula-pci-diag":       true,
-	"ula-net-diag":       true,
-	"ula-net-ctl":        true,
-	"ula-sock-diag":      true,
-	"ula-smart-diag":     true,
-	"ula-fs-diag":        true,
-	"ula-proc-diag":      true,
-	"ula-dmi-acpi":       true,
-	"ula-crash-irq-diag": true,
-	"ula-power-thermal":  true,
-	"ula-usb-ctl":        true,
-	"ula-input-diag":     true,
-	"ula-gpu-diag":       true,
-	"ula-rt-test":        true,
-	"ula-fw-diag":        true,
-	"ula-journal":        true,
-	"ula-svc":            true,
-	"ula-uinput":         true,
-	"ula-etc-snapshot":   true,
-	"ula-etc-patch":      true,
-	"ula-pkg-install":    true,
-	"ula-pkg-local":      true,
-	"ula-fw-install":     true,
-	"ula-cert-op":        true,
-	"ula-fsck":           true,
-	"ula-kmod":           true,
-	"ula-mount-ctl":      true,
-	"ula-fetch":          true, // executed by ulad itself (internal/fetch), not a binary
 }
 
 type taskRecord struct {
@@ -1785,7 +1745,7 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 		}
 
 		toolBase := filepath.Base(strings.TrimSpace(dec.Tool))
-		hasValidTool := strings.TrimSpace(dec.Tool) != "" && allowedHelpers[toolBase]
+		hasValidTool := strings.TrimSpace(dec.Tool) != "" && helpers.Known(toolBase)
 
 		if dec.Done && !hasValidTool {
 			if hint := d.unfinishedGoalHint(goal, history); hint != "" && step < maxSteps {
@@ -1810,7 +1770,7 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			return
 		}
 
-		if !allowedHelpers[toolBase] {
+		if !helpers.Known(toolBase) {
 			msg := fmt.Sprintf("POLICY_DENY: disallowed tool %q", dec.Tool)
 			_ = rec.RecordStep(replay.AuditEntry{
 				Step:     step,
@@ -2405,19 +2365,8 @@ func (d *Daemon) etcPatchPreflight(rec *replay.Recorder, args []string) (pinned 
 	return append(base, "--sha256", sha), out, "", 0
 }
 
-// isDryRun reports whether a helper reads --dry-run as an option: after "--"
-// it is an operand, and the call must be treated as a real one.
-func isDryRun(args []string) bool {
-	for _, a := range args {
-		if a == "--" {
-			return false
-		}
-		if a == "--dry-run" {
-			return true
-		}
-	}
-	return false
-}
+// isDryRun reports whether a helper reads --dry-run as an option.
+func isDryRun(args []string) bool { return helpers.HasOption(args, "--dry-run") }
 
 func hasArg(args []string, want string) bool {
 	for _, a := range args {
@@ -2581,26 +2530,15 @@ func (d *Daemon) provenance(sha string) string {
 	return "NOT downloaded by ula-fetch: built, edited or copied by the AI. Check where it came from before approving"
 }
 
-// alwaysApprove lists helpers that run arbitrary third-party code as root or
-// in the kernel (package scriptlets, out-of-tree modules / DKMS), or that can
-// destroy data. They wait for the operator under every approval_policy,
-// including "auto".
-var alwaysApprove = map[string]bool{
-	"ula-pkg-local":  true,
-	"ula-fw-install": true, // firmware runs on devices that usually have DMA
-	"ula-kmod":       true,
-	"ula-fsck":       true, // repair; check and --dry-run change nothing
-}
-
 // approvalReason says why a step must wait for the operator: "always"
-// (alwaysApprove or [fetch] ask_unlisted, under every policy), "policy" (approval_policy), or
+// (helpers.Always or [fetch] ask_unlisted, under every policy), "policy" (approval_policy), or
 // "requested" (the AI asked for approval itself); "" means it runs now.
 func (d *Daemon) approvalReason(toolBase string, args []string, requested bool) string {
 	if _, ask := d.fetchAsks(toolBase, args); ask {
 		return "always"
 	}
 	if d.requiresApproval(toolBase, args) {
-		if alwaysApprove[toolBase] || isRepoInstall(toolBase, args) {
+		if helpers.AskFor(toolBase, args) == helpers.Always {
 			return "always"
 		}
 		return "policy"
@@ -2624,47 +2562,12 @@ func (d *Daemon) fetchAsks(toolBase string, args []string) (host string, ask boo
 	return d.fetchPol.NeedsApproval(rawURL, name)
 }
 
-// isRepoInstall: installing software always asks, because only the operator
-// knows about disk quotas, licences or rules of the machine's owner.
-func isRepoInstall(toolBase string, args []string) bool {
-	return toolBase == "ula-pkg-install" && len(args) > 0 && args[0] == "install"
-}
-
+// requiresApproval applies approval_policy to the table in internal/helpers.
 func (d *Daemon) requiresApproval(toolBase string, args []string) bool {
-	// Inspecting a package or firmware file changes nothing; installing it always asks.
-	if inspectedInstall[toolBase] && len(args) > 0 && args[0] == "inspect" {
-		return false
-	}
-	// Reading public keys and fingerprints changes nothing.
-	if toolBase == "ula-cert-op" && len(args) > 0 && args[0] == "pubinfo" {
-		return false
-	}
-	if toolBase == "ula-pkg-install" && (isDryRun(args) || len(args) > 0 && args[0] == "check") {
-		return false
-	}
-	if toolBase == "ula-fsck" && (isDryRun(args) || len(args) > 0 && args[0] == "check") {
-		return false
-	}
-	// Listing mounts and unmounting expose nothing new.
-	if toolBase == "ula-mount-ctl" && len(args) > 0 && (args[0] == "list" || args[0] == "umount" || isDryRun(args)) {
-		return false
-	}
-	if alwaysApprove[toolBase] || isRepoInstall(toolBase, args) {
-		return true
-	}
 	d.mu.RLock()
 	policy := d.prefs["approval_policy"]
 	d.mu.RUnlock()
-	switch policy {
-	case "auto":
-		return false
-	case "tier_c_pkg":
-		return toolBase == "ula-pkg-install" || toolBase == "ula-pkg-local"
-	default: // "tier_c_all", and any unknown value fails safe to it
-		return toolBase == "ula-etc-patch" || toolBase == "ula-pkg-install" ||
-			toolBase == "ula-pkg-local" || toolBase == "ula-fw-install" || toolBase == "ula-cert-op" ||
-			toolBase == "ula-mount-ctl"
-	}
+	return helpers.AskFor(toolBase, args).Under(policy)
 }
 
 func (d *Daemon) prepareHelperArgs(rec *replay.Recorder, toolBase string, args []string) ([]string, error) {
@@ -2932,7 +2835,7 @@ func (d *Daemon) runHelper(toolBase string, args []string, taskDir string) (stri
 	// Tier C (root) helpers go through ula-tierc-broker, which only accepts
 	// jobs from UID ulad. The worker (UID ula) has no sudo rights, so ulad's
 	// approval gate cannot be bypassed from the AI side.
-	if tierc.IsTierC(toolBase) {
+	if helpers.IsTierC(toolBase) {
 		if sock := d.tierCBrokerSock(); sock != "" {
 			timeout := 120
 			if strings.HasPrefix(toolBase, "ula-pkg-") || toolBase == "ula-fw-install" || toolBase == "ula-fsck" {

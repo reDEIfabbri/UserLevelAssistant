@@ -17,7 +17,7 @@ Loads, unloads, or reloads already-installed kernel modules (`finit_module(2)` /
 
 ## 3. Privilege & Kernel Self-Confinement Contract
 
-- **Privilege Mechanism**: A Tier C helper. `ulad` sends `ula-kmod` jobs to `ula-tierc-broker` (`internal/tierc` allowlist), which runs it as root inside `ula-worker.slice`. `ula-kmod` is in `ulad`'s `alwaysApprove` set: the operator approves every call under every `approval_policy`, including `auto`, because a module runs code in the kernel.
+- **Privilege Mechanism**: A Tier C helper. `ulad` sends `ula-kmod` jobs to `ula-tierc-broker` (Tier C row in `internal/helpers`), which runs it as root inside `ula-worker.slice`. `ula-kmod` is `Ask: Always` in `internal/helpers`: the operator approves every call under every `approval_policy`, including `auto`, because a module runs code in the kernel.
 - **Why not a file capability**: an earlier version of this spec gave a `root:ula 0750` binary `cap_sys_module=ep`. `UID ula` could then run it from its `:99` shell and load modules with no approval at all, so the capability bit is not used.
 - **Startup Self-Confinement**: `PR_SET_NO_NEW_PRIVS`, then every capability except `CAP_SYS_MODULE` is dropped (bounding, permitted, effective, inheritable, ambient) before the arguments are read. Measured: `UID 0` with this capability alone can open the files and load compressed modules.
 - **Landlock LSM**: read-only `/lib/modules/<uname-r>`, `/etc|/run|/usr/local/lib|/usr/lib|/lib/modprobe.d`, `/proc/modules`, `/proc/cmdline`, `/proc/sys/kernel/modules_disabled`, `/sys/module`, `/sys/bus`, `/sys/devices`, `/sys/class/net`. Nothing is writable.
