@@ -180,7 +180,7 @@ Development runs in more than one session, on different machines. They share onl
 2. `git fetch && git switch -c task/<id>-<slug> origin/main`. One task per branch.
 3. Build, test and document it (§5, §6). Rebase on `origin/main`, then run `make test-mvp`.
 4. Push the branch, open a pull request that names the task, and run `scripts/task review <id>`. When CI is green on the last commit and `git diff --stat HEAD...origin/main` shows nothing but `TODO.md`, merge it (squash); otherwise rebase and let CI run again. If CI fails, fix that before anything else.
-5. After the merge: `scripts/task done <id> <commit>`. Give up a task with `release`, or `block` it with the reason.
+5. After the merge: `scripts/task done <id> <commit>`, in its own step after you have seen the commit on GitHub. For work in another repository: `<owner>/<repo>@<commit>`. Give up a task with `release`, or `block` it with the reason.
 
 **Ask the operator first** (the pull request stays open until they answer):
 - Changes to a security boundary: a new capability, group, setuid bit or root helper that its spec does not already list; anything that loosens the sandbox (`ula_sandbox.*`, `ula_tool.*`), the broker, approval rules, egress rules, polkit/udev rules, DLP, secrets, or authentication. Making one of them stricter is fine.
