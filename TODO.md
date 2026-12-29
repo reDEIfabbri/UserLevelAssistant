@@ -17,7 +17,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T05 | done | desk ff7a466 | core | - | - | Fetch ledger: cap or prune it (it grows by one line per download and is loaded into memory) |
 | T06 | done | laptop 284a6d1 | helper | vm | - | `ula-power-thermal` |
 | T07 | done | laptop 54f679b | test | - | - | `make test-mvp`: run all suites; and a local build check with the CI compiler settings (`_FORTIFY_SOURCE=3`, kernel headers before 6.10) |
-| T08 | doing | laptop 2026-12-29 | helper | vm | - | `ula-usb-ctl` |
+| T08 | review | laptop 2026-12-29 | helper | vm | - | `ula-usb-ctl` |
 | T09 | done | desk 30a9ed1 | core | - | - | `ula fetch-log` command (data and Web API exist); optional approval per download for `mode = "any"` |
 | T10 | open | - | helper | vm | - | `ula-kmod` (Tier C, always asks) |
 | T11 | open | - | helper | vm | - | `ula-mount-ctl` (Tier C) |
