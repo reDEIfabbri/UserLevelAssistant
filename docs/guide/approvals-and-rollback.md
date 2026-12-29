@@ -7,7 +7,7 @@ Actions that run as root, such as writing to `/etc` or installing packages, wait
 | Policy | Waits for approval |
 | :--- | :--- |
 | `tier_c_all` (default) | Every root action |
-| `tier_c_pkg` | Installing packages and firmware, loading kernel modules |
+| `tier_c_pkg` | Installing packages and firmware, loading kernel modules, repairing file systems |
 | `auto` | The same: these are always asked |
 
 Change it with:
@@ -52,6 +52,26 @@ PKG_ALL libinih1=59-1 xfsprogs=6.13.0-2
 ```
 
 `disk` is an upper limit; for upgrades, the space of the old version is not subtracted.
+
+## Repairing file systems
+
+The assistant can check an unmounted ext, XFS, FAT or Btrfs file system without asking: that changes nothing. A repair (ext, XFS and FAT) always asks. The request names the file system by its UUID and says whether the repair can be undone:
+
+```text
+ula-fsck repair --uuid 7e8ae8c5-1e47-41bb-9d37-5baf2e5cd62d /dev/sdb1
+
+REPAIR_PLAN dev=/dev/sdb1 type=ext uuid=7e8ae8c5-... size_mib=953 disk_health=PASSED tool=/usr/sbin/e2fsck
+UNDO file with every overwritten block in /var/lib/ula-fsck (free_mib=16201)
+```
+
+**Copy important data off the disk before you approve.** A repair can remove damaged files, and an undo is not a backup.
+
+- ext: everything the repair overwrites is saved in `/var/lib/ula-fsck`. The result shows the `e2undo` command that puts it back.
+- XFS and FAT: a full copy is saved if the file system is at most 2 GiB. Above that there is no undo, and the request says so.
+- A disk that reports it is failing is not repaired. The running system's own disk needs a rescue system.
+- A repair is not stopped half way. If it takes longer than 14 minutes, it goes on in the background. Do not restart ULA or the computer until `ula-fsck check` no longer reports `FSCK_BUSY`.
+
+ULA does not delete the saved files. Remove them yourself, as root, when you no longer need them.
 
 ## Changes to /etc
 

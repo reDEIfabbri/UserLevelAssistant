@@ -553,6 +553,14 @@ if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROO
 else
     fail "ula-pkg-install check" "${PC_OUT:-could not compile tests/c/pkg_check.c}"
 fi
+TR_BIN="$WORK_DIR/tool_run"; mkdir -p "$WORK_DIR/tool_run.d"
+if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/tool_run.c" \
+        "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_tool}.c -o "$TR_BIN" -lm -ldl && \
+    TR_OUT="$("$TR_BIN" "$WORK_DIR/tool_run.d" 2>&1)"; then
+    pass "stock tools run confined (one path, fixed environment); a check stops at the timeout, a repair is never cut short"
+else
+    fail "confined stock tools" "${TR_OUT:-could not compile tests/c/tool_run.c}"
+fi
 DA_BIN="$WORK_DIR/deny_admin"
 if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
         "$ROOT_DIR/tests/c/deny_admin.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \

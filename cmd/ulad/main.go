@@ -90,6 +90,7 @@ var allowedHelpers = map[string]bool{
 	"ula-pkg-local":    true,
 	"ula-fw-install":   true,
 	"ula-cert-op":      true,
+	"ula-fsck":         true,
 	"ula-fetch":        true, // executed by ulad itself (internal/fetch), not a binary
 }
 
@@ -1868,6 +1869,15 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			} else {
 				approvalDetail = report
 			}
+		} else if toolBase == "ula-fsck" && len(dec.Args) > 0 && dec.Args[0] == "repair" && !hasArg(dec.Args, "--dry-run") {
+			// The operator sees which file system it is and whether the
+			// repair can be undone; a refused repair is not asked at all.
+			report, failRC := d.runHelper("ula-fsck", append([]string{"repair", "--dry-run"}, dec.Args[1:]...), rec.Dir())
+			if failRC != 0 {
+				preOut, preRC = report, failRC
+			} else {
+				approvalDetail = report
+			}
 		}
 		if out, ok := denied[toolBase+"\x00"+strings.Join(dec.Args, "\x00")]; ok && preRC < 0 {
 			preOut, preRC = out, 3 // do not ask the same thing again
@@ -2546,12 +2556,14 @@ func (d *Daemon) provenance(sha string) string {
 }
 
 // alwaysApprove lists helpers that run arbitrary third-party code as root or
-// in the kernel (package scriptlets, out-of-tree modules / DKMS). They wait
-// for the operator under every approval_policy, including "auto".
+// in the kernel (package scriptlets, out-of-tree modules / DKMS), or that can
+// destroy data. They wait for the operator under every approval_policy,
+// including "auto".
 var alwaysApprove = map[string]bool{
 	"ula-pkg-local":  true,
 	"ula-fw-install": true, // firmware runs on devices that usually have DMA
 	"ula-kmod":       true,
+	"ula-fsck":       true, // repair; check and --dry-run change nothing
 }
 
 // approvalReason says why a step must wait for the operator: "always"
@@ -2586,6 +2598,9 @@ func (d *Daemon) requiresApproval(toolBase string, args []string) bool {
 		return false
 	}
 	if toolBase == "ula-pkg-install" && (hasArg(args, "--dry-run") || len(args) > 0 && args[0] == "check") {
+		return false
+	}
+	if toolBase == "ula-fsck" && (hasArg(args, "--dry-run") || len(args) > 0 && args[0] == "check") {
 		return false
 	}
 	if alwaysApprove[toolBase] || isRepoInstall(toolBase, args) {
@@ -2873,7 +2888,7 @@ func (d *Daemon) runHelper(toolBase string, args []string, taskDir string) (stri
 	if tierc.IsTierC(toolBase) {
 		if sock := d.tierCBrokerSock(); sock != "" {
 			timeout := 120
-			if strings.HasPrefix(toolBase, "ula-pkg-") || toolBase == "ula-fw-install" {
+			if strings.HasPrefix(toolBase, "ula-pkg-") || toolBase == "ula-fw-install" || toolBase == "ula-fsck" {
 				timeout = 900
 			}
 			res, err := tierc.NewClient(sock).Exec(tierc.Request{Tool: toolBase, Args: args, Env: env, TimeoutSec: timeout})

@@ -41,11 +41,11 @@ assert_exit() {
     fi
 }
 
-echo "=== 1. Binary Presence & Non-Empty Check (25 Helpers) ==="
+echo "=== 1. Binary Presence & Non-Empty Check (26 Helpers) ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs
     ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-fw-diag ula-journal ula-svc ula-uinput
-    ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op
+    ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck
 )
 for h in "${HELPERS[@]}"; do
     if test -x "$BIN_DIR/$h"; then
@@ -764,6 +764,44 @@ if [ "$(id -u)" != "0" ] && command -v openssl >/dev/null 2>&1 && command -v ssh
 else
     echo "SKIP: ula-cert-op tests (needs openssl + ssh-keygen, non-root)"
 fi
+
+# ula-fsck (test mode: image files in ULA_TEST_FSCK_DIR). Needs e2fsprogs.
+FK="$BIN_DIR/ula-fsck"
+PATH="$PATH:/usr/sbin:/sbin"
+if [ "$(id -u)" -ne 0 ] && command -v mkfs.ext4 e2undo debugfs >/dev/null 2>&1; then
+    FD="$TMP_DIR/fsck"; mkdir -m 0700 -p "$FD"; FD="$(realpath "$FD")"; export ULA_TEST_FSCK_DIR="$FD"
+    ck() { if [ "$2" = ok ]; then echo "[PASS] $1"; PASS=$((PASS + 1)); else echo "[FAIL] $1: $3"; FAIL=$((FAIL + 1)); fi; }
+    I="$FD/e.img"; truncate -s 32M "$I"; mkfs.ext4 -q -F -U 11111111-2222-3333-4444-555555555555 "$I"
+    U=11111111-2222-3333-4444-555555555555
+    OUT="$("$FK" check "$I" || true)"; [[ "$OUT" == *" state=clean "* ]] && R=ok || R=no; ck "ula-fsck check: clean ext4" $R "$OUT"
+    debugfs -w -R 'clri <11>' "$I" >/dev/null 2>&1; SUM="$(sha256sum <"$I")"
+    OUT="$("$FK" check "$I" || true)"; [[ "$OUT" == *" state=errors "*"NEXT ula-fsck repair --uuid $U $I"* && "$SUM" == "$(sha256sum <"$I")" ]] && R=ok || R=no
+    ck "ula-fsck check reports errors and changes nothing" $R "$OUT"
+    assert_exit 3 "ula-fsck repair refuses another UUID" "$FK" repair --uuid 11111111-2222-3333-4444-000000000000 "$I"
+    OUT="$("$FK" repair --dry-run --uuid $U "$I" || true)"; [[ "$OUT" == "REPAIR_PLAN "*"UNDO file"* && "$SUM" == "$(sha256sum <"$I")" ]] && R=ok || R=no
+    ck "ula-fsck repair --dry-run shows the plan and changes nothing" $R "$OUT"
+    ( flock -x 9; sleep 7 ) 9<"$I" & sleep 0.5
+    OUT="$("$FK" check "$I" || true)"; [[ "$OUT" == FSCK_BUSY* ]] && R=ok || R=no; ck "ula-fsck waits for nobody: a device in use by another run is busy" $R "$OUT"; wait $! || true
+    OUT="$("$FK" repair --uuid $U "$I" || true)"; UF="$(sed -n 's/^UNDO_FILE //p' <<<"$OUT")"
+    [[ "$OUT" == *" state=clean "* && -f "$UF" ]] && e2undo "$UF" "$I" >/dev/null 2>&1 && [ "$SUM" = "$(sha256sum <"$I")" ] && R=ok || R=no
+    ck "ula-fsck repairs ext4, and its undo file restores every byte" $R "$OUT"
+    cp "$I" "$FD/r.img"; printf '\xfc\x4e\x2b\xa9' | dd of="$FD/r.img" bs=512 seek=$(((32 * 2048 - 16) / 8 * 8)) conv=notrunc status=none
+    assert_exit 3 "ula-fsck refuses a RAID member that looks like a file system" "$FK" check "$FD/r.img"
+    truncate -s 1M "$FD/none.img"; assert_exit 1 "ula-fsck: no file system" "$FK" check "$FD/none.img"
+    assert_exit 2 "ula-fsck passes no options on" "$FK" repair --uuid $U -L "$I"
+    assert_exit 2 "ula-fsck repair needs a UUID" "$FK" repair "$I"
+    if command -v mkfs.vfat >/dev/null 2>&1; then
+        V="$FD/v.img"; truncate -s 40M "$V"; mkfs.vfat -F 32 -i 0B92AFD5 "$V" >/dev/null
+        printf '\x01\x02\x03' | dd of="$V" bs=1 seek=$((32 * 512 + 40)) conv=notrunc status=none; SUM="$(sha256sum <"$V")"
+        OUT="$("$FK" repair --uuid 0B92-AFD5 "$V" || true)"; UF="$(sed -n 's/^UNDO_FILE //p' <<<"$OUT")"
+        [[ "$OUT" == *" state=clean "* && -f "$UF" && "$SUM" == "$(sha256sum <"$UF")" ]] && R=ok || R=no
+        ck "ula-fsck repairs FAT after a full copy" $R "$OUT"
+    fi
+    unset ULA_TEST_FSCK_DIR
+else
+    echo "SKIP: ula-fsck image tests (needs e2fsprogs, non-root)"
+fi
+assert_exit 4 "ula-fsck does nothing without root" env -u ULA_TEST_FSCK_DIR "$FK" check /dev/sdzz99
 
 echo "=== MILESTONE 1 VERIFICATION SUMMARY: PASS=$PASS FAIL=$FAIL ==="
 test "$FAIL" -eq 0

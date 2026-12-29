@@ -11,8 +11,8 @@ GO_BINS  := $(GO_BIN_DIR)/ulad $(GO_BIN_DIR)/ula $(GO_BIN_DIR)/ula-worker $(GO_B
 GO_SRCS  := $(shell find cmd internal -type f -name '*.go') $(shell find internal/webui/dist -type f 2>/dev/null) go.mod
 SANDBOX_SRC := helpers/common/ula_sandbox.c
 SANDBOX_HDR := helpers/common/ula_sandbox.h
-PKG_SRC := helpers/common/ula_pkg.c helpers/common/ula_sha256.c
-PKG_HDR := helpers/common/ula_pkg.h helpers/common/ula_sha256.h
+PKG_SRC := helpers/common/ula_pkg.c helpers/common/ula_sha256.c helpers/common/ula_tool.c
+PKG_HDR := helpers/common/ula_pkg.h helpers/common/ula_sha256.h helpers/common/ula_tool.h
 
 TIER_A_BINS := \
 	$(BUILD_DIR)/ula-see \
@@ -43,7 +43,8 @@ TIER_C_BINS := \
 	$(BUILD_DIR)/ula-pkg-install \
 	$(BUILD_DIR)/ula-pkg-local \
 	$(BUILD_DIR)/ula-fw-install \
-	$(BUILD_DIR)/ula-cert-op
+	$(BUILD_DIR)/ula-cert-op \
+	$(BUILD_DIR)/ula-fsck
 
 ALL_HELPERS := $(TIER_A_BINS) $(TIER_B_BINS) $(TIER_C_BINS)
 

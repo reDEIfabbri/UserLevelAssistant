@@ -25,6 +25,7 @@ var Helpers = map[string]bool{
 	"ula-pkg-local":    true,
 	"ula-fw-install":   true,
 	"ula-cert-op":      true,
+	"ula-fsck":         true,
 	// Specified for Milestone 3, not built yet. Root is required (module
 	// loading, mount(2)); ulad always asks the operator before ula-kmod.
 	"ula-kmod":      true,

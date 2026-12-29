@@ -315,7 +315,7 @@ var helperSetup = map[string]helper{
 	"ula-journal":      {group: "systemd-journal"},
 	"ula-uinput":       {group: "ula-uinput"},
 	"ula-etc-snapshot": {root: true}, "ula-etc-patch": {root: true}, "ula-pkg-install": {root: true},
-	"ula-pkg-local": {root: true}, "ula-fw-install": {root: true}, "ula-cert-op": {root: true},
+	"ula-pkg-local": {root: true}, "ula-fw-install": {root: true}, "ula-cert-op": {root: true}, "ula-fsck": {root: true},
 }
 
 var helperScripts = []string{"ula-x11-session", "ula-l2-egress", "ula-x11-panel.py"}

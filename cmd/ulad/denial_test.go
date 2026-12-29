@@ -96,3 +96,63 @@ func TestPackageInstallAsksWithReportAndReasonedDenialContinues(t *testing.T) {
 		t.Errorf("something was installed:\n%s", calls)
 	}
 }
+
+// A repair is always asked, with the plan from ulad's own dry run; one the
+// helper refuses is not asked at all.
+func TestFsckRepairAsksWithPlan(t *testing.T) {
+	dir := t.TempDir()
+	lib := filepath.Join(dir, "libexec")
+	if err := os.MkdirAll(lib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := "#!/bin/sh\necho \"$*\" >> " + dir + "/calls\n" +
+		"case \"$*\" in *bad*) echo FSCK_IN_USE; exit 1;; *--dry-run*) echo 'UNDO none: too large';; *) echo 'state=clean';; esac\n"
+	if err := os.WriteFile(filepath.Join(lib, "ula-fsck"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d, err := newDaemon(DaemonConfig{RunDir: filepath.Join(dir, "run"), StateDir: filepath.Join(dir, "state"),
+		LogDir: filepath.Join(dir, "log"), LibexecDir: lib, EtcRoot: filepath.Join(dir, "etc"), Backend: "demo", DisableWebAuth: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repair := func(dev string) brain.Decision {
+		return brain.Decision{Tool: "ula-fsck", Args: []string{"repair", "--uuid", "U", dev}}
+	}
+	b := &scriptedBrain{steps: []brain.Decision{repair("/dev/bad1"), repair("/dev/sdb1")}}
+	d.brain = b
+	d.prefs["approval_policy"] = "auto"
+	d.prefs["backend"] = "scripted"
+	snap, err := d.SubmitGoal("repair a disk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait := func(state string) string {
+		t.Helper()
+		for i := 0; i < 500; i++ {
+			tr := d.tasks[snap.ID]
+			tr.mu.Lock()
+			s := tr.snap
+			tr.mu.Unlock()
+			if s.State == state {
+				return s.PendingCommand
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("task did not reach state %s", state)
+		return ""
+	}
+	if cmd := wait("awaiting_approval"); !strings.HasPrefix(cmd, "ula-fsck repair --uuid U /dev/sdb1") || !strings.Contains(cmd, "UNDO none") {
+		t.Fatalf("approval request: %q", cmd)
+	}
+	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	if want := "repair --dry-run --uuid U /dev/bad1\nrepair --dry-run --uuid U /dev/sdb1\n"; string(calls) != want {
+		t.Fatalf("before the approval: %q", calls)
+	}
+	if err := d.ApproveTask(snap.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	wait("done")
+	if len(b.saw) != 3 || !strings.Contains(b.saw[1], "FSCK_IN_USE") || !strings.Contains(b.saw[2], "state=clean") {
+		t.Fatalf("the AI saw %q", b.saw)
+	}
+}

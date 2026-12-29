@@ -25,6 +25,16 @@ func TestRequiresApproval(t *testing.T) {
 			t.Errorf("policy=%q tool=%s: got %v, want %v", c.policy, c.tool, got, c.want)
 		}
 	}
+	for _, policy := range []string{"auto", "tier_c_pkg", "tier_c_all"} {
+		d := &Daemon{prefs: map[string]string{"approval_policy": policy}}
+		if d.requiresApproval("ula-fsck", []string{"check", "/dev/sdb1"}) ||
+			d.requiresApproval("ula-fsck", []string{"repair", "--uuid", "x", "--dry-run", "/dev/sdb1"}) {
+			t.Errorf("policy=%q: a read-only ula-fsck asks", policy)
+		}
+		if !d.requiresApproval("ula-fsck", []string{"repair", "--uuid", "x", "/dev/sdb1"}) {
+			t.Errorf("policy=%q: ula-fsck repair does not ask", policy)
+		}
+	}
 	// ula-cert-op pubinfo is read-only; key generation follows the policy.
 	for _, c := range []struct {
 		policy string

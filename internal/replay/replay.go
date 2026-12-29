@@ -200,7 +200,7 @@ func (r *Recorder) SavePatch(name, content string) (string, error) {
 // tierC lists the helpers that only run as root (0700 root:root).
 var tierC = map[string]bool{
 	"ula-etc-snapshot": true, "ula-etc-patch": true, "ula-pkg-install": true, "ula-pkg-local": true,
-	"ula-fw-install": true, "ula-cert-op": true, "ula-kmod": true, "ula-mount-ctl": true,
+	"ula-fw-install": true, "ula-cert-op": true, "ula-fsck": true, "ula-kmod": true, "ula-mount-ctl": true,
 }
 
 // replayPrelude is the fixed part of every reproduce.sh: options, the

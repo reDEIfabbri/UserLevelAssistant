@@ -96,7 +96,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | **B6: Input, RT & RTC Clock** | `ula-av-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep`; control/camera nodes only, phase-2 ioctl-only (no capture) | [ula-av-diag.md](02_tier_b/ula-av-diag.md) |
 | **B6: Input, RT & RTC Clock** | `ula-time-ctl` | `root:ula` `0750` | *(not implemented)* `cap_sys_time=ep` (forward-only step) | [ula-time-ctl.md](02_tier_b/ula-time-ctl.md) |
 
-### D. Tier C Narrow Single-Purpose `UID 0` Binaries (`03_tier_c/`) — 8 Binaries
+### D. Tier C Narrow Single-Purpose `UID 0` Binaries (`03_tier_c/`) — 9 Binaries
 *(Installed in `/usr/local/libexec/ula/`, `root:root` `0700`, run only by `ula-tierc-broker` for `UID ulad`, confined to `ula-worker.slice`)*
 
 | Binary | Single Purpose | Spec |
@@ -107,6 +107,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ula-pkg-local` | Inspected, SHA-256-pinned install of a locally built DKMS `.deb` / AUR package | [ula-pkg-local.md](03_tier_c/ula-pkg-local.md) |
 | `ula-fw-install` | Inspected, SHA-256-pinned firmware install into `/lib/firmware/updates/`, with provenance and rollback | [ula-fw-install.md](03_tier_c/ula-fw-install.md) |
 | `ula-cert-op` | Root-side TLS/SSH/WireGuard keypair generator returning public key / fingerprint only | [ula-cert-op.md](03_tier_c/ula-cert-op.md) |
+| `ula-fsck` | Check/repair an unmounted ext, XFS or FAT file system with the confined stock tool (repair always asks) | [ula-fsck.md](03_tier_c/ula-fsck.md) |
 | `ula-kmod` | Load/reload installed kernel modules with parameters (always asks the operator) | [ula-kmod.md](02_tier_b/ula-kmod.md) |
 | `ula-mount-ctl` | Read-only `.iso`/image/USB mounts under `/run/ula/mounts/<name>` | [ula-mount-ctl.md](02_tier_b/ula-mount-ctl.md) |
 
