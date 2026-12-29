@@ -555,6 +555,7 @@ type jitSpec struct {
 var jitCatalog = []jitSpec{
 	{tag: "gui", line: "- ula-gui: [--display :99] [--trace-kinematics] (click|double-click|right-click|hover) #<id> | (move|click) <x> <y> | (type|key) <arg> (keys e.g. Mod+d, Mod+Return)"},
 	{tag: "uinput", line: "- ula-uinput: (curve-move|move) <dx> <dy> [--dry-run] (relative pointer motion only; use ula-gui for clicks and keyboard)"},
+	{tag: "input", line: "- ula-input-diag: --list (keyboards, mice, touchpads, tablets, switches with their IDs and drivers) | --device /dev/input/eventN [--bits] [--props] [--abs] (supported buttons and axes, properties, axis ranges for quirks). It cannot see what is typed or touched."},
 	{tag: "module", line: "- ula-kmod: load <module> [param=value ...] | reload <module> [param=value ...] | unload <module> (installed kernel modules, until the next boot; always asks the operator, who sees the plan. Refused for drivers of disks, keyboards and mice in use. To keep it: ula-etc-patch /etc/modprobe.d/<name>.conf)"},
 	{tag: "mount", line: "- ula-mount-ctl: mount <image|/dev/disk> <name> | umount <name> | list (read-only, on /run/ula/mounts/<name>; read it with ula-fs. .iso/.img files in /var/lib/ula/workspace, and removable USB/SD disks or their partitions. Never fixed disks. Unmount when finished)"},
 	{tag: "kernel", line: "- ula-dmesg: [--level err,warn] [--tail <1..500>] [--input-file <path>]"},
@@ -672,6 +673,9 @@ func selectJITTools(req PromptRequest) []string {
 	}
 	if containsAny(lower, "mouse", "uinput", "cursor", "pointer") {
 		enabled["uinput"] = true
+	}
+	if containsAny(lower, "input-diag", "touchpad", "trackpad", "trackpoint", "touchscreen", "touch screen", "stylus", "wacom", "digitizer", "keyboard", "mouse", "libinput", "evdev", "gamepad", "joystick") {
+		enabled["input"] = true
 	}
 	if containsAny(lower, "module", "modprobe", "insmod", "rmmod", "kmod", "driver", "iwlwifi", "blacklist") {
 		enabled["module"] = true

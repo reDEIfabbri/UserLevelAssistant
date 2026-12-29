@@ -24,7 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git libcap2-bin sudo acl ca-certificates python3 python3-tk man-db libarchive-tools openssl openssh-client \
     && rm -rf /var/lib/apt/lists/*
 
-RUN groupadd -f ula && groupadd -f ula-net && groupadd -f ula-operator && groupadd -f ula-uinput \
+RUN groupadd -f ula && groupadd -f ula-net && groupadd -f ula-operator && groupadd -f ula-uinput && groupadd -f -r input \
     && useradd --system --no-create-home --shell /usr/sbin/nologin --gid ula-net ulad \
     && useradd --system --create-home --home-dir /home/ula --shell /bin/bash --gid ula ula \
     && usermod -aG video,audio ula \
@@ -63,8 +63,9 @@ RUN chmod 0755 /usr/local/sbin/ulad /usr/local/sbin/ula-worker /usr/local/sbin/u
     && chmod 0700 /usr/local/libexec/ula/ula-etc-snapshot /usr/local/libexec/ula/ula-etc-patch /usr/local/libexec/ula/ula-pkg-install /usr/local/libexec/ula/ula-pkg-local /usr/local/libexec/ula/ula-fw-install /usr/local/libexec/ula/ula-cert-op /usr/local/libexec/ula/ula-fsck /usr/local/libexec/ula/ula-kmod /usr/local/libexec/ula/ula-mount-ctl \
     && chmod 0755 /usr/local/libexec/ula/ula-x11-session /usr/local/libexec/ula/ula-x11-panel.py \
     && chgrp ula-uinput /usr/local/libexec/ula/ula-uinput \
-    && chmod 2750 /usr/local/libexec/ula/ula-uinput /usr/local/libexec/ula/ula-journal \
-    && { setfacl -m u:ula:rx /usr/local/libexec/ula/ula-uinput /usr/local/libexec/ula/ula-journal || true; } \
+    && chgrp input /usr/local/libexec/ula/ula-input-diag \
+    && chmod 2750 /usr/local/libexec/ula/ula-uinput /usr/local/libexec/ula/ula-journal /usr/local/libexec/ula/ula-input-diag \
+    && { setfacl -m u:ula:rx /usr/local/libexec/ula/ula-uinput /usr/local/libexec/ula/ula-journal /usr/local/libexec/ula/ula-input-diag || true; } \
     && { setcap cap_syslog=ep /usr/local/libexec/ula/ula-dmesg || true; } \
     && { setcap cap_sys_admin=ep /usr/local/libexec/ula/ula-pci-diag || true; } \
     && { setcap cap_net_raw,cap_net_bind_service=ep /usr/local/libexec/ula/ula-net-diag || true; } \

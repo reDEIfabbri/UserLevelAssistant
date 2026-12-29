@@ -46,7 +46,7 @@ assert_exit() {
 echo "=== 1. Binary Presence & Non-Empty Check (30 Helpers) ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit
-    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-fw-diag ula-journal ula-svc ula-uinput
+    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-input-diag ula-fw-diag ula-journal ula-svc ula-uinput
     ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod ula-mount-ctl
 )
 for h in "${HELPERS[@]}"; do
@@ -283,6 +283,13 @@ assert_exit 2 "ula-power-thermal needs a mode" "$PT"
 assert_exit 2 "ula-power-thermal: no other governors" "$PT" --governor userspace
 assert_exit 2 "ula-power-thermal: a path is not a policy" "$PT" --aspm ../../../etc/shadow
 assert_exit 2 "ula-power-thermal has no register access" "$PT" --msr 0x1b1
+ID="$BIN_DIR/ula-input-diag"
+assert_exit 2 "ula-input-diag needs an action" "$ID"
+assert_exit 2 "ula-input-diag: only event devices" "$ID" --device /dev/input/mice
+assert_exit 2 "ula-input-diag: no other path" "$ID" --device /dev/input/../sda --abs
+assert_exit 2 "ula-input-diag: one device per run" "$ID" --device /dev/input/event0 --device /dev/input/event1
+assert_exit 2 "ula-input-diag has no watch mode" "$ID" --device /dev/input/event0 --watch
+assert_exit 1 "ula-input-diag: no such device" "$ID" --device /dev/input/event999 --abs
 UC="$BIN_DIR/ula-usb-ctl"
 assert_exit 2 "ula-usb-ctl needs an action" "$UC"
 assert_exit 2 "ula-usb-ctl: a path is not a device" "$UC" reset ../../block/sda
