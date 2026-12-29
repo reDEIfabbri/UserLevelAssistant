@@ -57,7 +57,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T45 | done | desk dd3d049 | dashboard | - | - | Pin ula-dashboard `4411518` (D15): Policy page, approval card and helper catalog follow the current approval rules |
 | T46 | done | desk 141bf94 | dashboard | - | - | Pin ula-dashboard `8a32bd4` (D14): deny an action with a reason |
 | T47 | doing | desk 2026-12-29 | dashboard | - | - | CI in the ula-dashboard repository: type check, tests and build on every pull request |
-| T48 | open | - | ci | - | - | `scripts/task done` refuses a commit that changes only `TODO.md` (T31 was closed with its claim commit) |
+| T48 | doing | desk 2026-12-29 | ci | - | - | `scripts/task done` refuses a commit that changes only `TODO.md` (T31 was closed with its claim commit) |
 | T49 | open | - | daemon | - | - | One Go table for the facts of each helper (tier, capabilities, approval rule, replay); `ulad`, `ula doctor` and the replay code read it. Tests show that approvals do not change. Changes approval code: the operator reviews it |
 | T50 | open | - | dashboard | - | T49 | Serve the helper table and the approval rules (`GET /api/helpers`), and remove the copies in ula-dashboard; before D16 |
 | T51 | open | - | ci | - | T49 | CI compares the helper table with `install.sh`, the Dockerfile, the spec index and the helper counts in the documents |
