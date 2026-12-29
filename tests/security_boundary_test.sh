@@ -576,6 +576,14 @@ if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROO
 else
     fail "ula-dmi-acpi" "${DM_OUT:-could not compile tests/c/dmi_acpi.c}"
 fi
+CI_BIN="$WORK_DIR/crash_irq_diag"
+mkdir -p "$WORK_DIR/crash_irq"
+if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/crash_irq_diag.c" \
+        "$ROOT_DIR/helpers/common/ula_sandbox.c" -o "$CI_BIN" -lm -ldl && CI_OUT="$("$CI_BIN" "$WORK_DIR/crash_irq" 2>&1)"; then
+    pass "ula-crash-irq-diag: crash found, no addresses or command line, nothing writable"
+else
+    fail "ula-crash-irq-diag" "${CI_OUT:-could not compile tests/c/crash_irq_diag.c}"
+fi
 PV_BIN="$WORK_DIR/pkg_verify"
 if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_verify.c" \
         "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_tool}.c -o "$PV_BIN" -lm -ldl && PV_OUT="$("$PV_BIN" 2>&1)"; then

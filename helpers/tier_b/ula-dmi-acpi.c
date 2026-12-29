@@ -16,15 +16,12 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/capability.h>
-#include <linux/filter.h>
-#include <linux/seccomp.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -457,26 +454,7 @@ static int efi_mode(int order_only) {
 
 /* ---- confinement ---------------------------------------------------------- */
 
-#define DENY(nr) \
-    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (nr), 0, 1), \
-    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM)
-
-/* From here on: files only through openat(), and only for reading. */
 static int confine(int with_capability) {
-    struct sock_filter read_only[] = {
-#ifdef __NR_open
-        DENY(__NR_open),
-#endif
-#ifdef __NR_creat
-        DENY(__NR_creat),
-#endif
-        DENY(__NR_openat2),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_openat, 0, 3),
-        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[2])),
-        BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, O_WRONLY | O_RDWR | O_CREAT | O_TRUNC, 0, 1),
-        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
-        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
-    };
     struct ula_landlock_rule rules[] = {
         { DMI_DIR, ula_ll_ro_mask(), 1 }, { ACPI_DIR, ula_ll_ro_mask(), 1 },
         { GPE_DIR, ula_ll_ro_mask(), 1 }, { EFI_DIR, ula_ll_ro_mask(), 1 },
@@ -484,7 +462,7 @@ static int confine(int with_capability) {
     /* With the capability: the two table directories only. */
     size_t n = with_capability ? 2 : 4;
     if (ula_sandbox_apply_landlock(rules, n) != 0 ||
-        ula_sandbox_install_seccomp_prog(read_only, sizeof(read_only) / sizeof(read_only[0])) != 0 ||
+        ula_sandbox_files_read_only() != 0 ||
         ula_sandbox_install_seccomp(ULA_SECCOMP_DENY_EXECVE | ULA_SECCOMP_DENY_NET_ALL | ULA_SECCOMP_DENY_PTRACE | ULA_SECCOMP_DENY_ADMIN) != 0) {
         fprintf(stderr, "SANDBOX_DENY: cannot confine the helper\n");
         return -1;

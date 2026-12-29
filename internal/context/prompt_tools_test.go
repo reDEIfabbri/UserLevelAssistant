@@ -63,9 +63,10 @@ var promptExamples = map[string]struct {
 		{"pmtud", "-I", "nonexistent0", "192.0.2.1"},
 	}},
 	// No such disk: exit 4 before anything is opened.
-	"ula-smart-diag": {true, [][]string{{"--device", "/dev/nvme9999", "--health", "--attributes", "--error-log"}}},
-	"ula-proc-diag":  {true, [][]string{{"--holders", "/run/lock/ula-none"}, {"--locks", "/run/lock/ula-none"}, {"--dstate"}, {"--psi"}}},
-	"ula-dmi-acpi":   {true, [][]string{{"--dmi", "--memory"}, {"--acpi-tables", "--list"}, {"--acpi-tables", "--summary", "FACP"}, {"--gpe", "--storms"}, {"--efi-vars", "--boot-order"}}},
+	"ula-smart-diag":     {true, [][]string{{"--device", "/dev/nvme9999", "--health", "--attributes", "--error-log"}}},
+	"ula-proc-diag":      {true, [][]string{{"--holders", "/run/lock/ula-none"}, {"--locks", "/run/lock/ula-none"}, {"--dstate"}, {"--psi"}}},
+	"ula-dmi-acpi":       {true, [][]string{{"--dmi", "--memory"}, {"--acpi-tables", "--list"}, {"--acpi-tables", "--summary", "FACP"}, {"--gpe", "--storms"}, {"--efi-vars", "--boot-order"}}},
+	"ula-crash-irq-diag": {true, [][]string{{"--pstore", "--latest"}, {"--pstore", "--id", "dmesg-none-0"}, {"--edac"}, {"--irq", "0"}, {"--irq", "--storms"}}},
 	// Slow (they read the whole system); run in tests/milestone1_helpers_test.sh.
 	"ula-pkg-verify": {false, [][]string{{"--all"}, {"bash"}}},
 	"ula-sec-audit":  {false, [][]string{{}}},

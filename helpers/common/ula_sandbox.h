@@ -58,6 +58,9 @@ int  ula_sandbox_install_seccomp(uint32_t flags);
  * ula_sandbox_init_no_new_privs). At most 200 instructions. */
 struct sock_filter;
 int  ula_sandbox_install_seccomp_prog(const struct sock_filter *body, size_t n);
+/* From here on files can be opened with openat() for reading only (open, creat
+ * and openat2 are denied), and none can be deleted, renamed or cut. */
+int  ula_sandbox_files_read_only(void);
 
 /* Landlock convenience access masks */
 uint64_t ula_ll_ro_mask(void);
