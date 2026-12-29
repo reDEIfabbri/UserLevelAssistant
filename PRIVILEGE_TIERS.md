@@ -144,7 +144,7 @@ These commands run natively without `sudo` or capabilities:
 | **B2: Services & Journal** | `ula-journal` | `/usr/local/libexec/ula/ula-journal` | `root:systemd-journal` `2750` + ACL `u:ula:rx` | `setgid systemd-journal` + Landlock RO (`/var/log/journal`, `/run/log/journal`) | Filtered `--unit`/`--kernel`/`--boot` journal reader (blocks auth/human logs) |
 | **B2: Services & Journal** | `ula-svc` | `/usr/local/libexec/ula/ula-svc` | `root:ula` `0750` | System D-Bus `org.freedesktop.systemd1` + deny-by-default Polkit rule | Service lifecycle (`status`/`start`/`stop`/`restart`/`reload`) on polkit-allowlisted units only |
 | **B3: Board, ACPI, USB & Power** | `ula-pci-diag` | `/usr/local/libexec/ula/ula-pci-diag` | `root:ula` `0750` | `cap_sys_admin=ep`, effective only while opening `config` files (the kernel checks the opener), then dropped + Landlock RO (`/sys/bus/pci/devices`) | Read PCIe extended 4096B config space (ASPM/AER/BARs) |
-| **B3: Board, ACPI, USB & Power** | `ula-dmi-acpi` | `/usr/local/libexec/ula/ula-dmi-acpi` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock RO (`/sys/firmware/{dmi,acpi,efi}`) | Inspect SMBIOS/DMI, ACPI tables/GPE storms, RO EFI vars |
+| **B3: Board, ACPI, USB & Power** | `ula-dmi-acpi` | `/usr/local/libexec/ula/ula-dmi-acpi` | `root:ula` `0750` | `cap_dac_read_search=p`, effective only while the DMI/ACPI tables are copied into memory; other modes capability-free; Landlock RO | Inspect SMBIOS/DMI, ACPI tables/GPE storms, RO EFI vars |
 | **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `/usr/local/libexec/ula/ula-usb-ctl` | `root:ula` `0750` | `cap_dac_override=ep` + Landlock single-file write rules for the checked device only | Reset USB devices, toggle autosuspend, unbind/bind drivers |
 | **B3: Board, ACPI, USB & Power** | `ula-power-thermal` | `/usr/local/libexec/ula/ula-power-thermal` | `root:ula` `0750` | `cap_dac_override=ep,cap_sys_rawio=ep` + Landlock (`/sys/devices/system/cpu`, `pcie_aspm`, RO `msr`) | Read thermal/PROCHOT/RAPL MSRs; tune runtime governor/ASPM |
 | **B3: Board, ACPI, USB & Power** | `ula-gpu-diag` | `/usr/local/libexec/ula/ula-gpu-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock RO (`/sys/class/drm`, single-file rules for allowlisted debugfs text files; never `amdgpu_vram`) | Inspect GPU ring hangs, KMS clocks, debugfs & EDID state |
@@ -228,11 +228,11 @@ These commands run natively without `sudo` or capabilities:
   - Never opens `/dev/mem`, `/dev/kmem`, or `/dev/port`; cannot alter device registers or kernel memory.
 
 ##### 7. `/usr/local/libexec/ula/ula-dmi-acpi`
-- **Capability & Confinement**: `cap_dac_read_search=ep` + Landlock RO (`/sys/firmware/dmi`, `/sys/firmware/acpi`, `/sys/firmware/efi`, `/sys/devices/virtual/dmi`) + `seccomp-bpf`.
+- **Capability & Confinement**: File capability `cap_dac_read_search=p` (permitted, not effective). `--dmi` and `--acpi-tables` raise it after Landlock (only `/sys/firmware/{dmi,acpi}/tables`) and `seccomp-bpf` (`openat` for reading only) are active, copy the tables, and drop it for good before parsing. `--gpe` and `--efi-vars` run without it.
 - **Purpose**: Inspects SMBIOS/DMI tables (DDR2/DDR3/DDR4 DIMM slot population, SPD speeds, BIOS version quirks), ACPI tables (`DSDT`, `FACP`, `MCFG`, `HPET`, `APIC`), `/sys/firmware/acpi/interrupts/*` (detecting ACPI GPE interrupt storms pegging a CPU core at 100% on older boards/laptops), and read-only EFI boot variables.
 - **Allowed Arguments**: `--dmi`, `--acpi-tables`, `--gpe`, `--efi-vars`.
 - **Hardcoded Restrictions & What It Cannot Do**:
-  - Automatically strips unique hardware identifiers (`product_serial`, `product_uuid`, `board_serial`, `chassis_serial`) before output.
+  - Never prints serial numbers, UUIDs or asset tags, nor the Windows licence tables (`MSDM`, `SLIC`); redacts likely disk serial numbers and MAC addresses in boot entry titles.
   - Strictly `O_RDONLY`; never writes EFI boot variables (`efivarfs` writes blocked) or ACPI overrides.
 
 ##### 8. `/usr/local/libexec/ula/ula-usb-ctl`

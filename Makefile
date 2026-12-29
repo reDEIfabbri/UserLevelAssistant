@@ -34,6 +34,7 @@ TIER_B_BINS := \
 	$(BUILD_DIR)/ula-smart-diag \
 	$(BUILD_DIR)/ula-fs-diag \
 	$(BUILD_DIR)/ula-proc-diag \
+	$(BUILD_DIR)/ula-dmi-acpi \
 	$(BUILD_DIR)/ula-fw-diag \
 	$(BUILD_DIR)/ula-journal \
 	$(BUILD_DIR)/ula-svc \

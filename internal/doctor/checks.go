@@ -312,6 +312,7 @@ var helperSetup = map[string]helper{
 	"ula-smart-diag":   {caps: "cap_dac_read_search,cap_sys_admin,cap_sys_rawio=ep"},
 	"ula-fs-diag":      {caps: "cap_dac_read_search=ep"},
 	"ula-proc-diag":    {caps: "cap_dac_read_search,cap_sys_ptrace=p"},
+	"ula-dmi-acpi":     {caps: "cap_dac_read_search=p"},
 	"ula-journal":      {group: "systemd-journal"},
 	"ula-uinput":       {group: "ula-uinput"},
 	"ula-etc-snapshot": {root: true}, "ula-etc-patch": {root: true}, "ula-pkg-install": {root: true},

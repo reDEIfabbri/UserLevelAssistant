@@ -561,6 +561,13 @@ if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROO
 else
     fail "confined stock tools" "${TR_OUT:-could not compile tests/c/tool_run.c}"
 fi
+DM_BIN="$WORK_DIR/dmi_acpi"
+if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/dmi_acpi.c" \
+        "$ROOT_DIR/helpers/common/ula_sandbox.c" -o "$DM_BIN" -lm -ldl && DM_OUT="$("$DM_BIN" 2>&1)"; then
+    pass "ula-dmi-acpi: tables read correctly, no serial numbers, damaged tables survived"
+else
+    fail "ula-dmi-acpi" "${DM_OUT:-could not compile tests/c/dmi_acpi.c}"
+fi
 PV_BIN="$WORK_DIR/pkg_verify"
 if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_verify.c" \
         "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_tool}.c -o "$PV_BIN" -lm -ldl && PV_OUT="$("$PV_BIN" 2>&1)"; then
