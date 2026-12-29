@@ -1,10 +1,13 @@
 #!/bin/sh
 # UserLevelAssistant (ula) Idempotent System Installer & Stager
-# Supports Linux Debian/Ubuntu/Kali & Arch/Manjaro, --dry-run, and --destdir <dir>.
+# Supports Linux Debian/Ubuntu/Kali & Arch/Manjaro, --dry-run, --destdir <dir>,
+# and --uninstall [--purge].
 
 set -eu
 
 DRY_RUN=0
+UNINSTALL=0
+PURGE=0
 DESTDIR=""
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 SRC_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
@@ -14,15 +17,28 @@ while [ "$#" -gt 0 ]; do
         --dry-run)
             DRY_RUN=1; shift ;;
         --destdir)
+            [ "$#" -ge 2 ] || { echo "--destdir needs a directory" >&2; exit 2; }
             DESTDIR="$2"; shift 2 ;;
+        --uninstall)
+            UNINSTALL=1; shift ;;
+        --purge)
+            PURGE=1; shift ;;
         -h|--help)
             echo "Usage: install.sh [--dry-run] [--destdir <staging-dir>]"
+            echo "       install.sh --uninstall [--purge] [--dry-run] [--destdir <staging-dir>]"
+            echo "  --uninstall  remove the programs, services and rules; keep data, settings and accounts"
+            echo "  --purge      also delete tasks, logs, secrets, undo data, settings and the accounts"
             exit 0 ;;
         *)
             echo "Unknown option: $1" >&2
             exit 2 ;;
     esac
 done
+
+if [ "$PURGE" -eq 1 ] && [ "$UNINSTALL" -eq 0 ]; then
+    echo "--purge works only together with --uninstall" >&2
+    exit 2
+fi
 
 detect_distro() {
     if [ -r /etc/os-release ]; then
@@ -117,6 +133,164 @@ stage_tree() {
     run_cmd install -m 0644 "$SRC_DIR/configs/ula-worker.slice" "$ROOT/etc/systemd/system/ula-worker.slice"
     run_cmd install -m 0644 "$SRC_DIR/configs/ula.tmpfiles" "$ROOT/etc/tmpfiles.d/ula.conf"
 }
+
+FAILED=0
+# Removal goes on after an error, and the exit code reports it.
+try() {
+    run_cmd "$@" || { echo "[WARN] failed: $*" >&2; FAILED=1; }
+}
+
+# An account this installer made: a system account with the expected home. A
+# person's account of the same name is left alone.
+is_service_account() {
+    awk -F: -v u="$1" -v h="$2" '$1 == u && $3 > 0 && $3 < 1000 && (h == "" || $6 == h) { found = 1 } END { exit !found }' /etc/passwd
+}
+
+# A repair or package installation must not be cut off half-way.
+check_root_jobs() {
+    [ "$DRY_RUN" -eq 0 ] || return 0
+    for job in ula-fsck ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-etc-patch ula-etc-snapsho; do
+        if pgrep -u 0 -x "$job" >/dev/null 2>&1; then
+            echo "ERROR: a root job of ULA is still running ($job). Wait until it has finished, then try again. Nothing was removed.$1" >&2
+            exit 1
+        fi
+    done
+}
+
+# Everything that runs, before anything is removed: the firewall rules must
+# outlive the last process of the assistant.
+stop_everything() {
+    check_root_jobs ""
+    if [ "$DRY_RUN" -eq 1 ] || [ -d /run/systemd/system ]; then
+        for unit in ulad.service ula-tierc-broker.service ula-worker.service ula-l2-egress.service ula-worker.slice; do
+            [ "$DRY_RUN" -eq 1 ] || [ -e "/etc/systemd/system/$unit" ] || continue
+            case "$unit" in ulad.service|ula-tierc-broker.service|ula-worker.service) try systemctl disable "$unit" ;; esac
+            try systemctl stop "$unit"
+            # One may have started just before its only client, ulad, stopped.
+            [ "$unit" != ulad.service ] || check_root_jobs " ulad is stopped; 'systemctl enable --now ulad' starts it again."
+        done
+    fi
+    [ "$DRY_RUN" -eq 1 ] || is_service_account ula /home/ula || return 0
+    # Jobs that would start as "ula" later, without the firewall.
+    if [ "$DRY_RUN" -eq 1 ] || { command -v crontab >/dev/null 2>&1 && crontab -l -u ula >/dev/null 2>&1; }; then
+        try crontab -r -u ula
+    fi
+    if [ "$DRY_RUN" -eq 0 ] && command -v atq >/dev/null 2>&1; then
+        for id in $(atq 2>/dev/null | awk '$NF == "ula" { print $1 }'); do try atrm "$id"; done
+    fi
+    try rm -f /var/lib/systemd/linger/ula
+    if [ "$DRY_RUN" -eq 1 ]; then
+        run_cmd pkill -KILL -u ula
+        return 0
+    fi
+    for user in ula ulad; do
+        id -u "$user" >/dev/null 2>&1 || continue
+        n=0
+        while pgrep -u "$user" >/dev/null 2>&1; do
+            [ "$n" -lt 20 ] || { echo "ERROR: processes of user $user do not stop. Nothing was removed." >&2; exit 1; }
+            pkill -KILL -u "$user" 2>/dev/null || true
+            n=$((n + 1))
+            sleep 0.5
+        done
+    done
+}
+
+remove_files() {
+    ROOT="$1"
+    for f in usr/local/sbin/ulad usr/local/sbin/ula-worker usr/local/sbin/ula-tierc-broker usr/local/bin/ula \
+             etc/polkit-1/rules.d/90-ula.rules etc/udev/rules.d/90-ula.rules \
+             etc/nftables.d/90-ula-egress.nft etc/nftables.d/91-ula-l2-egress.nft etc/sudoers.d/90-ula \
+             etc/systemd/system/ulad.service etc/systemd/system/ula-worker.service etc/systemd/system/ula-tierc-broker.service \
+             etc/systemd/system/ula-l2-egress.service etc/systemd/system/ula-worker.slice etc/tmpfiles.d/ula.conf \
+             etc/ula/i3.conf etc/ula/l2-egress.nft.in; do
+        { [ "$DRY_RUN" -eq 0 ] && [ ! -e "$ROOT/$f" ]; } || try rm -f "$ROOT/$f"
+    done
+    for page in "$ROOT"/usr/local/share/man/man[158]/ula.[158] "$ROOT"/usr/local/share/man/man[158]/ulad.[158] "$ROOT"/usr/local/share/man/man[158]/ula-*.[158]; do
+        [ ! -e "$page" ] || try rm -f "$page"
+    done
+    { [ "$DRY_RUN" -eq 0 ] && [ ! -d "$ROOT/usr/local/libexec/ula" ]; } || try rm -rf "$ROOT/usr/local/libexec/ula"
+    [ "$PURGE" -eq 1 ] || return 0
+    for d in etc/ula var/lib/ula var/lib/ula-net var/lib/ula-fsck var/log/ula var/cache/ula \
+             etc/systemd/system/ulad.service.d etc/systemd/system/ula-worker.service.d etc/systemd/system/ula-tierc-broker.service.d; do
+        # --one-file-system: never into something mounted below.
+        { [ "$DRY_RUN" -eq 0 ] && [ ! -e "$ROOT/$d" ]; } || try rm -rf --one-file-system "$ROOT/$d"
+    done
+}
+
+remove_accounts() {
+    for user in ula ulad; do
+        home=""
+        [ "$user" = ulad ] || home=/home/ula
+        if [ "$DRY_RUN" -eq 0 ]; then
+            id -u "$user" >/dev/null 2>&1 || continue
+            if ! is_service_account "$user" "$home"; then
+                echo "[WARN] account $user kept: it does not look like the one this installer creates" >&2
+                continue
+            fi
+        fi
+        [ -z "$home" ] || try rm -rf --one-file-system /home/ula
+        try userdel "$user"
+    done
+    for grp in ula ula-net ula-operator ula-uinput; do
+        if [ "$DRY_RUN" -eq 1 ]; then
+            run_cmd groupdel "$grp"
+        elif getent group "$grp" >/dev/null 2>&1; then
+            # Fails, and stays, while an account kept above still uses it.
+            try groupdel "$grp"
+        fi
+    done
+}
+
+uninstall() {
+    echo "=== UserLevelAssistant Uninstaller (dry_run=$DRY_RUN purge=$PURGE destdir=${DESTDIR:-/}) ==="
+    if [ -n "$DESTDIR" ]; then
+        remove_files "$DESTDIR"
+    else
+        if [ "$DRY_RUN" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
+            echo "ERROR: uninstalling requires root (use --dry-run to see what would be removed)" >&2
+            exit 1
+        fi
+        stop_everything
+        for table in "inet ula_egress" "netdev ula_l2_egress"; do
+            # shellcheck disable=SC2086 # two words on purpose
+            if [ "$DRY_RUN" -eq 1 ] || nft list table $table >/dev/null 2>&1; then try nft delete table $table; fi
+        done
+        ids=""
+        for user in ula ulad; do
+            uid="$(id -u "$user" 2>/dev/null)" && ids="$ids $user:$uid"
+        done
+        remove_files ""
+        try rm -rf /run/ula
+        if [ "$DRY_RUN" -eq 1 ] || ! pgrep -x Xvfb >/dev/null 2>&1; then
+            try rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
+        fi
+        if [ "$DRY_RUN" -eq 1 ] || [ -d /run/systemd/system ]; then
+            try systemctl daemon-reload
+            [ "$DRY_RUN" -eq 1 ] || systemctl reset-failed 'ula*' 2>/dev/null || true
+            ! command -v udevadm >/dev/null 2>&1 || try udevadm control --reload
+        fi
+        [ "$PURGE" -eq 0 ] || remove_accounts
+        if [ "$PURGE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
+            # A new account could get the same number, and with it these files.
+            for entry in $ids; do
+                left="$(find / /tmp /var /home /dev/shm -xdev -uid "${entry#*:}" -print 2>/dev/null | sort -u | head -n 20)" || true
+                [ -z "$left" ] || printf 'NOTE files of the former user %s are left:\n%s\n' "${entry%%:*}" "$left"
+            done
+        fi
+        if [ "$PURGE" -eq 0 ]; then
+            echo "Kept: /etc/ula/config.toml, /var/lib/ula (tasks and SECRETS), /var/lib/ula-net, /var/lib/ula-fsck, /var/log/ula, /var/cache/ula, and the accounts ula and ulad."
+            echo "Installing again replaces config.toml; the rest is used again. '--uninstall --purge' deletes all of it."
+        fi
+        echo "Not undone: packages installed with ULA, and changes the assistant made to the system."
+    fi
+    [ "$FAILED" -eq 0 ] || { echo "UNINSTALL_INCOMPLETE see the warnings above" >&2; exit 1; }
+    echo "UNINSTALL_OK dry_run=$DRY_RUN purge=$PURGE destdir=${DESTDIR:-/}"
+}
+
+if [ "$UNINSTALL" -eq 1 ]; then
+    uninstall
+    exit 0
+fi
 
 echo "=== UserLevelAssistant Installer (distro=$DISTRO arch=$(uname -m) dry_run=$DRY_RUN destdir=${DESTDIR:-/}) ==="
 

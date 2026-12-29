@@ -88,6 +88,14 @@ else
     fail "shell syntax" "sh -n failed on scripts/"
 fi
 
+# Uninstalling: processes stop first, then the firewall rules go, then accounts.
+UN_ORDER="$(sh "$ROOT_DIR/scripts/install.sh" --uninstall --purge --dry-run 2>&1 | grep -nE 'stop ula-worker|pkill -KILL -u ula|nft delete table inet|nft delete table netdev|userdel ula$' | sed 's/^[0-9]*:\[DRY-RUN\] //' | tr '\n' '|')"
+if [[ "$UN_ORDER" == "systemctl stop ula-worker.service|systemctl stop ula-worker.slice|pkill -KILL -u ula|nft delete table inet ula_egress|nft delete table netdev ula_l2_egress|userdel ula|" ]]; then
+    pass "install.sh --uninstall stops the assistant before it removes the firewall rules"
+else
+    fail "uninstall order" "$UN_ORDER"
+fi
+
 # UID ula gets no capture-capable device groups (camera, framebuffer, microphone).
 INSTALL_DRY="$(sh "$ROOT_DIR/scripts/install.sh" --dry-run 2>&1 || true)"
 if printf '%s\n' "$INSTALL_DRY" | grep -q 'usermod -aG rfkill ula$' && \

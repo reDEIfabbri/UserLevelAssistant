@@ -68,6 +68,29 @@ ula pref set backend http_api
 
 The API address and model are set with `ulad --llm-url` and `--llm-model` (for example in a systemd drop-in for `ulad.service`). See [`ulad(8)`](../man/ulad.8.md) for all backends, including `local_lan` for a model on your own network and `ula auth login` for providers that support device login.
 
+## Uninstall
+
+From the source folder:
+
+```bash
+sudo sh scripts/install.sh --uninstall
+```
+
+This stops ULA and removes its programs, services, polkit rule, udev rule and firewall rules. It keeps `/etc/ula/config.toml`, the tasks, logs, **stored secrets** and undo data under `/var`, and the accounts `ula` and `ulad` that own them. If you install again, ULA uses this data again; only `config.toml` is replaced.
+
+To delete all of that too, including the accounts, ULA's groups and `/home/ula`:
+
+```bash
+sudo sh scripts/install.sh --uninstall --purge
+```
+
+!!! warning
+    `--purge` cannot be undone. It also deletes the undo files of file system repairs and the history of changed configuration files. Undo what you want to undo with `ula rollback` first.
+
+Neither command reverts what the assistant changed on the system: configuration files, installed packages and firmware, certificates and keys in `/etc/ssl` and `/etc/wireguard`. The packages that the installer added and the boot menu backup `/boot/grub/grub.cfg.ula-prev` also stay.
+
+Add `--dry-run` to see the steps without changing anything. If a repair or package installation is still running, the uninstaller stops and removes nothing.
+
 ## Docker sandbox
 
 For a quick look without a VM, the repository contains a Docker setup that runs everything in one container with the `demo` backend:
