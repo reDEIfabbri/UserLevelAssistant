@@ -195,7 +195,7 @@ Secrets are stored in the vault (*/var/lib/ula/secrets.vault*, mode 0600, owned 
 The **approval_policy** preference (initial value taken from **ula-config**(5)) decides which privileged Tier C actions pause the task for operator approval:
 
 **tier_c_all**
-:   Every mutating Tier C helper, including */etc* patches, firmware installation, and certificate or key operations. This is the default; unknown values are treated as **tier_c_all**.
+:   Every mutating Tier C helper, including */etc* patches, firmware installation, certificate or key operations, and mounting images or removable disks. This is the default; unknown values are treated as **tier_c_all**.
 
 **tier_c_pkg**
 :   Package installation only (**ula-pkg-install**, **ula-pkg-local**), and the actions that are always asked.

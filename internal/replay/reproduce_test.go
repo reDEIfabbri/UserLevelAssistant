@@ -49,6 +49,8 @@ func replayFixture(t *testing.T) (script, libexec, log string, pkg []byte) {
 		{Step: 7, Event: "tool_exec", Tool: "ula-etc-snapshot", ExitCode: 0, Args: []string{"commit", "--reason", "x"}},
 		{Step: 8, Event: "tool_exec", Tool: "ula-kmod", ExitCode: 0, Args: []string{"reload", "iwlwifi", "power_save=0"}},
 		{Step: 9, Event: "tool_exec", Tool: "ula-kmod", ExitCode: 0, Args: []string{"load", "--dry-run", "dummy"}},
+		// A look at a disk changes nothing, and the disk is not there elsewhere.
+		{Step: 10, Event: "tool_exec", Tool: "ula-mount-ctl", ExitCode: 0, Args: []string{"mount", "/dev/sdb1", "stick"}},
 	}
 	for _, e := range steps {
 		if err := rec.RecordStep(e); err != nil {

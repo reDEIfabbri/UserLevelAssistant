@@ -94,6 +94,22 @@ UNTIL the next boot; nothing is written to the disk
 - Drivers of disks, keyboards, mice and the power button are never unloaded, and a module you turned off with an `install` line in `/etc/modprobe.d` is not loaded.
 - If the kernel refuses the new parameters, the driver is loaded again without them.
 
+## Looking into images and USB sticks
+
+The assistant can open an ISO or disk image it downloaded, or a USB stick or SD card, to read drivers or firmware from it. The request shows what it is:
+
+```text
+ula-mount-ctl mount /dev/sdb1 stick
+
+MOUNT_PLAN src=/dev/sdb1 target=/run/ula/mounts/stick type=vfat label="DRIVERS" size_kib=61440 flags=ro,nosuid,nodev,noexec
+```
+
+- **If you approve, the assistant can read the files on it,** and a cloud model may see what it reads. Do not approve a stick with private files.
+- Nothing on the disk is changed: it is always read-only, and programs on it cannot be started from there.
+- Only removable disks are accepted, never the computer's own disks, and none that is mounted already. Unmount a stick your desktop opened by itself first.
+- It stays mounted until the assistant unmounts it (which does not ask) or the computer restarts. To do it yourself: `sudo umount /run/ula/mounts/stick`.
+- With `tier_c_pkg` or `auto`, mounting does not ask.
+
 ## Changes to /etc
 
 When the assistant wants to change a file in `/etc` (a Wi-Fi profile, a module option, a sysctl, a package mirror), ULA first previews the change itself, without writing anything, and puts the result under the command in the approval request:

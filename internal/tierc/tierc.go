@@ -27,8 +27,7 @@ var Helpers = map[string]bool{
 	"ula-cert-op":      true,
 	"ula-fsck":         true,
 	"ula-kmod":         true, // ulad always asks the operator first
-	// Specified for Milestone 3, not built yet; mount(2) needs root.
-	"ula-mount-ctl": true,
+	"ula-mount-ctl":    true, // read-only, only below /run/ula/mounts
 }
 
 // IsTierC reports whether tool (a bare helper name) is a Tier C helper.

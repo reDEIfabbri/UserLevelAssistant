@@ -149,9 +149,27 @@ is_service_account() {
 # A repair or package installation must not be cut off half-way.
 check_root_jobs() {
     [ "$DRY_RUN" -eq 0 ] || return 0
-    for job in ula-fsck ula-kmod ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-etc-patch ula-etc-snapsho; do
+    for job in ula-fsck ula-kmod ula-mount-ctl ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-etc-patch ula-etc-snapsho; do
         if pgrep -u 0 -x "$job" >/dev/null 2>&1; then
             echo "ERROR: a root job of ULA is still running ($job). Wait until it has finished, then try again. Nothing was removed.$1" >&2
+            exit 1
+        fi
+    done
+}
+
+# Images and disks mounted by ula-mount-ctl. Its umount also gives the image
+# file back. One that is still in use stops the installer: the workspace gets
+# its owner back below, and the kernel must not read an image the AI can change.
+unmount_all() {
+    if [ "$DRY_RUN" -eq 1 ]; then
+        run_cmd "unmount /run/ula/mounts/*"
+        return 0
+    fi
+    for m in /run/ula/mounts/*; do
+        grep -q " $m " /proc/self/mountinfo 2>/dev/null || continue
+        /usr/local/libexec/ula/ula-mount-ctl umount "${m##*/}" >/dev/null 2>&1 || umount "$m" 2>/dev/null || true
+        if grep -q " $m " /proc/self/mountinfo; then
+            echo "ERROR: $m is still in use. Unmount it (umount $m), then try again. $1" >&2
             exit 1
         fi
     done
@@ -251,6 +269,7 @@ uninstall() {
             exit 1
         fi
         stop_everything
+        unmount_all "Nothing was removed; 'systemctl enable --now ula-worker ulad' starts ULA again."
         for table in "inet ula_egress" "netdev ula_l2_egress"; do
             # shellcheck disable=SC2086 # two words on purpose
             if [ "$DRY_RUN" -eq 1 ] || nft list table $table >/dev/null 2>&1; then try nft delete table $table; fi
@@ -260,7 +279,7 @@ uninstall() {
             uid="$(id -u "$user" 2>/dev/null)" && ids="$ids $user:$uid"
         done
         remove_files ""
-        try rm -rf /run/ula
+        try rm -rf --one-file-system /run/ula
         if [ "$DRY_RUN" -eq 1 ] || ! pgrep -x Xvfb >/dev/null 2>&1; then
             try rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
         fi
@@ -298,6 +317,8 @@ if [ "$DRY_RUN" -eq 0 ] && [ -z "$DESTDIR" ] && [ "$(id -u)" -ne 0 ]; then
     echo "ERROR: live installation requires root (use --dry-run or --destdir for unprivileged staging)" >&2
     exit 1
 fi
+
+[ -n "$DESTDIR" ] || unmount_all "Nothing was changed."
 
 if [ "$DRY_RUN" -eq 1 ] || [ -z "$DESTDIR" ]; then
     case "$DISTRO" in
@@ -356,7 +377,7 @@ if [ -z "$DESTDIR" ]; then
     run_cmd chown root:root "$LIBEXEC/ula-x11-session" "$LIBEXEC/ula-x11-panel.py" "$LIBEXEC/ula-l2-egress"
     # Tier C helpers run only through ula-tierc-broker (root, ulad-only):
     # UID ula must not be able to execute them at all.
-    for tierc in ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod; do
+    for tierc in ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod ula-mount-ctl; do
         if [ "$DRY_RUN" -eq 1 ] || [ -e "$LIBEXEC/$tierc" ]; then
             run_cmd chown root:root "$LIBEXEC/$tierc"
             run_cmd chmod 0700 "$LIBEXEC/$tierc"

@@ -18,7 +18,7 @@ ula-tierc-broker - runs the root helpers of UserLevelAssistant for ulad
 
 ## DESCRIPTION
 
-**ula-tierc-broker** runs the helpers that need root (Tier C): **ula-etc-snapshot**, **ula-etc-patch**, **ula-pkg-install**, **ula-pkg-local**, **ula-fw-install**, **ula-cert-op**, **ula-fsck** and **ula-kmod**. It runs as root and accepts requests only from **\-\-allowed-user** (normally **ulad**) and root. The kernel reports the caller's user (SO_PEERCRED), so the AI worker, user **ula**, has no way to reach it.
+**ula-tierc-broker** runs the helpers that need root (Tier C): **ula-etc-snapshot**, **ula-etc-patch**, **ula-pkg-install**, **ula-pkg-local**, **ula-fw-install**, **ula-cert-op**, **ula-fsck**, **ula-kmod** and **ula-mount-ctl**. It runs as root and accepts requests only from **\-\-allowed-user** (normally **ulad**) and root. The kernel reports the caller's user (SO_PEERCRED), so the AI worker, user **ula**, has no way to reach it.
 
 **ulad**(8) sends a job here only after the approval gate has passed (see **APPROVAL POLICY** in **ula**(1)). The broker does not check approvals itself; it relies on being reachable only by **ulad**.
 

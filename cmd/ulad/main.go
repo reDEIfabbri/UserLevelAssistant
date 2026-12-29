@@ -99,6 +99,7 @@ var allowedHelpers = map[string]bool{
 	"ula-cert-op":        true,
 	"ula-fsck":           true,
 	"ula-kmod":           true,
+	"ula-mount-ctl":      true,
 	"ula-fetch":          true, // executed by ulad itself (internal/fetch), not a binary
 }
 
@@ -1900,6 +1901,15 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			} else {
 				approvalDetail = report
 			}
+		} else if toolBase == "ula-mount-ctl" && len(dec.Args) > 0 && dec.Args[0] == "mount" && !hasArg(dec.Args, "--dry-run") {
+			// The operator sees which file system it is; a refused source is
+			// not asked at all.
+			report, failRC := d.runHelper("ula-mount-ctl", append([]string{"mount", "--dry-run"}, dec.Args[1:]...), rec.Dir())
+			if failRC != 0 || !strings.HasPrefix(report, "MOUNT_PLAN ") {
+				preOut, preRC = report, failRC
+			} else {
+				approvalDetail = report
+			}
 		} else if host, ask := d.fetchAsks(toolBase, dec.Args); ask {
 			// %+q: a host with look-alike letters must not pass for another.
 			approvalDetail = fmt.Sprintf("FETCH_HOST %+q is not in allowed_hosts. Nothing has been sent to it yet.", host)
@@ -2618,6 +2628,10 @@ func (d *Daemon) requiresApproval(toolBase string, args []string) bool {
 	if toolBase == "ula-fsck" && (hasArg(args, "--dry-run") || len(args) > 0 && args[0] == "check") {
 		return false
 	}
+	// Listing mounts and unmounting expose nothing new.
+	if toolBase == "ula-mount-ctl" && len(args) > 0 && (args[0] == "list" || args[0] == "umount" || hasArg(args, "--dry-run")) {
+		return false
+	}
 	if alwaysApprove[toolBase] || isRepoInstall(toolBase, args) {
 		return true
 	}
@@ -2631,7 +2645,8 @@ func (d *Daemon) requiresApproval(toolBase string, args []string) bool {
 		return toolBase == "ula-pkg-install" || toolBase == "ula-pkg-local"
 	default: // "tier_c_all", and any unknown value fails safe to it
 		return toolBase == "ula-etc-patch" || toolBase == "ula-pkg-install" ||
-			toolBase == "ula-pkg-local" || toolBase == "ula-fw-install" || toolBase == "ula-cert-op"
+			toolBase == "ula-pkg-local" || toolBase == "ula-fw-install" || toolBase == "ula-cert-op" ||
+			toolBase == "ula-mount-ctl"
 	}
 }
 

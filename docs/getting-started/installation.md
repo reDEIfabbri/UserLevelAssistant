@@ -89,7 +89,7 @@ sudo sh scripts/install.sh --uninstall --purge
 
 Neither command reverts what the assistant changed on the system: configuration files, installed packages and firmware, certificates and keys in `/etc/ssl` and `/etc/wireguard`. The packages that the installer added and the boot menu backup `/boot/grub/grub.cfg.ula-prev` also stay.
 
-Add `--dry-run` to see the steps without changing anything. If a repair or package installation is still running, the uninstaller stops and removes nothing.
+Add `--dry-run` to see the steps without changing anything. If a repair or package installation is still running, the uninstaller stops and removes nothing. The same happens if a program still uses an image or disk that ULA mounted in `/run/ula/mounts`; free ones are unmounted. Installing again unmounts them too.
 
 ## Docker sandbox
 
