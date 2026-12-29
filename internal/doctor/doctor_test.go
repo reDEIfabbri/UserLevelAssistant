@@ -92,8 +92,9 @@ func healthy(t *testing.T) *fakeHost {
 		"sudo -n -l -U ulad":                  "User ulad is not allowed to run sudo on x.\n",
 		cmdXauth:                              acl("user:ulad:r--", "---"),
 		"getfacl -cp /run/ula/x11/vnc.passwd": acl("group:ula-operator:r--", "---"),
-		"getfacl -cp /usr/local/libexec/ula/ula-journal": acl("user:ula:r-x", "r-x"),
-		"getfacl -cp /usr/local/libexec/ula/ula-uinput":  acl("user:ula:r-x", "r-x"),
+		"getfacl -cp /usr/local/libexec/ula/ula-journal":    acl("user:ula:r-x", "r-x"),
+		"getfacl -cp /usr/local/libexec/ula/ula-uinput":     acl("user:ula:r-x", "r-x"),
+		"getfacl -cp /usr/local/libexec/ula/ula-input-diag": acl("user:ula:r-x", "r-x"),
 	}
 	put := func(typ byte, mode uint32, og string, ps ...string) {
 		o, g, _ := strings.Cut(og, ":")

@@ -10,7 +10,7 @@
 | **Mode & POSIX ACL** | `2750` + `setfacl -m u:ula:rx` *(zero direct `input` group membership for `ula`)* |
 | **Cgroup Slice** | `ula-worker.slice` |
 | **Network Egress Policy** | Zero network access (`ula-worker.slice`, no `GID ula-net`) |
-| **Status** | *Not implemented* (Milestone 3). Redesigned 2026-12-14; see §3.3. |
+| **Status** | Implemented (Milestone 3). Redesigned 2026-12-14; see §3.3. |
 
 ## 2. Purpose & Single Responsibility
 
@@ -22,22 +22,22 @@ The guarantee is structural: after the device is opened, the process has no syst
 
 ### 3.1 Phases
 
-1. **Metadata from sysfs (no device open)**: `--list` reads only `/sys/class/input/event*/device/{name,phys,uniq,id/*,capabilities/*,properties}` (world-readable) and exits. No `/dev/input` node is opened for `--list`.
-2. **Open (`--device` only)**: with `egid == input`, opens exactly the one validated node `O_RDONLY | O_NONBLOCK | O_CLOEXEC`, then permanently drops the group (`setresgid(rgid, rgid, rgid)`; setgid execution adds no supplementary group) and sets `PR_SET_NO_NEW_PRIVS`. Landlock (read-only `/sys/class/input` and `/sys/devices`, nothing under `/dev`) is applied right after the open, so no second device can be opened.
-3. **Ioctl-only phase**: installs the `seccomp-bpf` filter below, then issues the metadata ioctls and prints the result with `write(2)` to fd 1.
+1. **Everything but axis ranges comes from sysfs.** `/sys/class/input/event*/device/{name,phys,id/*,capabilities/*,properties,inhibited}` is world-readable (measured on Linux 6.12 and 7.2). `--list`, `--bits` and `--props` give up the group for good before they read anything and never open a `/dev/input` node. With `--abs`, the group sleeps (`setegid`) meanwhile.
+2. **Landlock comes before the open**: read-only `/sys/class/input` and `/sys/devices`, and with `--abs` the one validated node. No second device can be opened at any time.
+3. **Open (`--abs` only)**: takes the group back, opens the node `O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW`, then permanently drops the group (`setresgid(rgid, rgid, rgid)`, checked) and sets `PR_SET_DUMPABLE` to 0. The caller has the same UID; without that it could trace the process or copy the open device with `pidfd_getfd`. The node must have major 13 and the device number sysfs reported.
+4. **Ranges only**: installs the filter below, compares the device's ID with sysfs, asks for each axis range and writes the result.
 
-### 3.2 Ioctl-only `seccomp-bpf` filter
+### 3.2 The last `seccomp-bpf` filter
 
-- **No read path at all**: `read`, `readv`, `pread64`, `preadv`, `preadv2`, `recvfrom`, `recvmsg`, `recvmmsg`, `splice`, `tee`, `sendfile`, `copy_file_range`, `mmap`, `mremap`, `io_uring_setup`, `io_uring_enter` and `io_uring_register` are denied (`EPERM`) for every file descriptor. `seccomp-bpf` cannot tell an evdev fd from any other (it sees no device major), so the filter does not try to: the helper simply has nothing left to read after phase 2.
-- **No new files or processes**: `open`, `openat`, `openat2`, `creat`, `open_by_handle_at`, `execve`/`execveat`, `socket`, `ptrace` and `process_vm_*` are denied.
-- **`write`** only to fd 1 and 2 (checked on the fd argument).
-- **`ioctl` allowlist by request number**, matching the evdev encoding `_IOC(dir, 'E', nr, size)`:
-  - `EVIOCGVERSION`, `EVIOCGID`;
-  - `EVIOCGNAME(len)`, `EVIOCGPHYS(len)`, `EVIOCGUNIQ(len)`, `EVIOCGPROP(len)`: read direction, type `'E'`, `nr` `0x06`/`0x07`/`0x08`/`0x09`, any size (the filter masks out the size field);
-  - `EVIOCGBIT(ev, len)`: read direction, type `'E'`, `nr` `0x20..0x3f` (which event codes the device *supports*, not their state);
-  - `EVIOCGABS(abs)`: read direction, type `'E'`, `nr` `0x40..0x7f`, size `sizeof(struct input_absinfo)` (axis min/max/resolution; see the note below).
-- **Explicitly denied ioctls** (any request not on the allowlist is denied; these are named because they leak live state): `EVIOCGKEY` (`nr 0x18`, keys currently held), `EVIOCGLED` (`0x19`), `EVIOCGSND` (`0x1a`), `EVIOCGSW` (`0x1b`, switch state such as lid or headphone jack), `EVIOCGMTSLOTS` (`0x0a`, live multitouch slot values), `EVIOCGKEYCODE`/`EVIOCGKEYCODE_V2`, `EVIOCGRAB`/`EVIOCREVOKE`, `EVIOCSCLOCKID`, `EVIOCSMASK`, and every set/force-feedback request.
-- **`EVIOCGABS` note**: `struct input_absinfo` also carries the axis' current `value` (for example the last touch position). The helper zeroes and never prints `value`; only `minimum`, `maximum`, `fuzz`, `flat` and `resolution` are reported. Polling it in a loop is not possible because the helper takes a single `--device`, makes one call per axis, and exits.
+An allowlist; everything else, on any file descriptor, kills the process:
+
+- `ioctl` with exactly `EVIOCGID` or `EVIOCGABS(0..ABS_MAX)`. So not `EVIOCGKEY` (keys held now), `EVIOCGLED`, `EVIOCGSND`, `EVIOCGSW` (lid, headphone jack), `EVIOCGMTSLOTS` (touch positions), `EVIOCGRAB`, nor any set request.
+- `write` to fd 1 and 2.
+- `exit_group`.
+
+There is no `read`, `mmap`, `recvmsg`, `splice`, `io_uring_*` or `openat`. `seccomp-bpf` cannot tell an evdev fd from any other, so the filter does not try to.
+
+**`EVIOCGABS` note**: `struct input_absinfo` also carries the axis' current `value` (for example the last touch position). The helper erases it at once and never prints it; only `minimum`, `maximum`, `fuzz`, `flat` and `resolution` are reported.
 
 ### 3.3 Why the earlier design could not hold
 
@@ -51,6 +51,7 @@ ula-input-diag --device </dev/input/eventN> [--bits] [--props] [--abs]
 ```
 
 - `<device>` matches `^/dev/input/event[0-9]{1,3}$` exactly and must be a character device with major 13 (`fstat` after open; otherwise exit `3`).
+- Without options only the `INPUT` line is printed. `--bits` adds the supported codes, `--props` the properties, `--abs` the axis ranges.
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
@@ -59,23 +60,30 @@ ula-input-diag --device </dev/input/eventN> [--bits] [--props] [--abs]
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
-- **Output**: `INPUT dev=/dev/input/event7 name="SynPS/2 Synaptics TouchPad" bus=0x11 id=0002:0007 props=[POINTER,BUTTONPAD] abs_x=(1268..5676 res=42)`
-- **Exit Codes**: `0` OK, `1` device open/ioctl failed, `2` invalid arguments, `3` not an evdev character device or other policy refusal, `4` no evdev nodes present.
+- **Output**:
+  ```text
+  INPUT dev=/dev/input/event10 kind=touchpad name="ELAN07BA:00 04F3:3276 Touchpad" bus=0x18 id=04f3:3276 ver=0100 driver=hid-multitouch phys="i2c-ELAN07BA:00" props=[POINTER,BUTTONPAD]
+  BITS type=key count=3 codes=BTN_LEFT,BTN_TOOL_FINGER,BTN_TOUCH
+  ABS axis=ABS_X min=0 max=3210 fuzz=0 flat=0 res=31 size_mm=103
+  ```
+  Keys without a listed name are numbers and ranges (`1-83`). `inhibited=yes` means the device is switched off in the kernel. `--list` ends with `INPUTS count=N`.
+- **Privacy**: serial numbers (`uniq`) are never shown, Bluetooth addresses are replaced by `xx:xx:xx:xx:xx:xx`.
+- **Exit Codes**: `0` OK, `1` device open/ioctl failed, `2` invalid arguments, `3` not an evdev character device or other policy refusal, `4` no input devices, or the helper is not setgid `input`.
 - **Replay**: read-only; nothing is written to `reproduce.sh`.
 
 ## 7. Cross-Platform PAL Mapping
 
 | OS | Equivalent Mechanism |
 | :--- | :--- |
-| **Linux** | `/usr/local/libexec/ula/ula-input-diag` (`2750 root:input` + ACL; open, drop `egid`, then ioctl-only `seccomp-bpf` with no read-type syscalls) |
+| **Linux** | `/usr/local/libexec/ula/ula-input-diag` (`2750 root:input` + ACL; sysfs, and one open for axis ranges, then no read-type syscalls) |
 | **FreeBSD / OpenBSD** | `sysctl kern.evdev.input.*` / `usbhidctl -r` (report descriptor only) |
 | **macOS** | As `ula`, no privilege: `ioreg -r -c IOHIDDevice` (HID descriptors only; Input Monitoring TCC is never granted) |
 | **Windows** | As `ula`, no privilege: `GetRawInputDeviceList` + `GetRawInputDeviceInfoW(RIDI_DEVICEINFO)` in `ula`'s own session (metadata only, no message hook) |
 
 ## 8. Verification & Security Test Cases
 
-1. **No Read Test**: in a test build, a hook that calls `read`, `readv`, `pread64`, `io_uring_setup` or `mmap` on the open evdev fd after phase 2 gets `EPERM`; the helper exits `3`.
-2. **State Ioctl Test**: hooks issuing `EVIOCGKEY`, `EVIOCGSW`, `EVIOCGLED`, `EVIOCGMTSLOTS` and `EVIOCGRAB` all get `EPERM`.
-3. **Group Drop Test**: after phase 2, `/proc/self/status` shows `Gid:` without `input` in any position.
-4. **Capability Report Test**: with a `uinput`-created test touchpad, `--device /dev/input/eventN --bits --props --abs` prints its name, `INPUT_PROP_POINTER`, and axis ranges, and never a `value=` field.
+1. **No Read Test** (`tests/c/input_diag.c`): under the last filter, every read-type system call, new opens, sockets and process calls end the process with `SIGSYS`.
+2. **State Ioctl Test** (same file): `EVIOCGKEY`, `EVIOCGSW`, `EVIOCGLED`, `EVIOCGMTSLOTS`, `EVIOCGRAB` and all other requests do too; only `EVIOCGID` and `EVIOCGABS` reach the kernel.
+3. **Frozen Helper Test** (VM): with its output blocked while it holds a device, the helper has no `input` in any position of `Gid:`, and `ula` gets an error for `/proc/<pid>/fd`, `/proc/<pid>/mem`, `ptrace` and `pidfd_getfd`.
+4. **Capability Report Test** (VM): a `uinput` touchpad with a finger on it is reported with its properties and ranges, and never with the position.
 5. **Membership Test**: `id ula` lacks `input`; `--list` works without opening any `/dev/input` node.

@@ -57,6 +57,7 @@ var allowedHelpers = map[string]bool{
 	"ula-crash-irq-diag": true,
 	"ula-power-thermal":  true,
 	"ula-usb-ctl":        true,
+	"ula-input-diag":     true,
 	"ula-fw-diag":        true,
 	"ula-journal":        true,
 	"ula-svc":            true,
