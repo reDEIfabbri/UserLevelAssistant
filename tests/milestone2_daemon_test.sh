@@ -2,6 +2,7 @@
 set -uo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$ROOT_DIR/tests/lib/grepq.sh"
 PASS=0
 FAIL=0
 
@@ -194,7 +195,7 @@ printf 'network={\n  ssid="ULA-POC"\n  psk="{{ULA_SECRET:wifi_psk}}"\n  priority
 $ULA_CMD --json approve "$SWAP_ID" >/dev/null 2>&1 || true
 SWAP_AUDIT="$LOG_DIR/tasks/$SWAP_ID/audit.jsonl"
 if [[ "$(sha256sum "$PATCHED_FILE" | cut -d' ' -f1)" == "$BEFORE_SWAP" ]] && \
-   grep '"event":"tool_exec"' "$SWAP_AUDIT" | grep '"tool":"ula-etc-patch"' | grep -q '"exit_code":3'; then
+   grep '"event":"tool_exec"' "$SWAP_AUDIT" | grep '"tool":"ula-etc-patch"' | grepq '"exit_code":3'; then
     pass "ula-etc-patch refuses a template swapped after the approved preview (exit 3, target unchanged)"
 else
     fail "ula-etc-patch template pin" "audit=$(cat "$SWAP_AUDIT" 2>/dev/null)"
@@ -202,6 +203,7 @@ fi
 
 # 4c. reproduce.sh replays the patch from the kept template copy, and never
 #     replays the refused (swapped) write.
+# shellcheck disable=SC2010 # names are checked by the pattern
 PATCH_SHA_COPY="$(ls "$TASK_PATCH_DIR"/patches/*.tmpl 2>/dev/null | grep -E '/[0-9a-f]{64}\.tmpl$' | head -n1 || true)"
 REPLAY_STAGE="$WORK_DIR/replay-stage"; mkdir -p "$REPLAY_STAGE"
 DRY_OUT="$(DRY_RUN=1 ULA_LIBEXEC="$LIBEXEC_DIR" sh "$TASK_PATCH_DIR/reproduce.sh" 2>&1)" && DRY_RC=0 || DRY_RC=$?
@@ -323,7 +325,7 @@ if [ "$(id -u)" != "0" ] && command -v dpkg-deb >/dev/null 2>&1; then
     if [[ "$PL_INFO" == "awaiting_approval 2 ula-pkg-local always"* && "$PL_INFO" == *"ula-pkg-local install --sha256 $DEB_SHA "* && \
           "$PL_INFO" == *"PACKAGE name=hello-ula version=1.0"* && "$PL_INFO" == *"| echo postinst-marker-7731"* && \
           "$PL_FINAL" == "done" ]] && grep -q '"event":"install_inspect"' "$PL_AUDIT" && \
-          grep '"event":"tool_exec"' "$PL_AUDIT" | grep -q "\"--sha256\",\"$DEB_SHA\""; then
+          grep '"event":"tool_exec"' "$PL_AUDIT" | grepq "\"--sha256\",\"$DEB_SHA\""; then
         pass "ula-pkg-local: inspect needs no approval; install approval shows ulad's report and pins the SHA-256"
     else
         fail "ula-pkg-local ulad flow" "info=$PL_INFO final=$PL_FINAL audit=$(cat "$PL_AUDIT" 2>/dev/null)"

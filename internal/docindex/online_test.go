@@ -119,6 +119,9 @@ Usage
 
 // Pages can be edited by anyone; conversion and lookup must stay fast.
 func TestHostileOnlinePages(t *testing.T) {
+	if testing.Short() {
+		t.Skip("has a time limit; runs without -short")
+	}
 	n := maxWebBytes
 	for name, s := range map[string]string{
 		"open braces":  strings.Repeat("{{", n/2),

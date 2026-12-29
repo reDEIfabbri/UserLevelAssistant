@@ -45,6 +45,7 @@ VNC_PASS_FILE="$RUN_DIR/vnc.passwd"
 
 mkdir -p /tmp/.X11-unix 2>/dev/null && chmod 1777 /tmp/.X11-unix 2>/dev/null || true
 
+# shellcheck disable=SC3067 # -O: dash, busybox and bash have it
 if [ -w /tmp/.X11-unix ] && { [ ! -e "$XSOCK" ] || [ -O "$XSOCK" ]; }; then
     USE_TCP_FALLBACK=0
     CLIENT_DISPLAY=":${DISP_IDX}"

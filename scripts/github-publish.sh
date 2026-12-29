@@ -100,7 +100,7 @@ do_check() {
     local ident
     ident="$(git var GIT_AUTHOR_IDENT)"
     echo "Author identity: $ident"
-    if printf '%s' "$ident" | grep -qi '@gmail\.com'; then
+    if grep -qi '@gmail\.com' <<<"$ident"; then
         echo "  [WARN] Personal Gmail address active in Git author identity"
         issues=$((issues + 1))
     else
@@ -219,7 +219,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
         ;;
     recreate_github_repo)
         require_gh_auth
-        if ! gh auth status 2>&1 | grep -q 'delete_repo'; then
+        if ! grep -q 'delete_repo' <<<"$(gh auth status 2>&1)"; then
             echo "NOTE: Deleting a GitHub repo requires the delete_repo scope."
             echo "If deletion fails, run: gh auth refresh -h github.com -s delete_repo"
         fi

@@ -52,7 +52,7 @@ TIER_C_BINS := \
 
 ALL_HELPERS := $(TIER_A_BINS) $(TIER_B_BINS) $(TIER_C_BINS)
 
-.PHONY: all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 test-mvp check-portable sync watch watch-test docker-up docker-watch clean man man-check docs docs-serve dashboard dashboard-check
+.PHONY: all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 test-mvp check-portable lint test-race test-sanitize sync watch watch-test docker-up docker-watch clean man man-check docs docs-serve dashboard dashboard-check
 
 all: build-helpers build-go
 
@@ -109,14 +109,15 @@ test-mvp-m1: build-helpers build-go
 	bash ./tests/mvp_milestone1_controlplane_test.sh
 
 # Every suite, as in CI. Run it before a pull request.
-test-mvp: check-portable build-helpers build-go
+test-mvp: lint check-portable build-helpers build-go test-race
 	CGO_ENABLED=0 $(GO) vet ./...
 	CGO_ENABLED=0 $(GO) test ./internal/... ./cmd/...
 	bash ./tests/task_board_test.sh
 	bash ./tests/milestone1_helpers_test.sh
 	bash ./tests/milestone2_daemon_test.sh
 	bash ./tests/mvp_milestone1_controlplane_test.sh
-	bash ./tests/security_boundary_test.sh
+	ASAN_OPTIONS=detect_leaks=0 ULA_TEST_CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all" \
+		bash ./tests/security_boundary_test.sh
 	bash ./tests/poc_e2e_test.sh
 
 # Builds the helpers the way Ubuntu's compiler does (buffer checks on) and with
@@ -199,3 +200,23 @@ dashboard-check:
 
 clean:
 	rm -rf build site
+
+# Shell scripts: ShellCheck (skipped where it is not installed; CI has it), and
+# no `| grep -q` in tests, see tests/lib/grepq.sh.
+lint:
+	@if git grep -nE '\| *grep +-[a-zA-Z]*q' -- 'tests/*.sh' ':!tests/lib/' ':!tests/task_board_test.sh'; then \
+		echo "use grepq (tests/lib/grepq.sh) at the end of a pipeline"; exit 1; fi
+	@if command -v shellcheck >/dev/null 2>&1; then \
+		git grep -lE '^#!.*[/ ](ba|da)?sh$$' -- scripts tests plans deploy | xargs shellcheck -S warning; \
+	else echo "lint: shellcheck is not installed, skipped"; fi
+
+# The race detector needs cgo; the binaries we ship do not. -short leaves out a
+# test with a time limit that the detector's overhead would break.
+test-race:
+	CGO_ENABLED=1 $(GO) test -race -short -shuffle=on -count=3 ./internal/... ./cmd/...
+
+# The C tests in tests/c with checks for invalid memory access and undefined
+# behaviour. Leaks do not matter: a helper runs once and exits.
+test-sanitize: build-helpers build-go
+	ASAN_OPTIONS=detect_leaks=0 ULA_TEST_CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all" \
+		bash ./tests/security_boundary_test.sh

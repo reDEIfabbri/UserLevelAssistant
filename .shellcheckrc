@@ -1,0 +1,2 @@
+# `CDPATH= cd` empties the variable for one command on purpose.
+disable=SC1007
