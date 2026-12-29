@@ -2,6 +2,7 @@ package brain
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	ulactx "ula/internal/context"
 	"ula/internal/dlp"
+	"ula/internal/timehint"
 )
 
 func TestStrictLocalLLMRejectsPublicEndpoint(t *testing.T) {
@@ -453,5 +455,47 @@ func TestProviderModelBucketsAndSubscriptionCLIPresets(t *testing.T) {
 	}
 	if !fbChain.disabledAuth["http_api:openrouter"] {
 		t.Fatalf("expected http_api:openrouter to be marked auth-disabled after 401")
+	}
+}
+
+// Only a verified HTTPS response gives a time hint, also when it is an error.
+func TestDecideReportsServerTime(t *testing.T) {
+	status := http.StatusOK
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"done\":true,\"summary\":\"ok\"}"}}]}`))
+	})
+	tlsSrv, plain := httptest.NewTLSServer(h), httptest.NewServer(h)
+	defer tlsSrv.Close()
+	defer plain.Close()
+	insecure := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	for _, c := range []struct {
+		name   string
+		url    string
+		client *http.Client
+		status int
+		want   int
+	}{
+		{"verified", tlsSrv.URL, tlsSrv.Client(), http.StatusOK, 1},
+		{"verified, 429", tlsSrv.URL, tlsSrv.Client(), http.StatusTooManyRequests, 1},
+		{"not verified", tlsSrv.URL, insecure, http.StatusOK, 0},
+		{"plain http", plain.URL, plain.Client(), http.StatusOK, 0},
+	} {
+		status = c.status
+		b, err := NewHTTPBrain(HTTPConfig{BaseURL: c.url, Client: c.client})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []timehint.Hint
+		_, err = b.Decide(context.Background(), Request{OnTime: func(h timehint.Hint) { got = append(got, h) }})
+		if (err == nil) != (c.status == http.StatusOK) || len(got) != c.want {
+			t.Errorf("%s: %d hints, err=%v", c.name, len(got), err)
+		}
+		if len(got) == 1 && (got[0].Source != "127.0.0.1" || time.Since(got[0].Time).Abs() > time.Minute) {
+			t.Errorf("%s: hint %+v", c.name, got[0])
+		}
+		if _, err := b.Decide(context.Background(), Request{}); (err == nil) != (c.status == http.StatusOK) {
+			t.Errorf("%s without OnTime: %v", c.name, err)
+		}
 	}
 }

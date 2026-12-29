@@ -182,6 +182,12 @@ Web UI operator token.
 \f[I]/run/ula/ulad.json\f[R]
 PID and addresses of the running daemon.
 .TP
+\f[I]/run/ula/time\-hint\f[R]
+The time from the last certificate\-verified HTTPS response of the LLM
+backend, with the boot clock at that moment.
+A reference for correcting a wrong system clock.
+Not written with an \f[B]http://\f[R] backend.
+.TP
 \f[I]/var/lib/ula/secrets.vault\f[R]
 The vault (mode 0600, owner \f[B]ulad\f[R]).
 Plaintext, protected by file mode and user separation; not encrypted.

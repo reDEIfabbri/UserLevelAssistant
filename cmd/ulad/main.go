@@ -38,6 +38,7 @@ import (
 	"ula/internal/store"
 	"ula/internal/stream"
 	"ula/internal/tierc"
+	"ula/internal/timehint"
 	"ula/internal/webui"
 )
 
@@ -1681,6 +1682,7 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			LastTool: lastTool,
 			LastExit: lastExit,
 			LastOut:  lastOut,
+			OnTime:   d.writeTimeHint,
 		})
 		if err != nil {
 			var qerr *brain.ErrQuotaExceeded
@@ -2087,6 +2089,13 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 	d.persistTasks()
 	d.writeHUDStatus(doneSnap)
 	tr.notifyStateChange()
+}
+
+// writeTimeHint saves the LLM server's time for ula-time-ctl.
+func (d *Daemon) writeTimeHint(h timehint.Hint) {
+	if err := timehint.Write(paths.TimeHint(d.cfg.RunDir), h); err != nil {
+		log.Printf("time hint: %v", err)
+	}
 }
 
 func (d *Daemon) completeTaskDone(tr *taskRecord, rec *replay.Recorder, id string, step int, rawSummary string, history []ulactx.TurnMessage) {
