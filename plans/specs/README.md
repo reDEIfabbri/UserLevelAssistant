@@ -73,7 +73,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | :--- | :--- | :--- | :--- | :--- |
 | **B1: Kernel, Crash & Locks** | `ula-dmesg` | `root:ula` `0750` | `cap_syslog=ep` | [ula-dmesg.md](02_tier_b/ula-dmesg.md) |
 | **B1: Kernel, Crash & Locks** | `ula-crash-irq-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep` | [ula-crash-irq-diag.md](02_tier_b/ula-crash-irq-diag.md) |
-| **B1: Kernel, Crash & Locks** | `ula-proc-diag` | `root:ula` `0750` | *(not implemented)* `cap_sys_ptrace,cap_dac_read_search=p`, effective only in a directory-only scanner child | [ula-proc-diag.md](02_tier_b/ula-proc-diag.md) |
+| **B1: Kernel, Crash & Locks** | `ula-proc-diag` | `root:ula` `0750` | `cap_sys_ptrace,cap_dac_read_search=p`, effective only in a directory-only scanner child | [ula-proc-diag.md](02_tier_b/ula-proc-diag.md) |
 | **B2: Services & Journal** | `ula-journal` | `root:systemd-journal` `2750` + ACL `u:ula:rx` | `setgid systemd-journal` (filtered) | [ula-journal.md](02_tier_b/ula-journal.md) |
 | **B2: Services & Journal** | `ula-svc` | `root:ula` `0750` | System D-Bus + Polkit denylist | [ula-svc.md](02_tier_b/ula-svc.md) |
 | **B3: Board, ACPI, USB & Power** | `ula-pci-diag` | `root:ula` `0750` | `cap_sys_admin=ep`, effective only while opening (RO config space) | [ula-pci-diag.md](02_tier_b/ula-pci-diag.md) |

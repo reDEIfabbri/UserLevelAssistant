@@ -556,6 +556,7 @@ var jitCatalog = []jitSpec{
 	{tag: "gui", line: "- ula-gui: [--display :99] [--trace-kinematics] (click|double-click|right-click|hover) #<id> | (move|click) <x> <y> | (type|key) <arg> (keys e.g. Mod+d, Mod+Return)"},
 	{tag: "uinput", line: "- ula-uinput: (curve-move|move) <dx> <dy> [--dry-run] (relative pointer motion only; use ula-gui for clicks and keyboard)"},
 	{tag: "kernel", line: "- ula-dmesg: [--level err,warn] [--tail <1..500>] [--input-file <path>]"},
+	{tag: "process", line: "- ula-proc-diag: --holders <path> (which processes have it open) | --locks <path> (who locks it) | --dstate (tasks hanging on a disk or driver) | --psi [/sys/fs/cgroup/<path>] (CPU/memory/IO pressure). Paths: dpkg/apt/pacman locks, /run/lock/*, /dev/snd/*, /dev/dri/*, /dev/videoN, /dev/ttyUSBN, /dev/ttyACMN, /dev/rfkill. It cannot stop a process."},
 	{tag: "pci", line: "- ula-pci-diag: (--device <NNNN:NN:NN.N> [--aspm|--aer] | --all)"},
 	{tag: "storage", line: "- ula-smart-diag: --device </dev/sdX|/dev/nvmeN> [--health] [--attributes] [--error-log] (disk health; whole SATA/NVMe disks only, names from ula-fs ls /sys/block; exit 1 = failing or unknown health)\n- ula-fs-diag: (--probe|--superblock) </dev/sdXN|/dev/nvmeNnMpK|/dev/mdN|/dev/dm-N|/dev/mapper/NAME> | --raid | --lvm (what is on a partition: type, UUID, label; --superblock adds clean/error state; reads headers only, never files; exit 1 = nothing recognized)"},
 	{tag: "network", line: "- ula-net-diag: ifaces | sockets | ping -I <iface> [-c <1..10>] [-W <1..5>] <ipv4> (TTL 1: on-link hosts and the gateway only) | arp <iface> <ipv4> (who has this address; flags address conflicts) | dhcp-probe <iface> [--timeout <1..10>] (DHCPDISCOVER only: lists offers and rogue servers, never takes a lease) | lldp <iface> [--timeout <5..65>] (listens for the switch name, port and VLAN; default 31 s) | pmtud -I <iface> <ipv4> (largest unfragmented packet an on-link host or gateway answers, e.g. the gateway, or the peer on wg0/ppp0; finds MTU blackholes). The three link-layer probes exit 4 when the link-layer egress rule is not active on that interface.\n- ula-sock-diag: [--listen | --all] [--tcp] [--udp] [--unix] [--port <1..65535>]\n- ula-fw-diag: [--nft [--table <name>] [--counters]] [--iptables [--table filter|nat|mangle]] [--conntrack-summary]\n- ula-net-ctl: (link-up|link-down|ethtool-info) <iface> [--dry-run]"},
@@ -670,6 +671,9 @@ func selectJITTools(req PromptRequest) []string {
 	}
 	if containsAny(lower, "pci", "gpu", "nvme", "audio", "lspci", "hardware", "drm", "device") {
 		enabled["pci"] = true
+	}
+	if containsAny(lower, "lock", "busy", "in use", "hang", "hung", "frozen", "freeze", "stuck", "slow", "pressure", "d-state", "proc-diag", "process", "dpkg", "pacman", "apt", "sound", "audio", "webcam", "camera", "serial", "ttyusb") {
+		enabled["process"] = true
 	}
 	if containsAny(lower, "disk", "ssd", "hdd", "nvme", "sata", "storage", "hard drive", "smart-diag", "fs-diag", "filesystem", "file system", "partition", "superblock", "uuid", "raid", "mdadm", "lvm", "luks", "btrfs", "ext4", "xfs", "fsck", "fstab", "mount", "bad sector", "i/o error", "input/output error") {
 		enabled["storage"] = true

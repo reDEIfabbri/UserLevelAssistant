@@ -41,10 +41,10 @@ assert_exit() {
     fi
 }
 
-echo "=== 1. Binary Presence & Non-Empty Check (24 Helpers) ==="
+echo "=== 1. Binary Presence & Non-Empty Check (25 Helpers) ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs
-    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-fw-diag ula-journal ula-svc ula-uinput
+    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-fw-diag ula-journal ula-svc ula-uinput
     ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op
 )
 for h in "${HELPERS[@]}"; do
@@ -251,6 +251,16 @@ assert_exit 3 "ula-fs-diag rejects a mapper name that is no link" "$BIN_DIR/ula-
 assert_exit 4 "ula-fs-diag reports a missing partition" "$BIN_DIR/ula-fs-diag" --probe /dev/sdzz99
 assert_exit 0 "ula-fs-diag lists RAID arrays" "$BIN_DIR/ula-fs-diag" --raid
 assert_exit 0 "ula-fs-diag lists logical volumes" "$BIN_DIR/ula-fs-diag" --lvm
+
+for p in /etc/shadow /home/user/doc.txt /var/lib/ula/secrets.vault /run/lock/../../etc/shadow /dev/video0x /proc/1/environ; do
+    assert_exit 3 "ula-proc-diag --holders rejects $p" "$BIN_DIR/ula-proc-diag" --holders "$p"
+    assert_exit 3 "ula-proc-diag --locks rejects $p" "$BIN_DIR/ula-proc-diag" --locks "$p"
+done
+assert_exit 2 "ula-proc-diag takes no PID" "$BIN_DIR/ula-proc-diag" --holders 1
+assert_exit 2 "ula-proc-diag has no --pid" "$BIN_DIR/ula-proc-diag" --pid 1
+assert_exit 3 "ula-proc-diag --psi stays in /sys/fs/cgroup" "$BIN_DIR/ula-proc-diag" --psi /sys/fs/cgroup/../../kernel
+assert_exit 0 "ula-proc-diag reports a missing lock file" "$BIN_DIR/ula-proc-diag" --locks /run/lock/ula-none
+assert_exit 0 "ula-proc-diag lists blocked tasks" "$BIN_DIR/ula-proc-diag" --dstate
 
 assert_exit 3 "ula-pci-diag rejects /dev/mem" "$BIN_DIR/ula-pci-diag" --device /dev/mem
 assert_exit 2 "ula-pci-diag rejects invalid BDF" "$BIN_DIR/ula-pci-diag" --device bad_bdf

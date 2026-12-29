@@ -438,10 +438,10 @@ func TestTablesMatchInstaller(t *testing.T) {
 	}
 	script := string(data)
 	seen := map[string]string{}
-	for _, m := range regexp.MustCompile(`run_cmd setcap (\S+)=ep "\$LIBEXEC/([a-z0-9-]+)"`).FindAllStringSubmatch(script, -1) {
+	for _, m := range regexp.MustCompile(`run_cmd setcap (\S+)=(ep|p) "\$LIBEXEC/([a-z0-9-]+)"`).FindAllStringSubmatch(script, -1) {
 		caps := strings.Split(m[1], ",")
 		sort.Strings(caps)
-		seen[m[2]] = strings.Join(caps, ",") + "=ep"
+		seen[m[3]] = strings.Join(caps, ",") + "=" + m[2]
 	}
 	for n, h := range helperSetup {
 		if h.caps != seen[n] {

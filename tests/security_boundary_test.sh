@@ -537,6 +537,14 @@ if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
 else
     fail "seccomp OPEN_DIRS_ONLY" "${ODO_OUT:-could not compile tests/c/open_dirs_only.c}"
 fi
+PD_BIN="$WORK_DIR/proc_diag"
+if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
+        "$ROOT_DIR/tests/c/proc_diag.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \
+        -o "$PD_BIN" -lm -ldl && PD_OUT="$("$PD_BIN" "$WORK_DIR/proc_diag.lock" 2>&1)"; then
+    pass "ula-proc-diag: lock and holder attributed to the right process; signals denied"
+else
+    fail "ula-proc-diag" "${PD_OUT:-could not compile tests/c/proc_diag.c}"
+fi
 DA_BIN="$WORK_DIR/deny_admin"
 if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
         "$ROOT_DIR/tests/c/deny_admin.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \
