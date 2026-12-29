@@ -436,7 +436,8 @@ int main(int argc, char **argv) {
     if (geteuid() != 0) {
         /* Tests use image files in a directory of their own. */
         const char *dir = getenv("ULA_TEST_FSCK_DIR");
-        if (!dir || !realpath(dir, undo_dir)) {
+        char real[PATH_MAX];
+        if (!dir || !realpath(dir, real) || !FMT_OK(undo_dir, sizeof(undo_dir), "%s", real)) {
             fprintf(stderr, "ula-fsck runs as root via ula-tierc-broker (tests: set ULA_TEST_FSCK_DIR)\n");
             return ULA_EXIT_UNAVAIL;
         }
