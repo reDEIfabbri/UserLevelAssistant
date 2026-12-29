@@ -36,8 +36,7 @@ jobs:
 
       - name: Install build and test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          scripts/ci-apt-install \
             gcc gcc-14 libc6-dev make git acl libcap2-bin nftables nodejs curl python3 \
             xvfb i3-wm suckless-tools tmux xterm x11-xserver-utils x11vnc ffmpeg python3-tk \
             libarchive-tools zstd
@@ -157,8 +156,7 @@ jobs:
       - name: Install pandoc and man-db
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends man-db
+          scripts/ci-apt-install man-db
           curl -fsSLo pandoc.deb --retry 3 "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-1-amd64.deb"
           echo "$PANDOC_SHA256  pandoc.deb" | sha256sum -c -
           sudo dpkg -i pandoc.deb
