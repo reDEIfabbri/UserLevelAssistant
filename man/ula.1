@@ -201,6 +201,8 @@ Problems are printed with a suggested fix.
 \f[B]\-v\f[R] also lists every check that passed.
 Run it with \f[B]sudo\f[R] for a complete result: without root, checks
 that need it are reported as \f[B]SKIP\f[R], never as passed.
+If checks fail and the services were started only seconds ago, it waits
+for them for up to 20 seconds.
 With root, it also opens one local connection as the user \f[B]ula\f[R]
 to test that the firewall blocks it.
 Linux with systemd only.

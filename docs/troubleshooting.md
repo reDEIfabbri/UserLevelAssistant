@@ -6,7 +6,7 @@
 sudo ula doctor
 ```
 
-It checks the services, users, file permissions, firewall, sandbox, virtual desktop and configuration, and suggests a fix for each problem. It changes nothing itself. Without `sudo`, some checks are skipped.
+It checks the services, users, file permissions, firewall, sandbox, virtual desktop and configuration, and suggests a fix for each problem. It changes nothing itself. Without `sudo`, some checks are skipped. Right after an installation or a boot it waits up to 20 seconds for the services.
 
 | Result | Meaning |
 | :--- | :--- |

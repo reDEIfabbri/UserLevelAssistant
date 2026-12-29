@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"time"
 
 	"ula/internal/doctor"
 )
@@ -18,7 +19,14 @@ func cmdDoctor(sockPath string, args []string, verbose, jsonOut bool) {
 	if err != nil {
 		fatalf("ula doctor: %v", err)
 	}
-	results := doctor.Run(sys, sockPath)
+	waiting := false
+	results := doctor.RunSettled(sys, sockPath, func(d time.Duration) {
+		if !waiting {
+			waiting = true
+			fmt.Fprintln(os.Stderr, "The services have just been started; waiting for them (up to 20 s) ...")
+		}
+		time.Sleep(d)
+	})
 	n := doctor.Count(results)
 	if jsonOut {
 		out, _ := json.MarshalIndent(map[string]any{

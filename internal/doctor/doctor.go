@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Status of one check. A check that could not be made is Skip, never Pass.
@@ -103,6 +105,42 @@ func (c *checker) unreadable(name, path string, err error) {
 }
 
 const reinstall = "run scripts/install.sh again (it replaces /etc/ula/config.toml)"
+
+// startedRecently reports whether a service of ULA began to start in the last
+// few seconds, as after an installation or a boot.
+func startedRecently(sys System) bool {
+	data, _ := sys.ReadFile("/proc/uptime")
+	var up float64
+	if _, err := fmt.Sscan(string(data), &up); err != nil {
+		return false
+	}
+	for _, u := range []string{"ula-worker", "ula-tierc-broker", "ulad"} {
+		out, _, err := sys.Run("systemctl", "show", u+".service", "-p", "InactiveExitTimestampMonotonic")
+		if err != nil {
+			return false
+		}
+		for _, l := range strings.Split(out, "\n") {
+			v, ok := strings.CutPrefix(l, "InactiveExitTimestampMonotonic=")
+			usec, err := strconv.ParseFloat(v, 64)
+			if ok && err == nil && usec > 0 && up-usec/1e6 < 20 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// RunSettled is Run, repeated for up to 20 s while checks fail and the
+// services have only just been started.
+func RunSettled(sys System, sock string, sleep func(time.Duration)) []Result {
+	for i := 0; ; i++ {
+		rs := Run(sys, sock)
+		if Count(rs)[Fail] == 0 || i == 10 || !startedRecently(sys) {
+			return rs
+		}
+		sleep(2 * time.Second)
+	}
+}
 
 // Run makes all checks. sock is the operator socket.
 func Run(sys System, sock string) []Result {

@@ -104,7 +104,7 @@ Global options and a command's own options may appear anywhere on the command li
 ### Diagnostics
 
 **doctor** \[**-v** | **\-\-verbose**\]
-:   Check the installation on this machine: service users and their rights, services and sockets, owners, permissions and capabilities of the installed files, both firewall tables, Landlock, the virtual desktop, and */etc/ula/config.toml*. It only reads; it never changes anything. Problems are printed with a suggested fix. **-v** also lists every check that passed. Run it with **sudo** for a complete result: without root, checks that need it are reported as **SKIP**, never as passed. With root, it also opens one local connection as the user **ula** to test that the firewall blocks it. Linux with systemd only. See **EXIT STATUS** for use in scripts.
+:   Check the installation on this machine: service users and their rights, services and sockets, owners, permissions and capabilities of the installed files, both firewall tables, Landlock, the virtual desktop, and */etc/ula/config.toml*. It only reads; it never changes anything. Problems are printed with a suggested fix. **-v** also lists every check that passed. Run it with **sudo** for a complete result: without root, checks that need it are reported as **SKIP**, never as passed. If checks fail and the services were started only seconds ago, it waits for them for up to 20 seconds. With root, it also opens one local connection as the user **ula** to test that the firewall blocks it. Linux with systemd only. See **EXIT STATUS** for use in scripts.
 
 ### Secrets
 

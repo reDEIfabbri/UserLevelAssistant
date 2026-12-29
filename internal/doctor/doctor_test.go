@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"ula/configs"
 )
@@ -224,6 +225,37 @@ func (h *fakeHost) Run(name string, args ...string) (string, int, error) {
 }
 
 const sock = "/run/ula/operator.sock"
+
+func TestRunSettled(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		started       string // of ulad, in microseconds; the host is up 100 s
+		readyAfter    int
+		sleeps, fails int
+	}{
+		{"just started", "95000000", 3, 3, 0},
+		{"just started, never ready", "95000000", 99, 10, 1},
+		{"broken for longer", "50000000", 99, 0, 1},
+		{"healthy", "95000000", 0, 0, 0},
+	} {
+		h := healthy(t)
+		h.content["/proc/uptime"] = "100.00 350.00\n"
+		h.units["ulad"] = "InactiveExitTimestampMonotonic=" + tc.started
+		ok := h.status
+		if tc.readyAfter > 0 {
+			h.status = ""
+		}
+		n := 0
+		rs := RunSettled(h, sock, func(time.Duration) {
+			if n++; n == tc.readyAfter {
+				h.status = ok
+			}
+		})
+		if n != tc.sleeps || Count(rs)[Fail] != tc.fails {
+			t.Errorf("%s: waited %d times, %d failures; want %d, %d", tc.name, n, Count(rs)[Fail], tc.sleeps, tc.fails)
+		}
+	}
+}
 
 func TestHealthy(t *testing.T) {
 	for _, r := range Run(healthy(t), sock) {
