@@ -24,6 +24,9 @@ Firmware runs on the device, and most devices can read and write host memory (DM
 - **Provenance**: `ulad` records the SHA-256 and URL of every `ula-fetch` download in `/var/lib/ula/fetch-ledger.tsv` (`0600`; `sha256 TAB url TAB time TAB task-id`, older lines without the task id). The Web UI lists it, newest first, at `GET /api/fetch-log`. The approval request states one of:
   - `PROVENANCE downloaded by ula-fetch from <url> at <time>`
   - `PROVENANCE NOT downloaded by ula-fetch: built, edited or copied by the AI. Check where it came from before approving`
+  - `PROVENANCE NOT downloaded by ula-fetch since <time> (older records were removed): built, edited or copied by the AI, or downloaded before that. Check where it came from before approving`
+
+  The last form appears once the ledger has been pruned: above 10,000 entries or 4 MiB, `ulad` drops the oldest and keeps at most 5,000 entries and 2 MiB. A `# pruned, complete since <time>` line at the top of the file records it.
 
   The hash comes from `ulad`'s own `inspect`, not from the AI.
 - **Binding**: `install` takes the SHA-256 printed by `inspect`. The file is copied into a root-owned staging directory, hashed there, and installed from that copy. A different hash exits `3`.
@@ -118,5 +121,5 @@ The broker drops every `ULA_TEST_*` variable, and the helper ignores them as roo
    - a source outside the roots
 5. A symlinked directory inside `updates/` is not followed (exit `1`, nothing written to the link target).
 6. `remove` deletes only the `updates/` copy and reports `absent` on a second run.
-7. The fetch ledger records the provenance, escapes tabs and newlines, is `0600`, and survives a daemon restart.
+7. The fetch ledger records the provenance, escapes tabs and newlines, is `0600`, survives a daemon restart, and is pruned by entries and by size without calling a removed download the AI's own file.
 8. `ulad` demo flow (`install firmware <file> as <rel>`): the approval request shows the `PROVENANCE NOT downloaded` line, the `FW_TARGET` report and the pinned hash. After approval the file is in `updates/`, and `ula rollback` removes it.
