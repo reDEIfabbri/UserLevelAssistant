@@ -13,6 +13,9 @@ ula \- operator command\-line client for the UserLevelAssistant daemon
 .PP
 \f[B]ula logs\f[R] [\f[B]\-f\f[R]] \f[I]task\-id\f[R]
 .PP
+\f[B]ula fetch\-log\f[R] [\f[B]\-n\f[R] \f[I]count\f[R]]
+[\f[I]task\-id\f[R]]
+.PP
 \f[B]ula approve\f[R] [\f[B]\-\-deny\f[R]] \f[I]task\-id\f[R]
 .PP
 \f[B]ula rollback\f[R] \f[I]task\-id\f[R]
@@ -133,6 +136,14 @@ With \f[B]\-f\f[R], keep printing new lines until the task finishes;
 this continues through approval gates and quota pauses, which can be
 resolved from another terminal or the Web UI.
 \f[B]\-f\f[R] cannot be combined with \f[B]\-\-json\f[R].
+.TP
+\f[B]fetch\-log\f[R] [\f[B]\-n\f[R] \f[I]count\f[R]] [\f[I]task\-id\f[R]]
+List the files the assistant downloaded with \f[B]ula\-fetch\f[R],
+newest first: time, task, SHA\-256 and URL.
+With a \f[I]task\-id\f[R], only the downloads of that task.
+\f[B]\-n\f[R] sets how many are shown (default 20); only the newest 500
+downloads are searched.
+Packages downloaded by apt or pacman are not listed.
 .TP
 \f[B]approve\f[R] [\f[B]\-\-deny\f[R] [\f[B]\-\-reason\f[R] \f[I]text\f[R]]] \f[I]task\-id\f[R]
 Resolve a pending approval gate for a task in state
@@ -373,6 +384,10 @@ install\f[R], \f[B]ula\-pkg\-local\f[R]) and firmware
 (\f[B]ula\-kmod\f[R]) and for repairing file systems (\f[B]ula\-fsck
 repair\f[R]), which always wait for approval.
 Use only on disposable machines.
+.PP
+Independently of this preference, \f[B]ask_unlisted\f[R] in the
+\f[B][fetch]\f[R] section of \f[B]ula\-config\f[R](5) makes downloads
+from unlisted hosts wait for approval.
 .SH ENVIRONMENT
 .TP
 \f[B]ULA_OPERATOR_SOCK\f[R]

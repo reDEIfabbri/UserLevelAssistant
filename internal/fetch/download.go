@@ -26,40 +26,64 @@ type Result struct {
 
 var safeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
 
-// Download fetches rawURL into destDir/name (name defaults to the last path
-// segment). Every redirect hop is re-checked against the policy, the body is
-// capped at max_bytes, and the file is written atomically with mode 0644 so
-// the worker (UID ula) can read it.
-func (p *Policy) Download(ctx context.Context, rawURL, destDir, name string) (Result, error) {
-	u, err := url.Parse(rawURL)
+// target parses and checks a download request without contacting anyone.
+func (p *Policy) target(rawURL, name string) (u *url.URL, outName string, dec Decision, err error) {
+	u, err = url.Parse(rawURL)
 	if err != nil || !u.IsAbs() {
-		return Result{}, deny("invalid URL")
+		return nil, "", dec, deny("invalid URL")
 	}
 	if u.User != nil {
-		return Result{}, deny("credentials in URLs are not allowed")
+		return nil, "", dec, deny("credentials in URLs are not allowed")
 	}
 	if name == "" {
 		name = path.Base(u.Path)
 	}
 	if !safeName.MatchString(name) || name == "." || name == ".." {
-		return Result{}, deny("output name %q must match [A-Za-z0-9][A-Za-z0-9._+-]*", name)
+		return nil, "", dec, deny("output name %q must match [A-Za-z0-9][A-Za-z0-9._+-]*", name)
 	}
+	dec, err = p.checkURL(u)
+	return u, name, dec, err
+}
 
-	check := func(u *url.URL) (context.Context, error) {
-		scheme, host, port, err := URLTarget(u)
-		if err != nil {
-			return nil, deny("%v", err)
-		}
-		dec, err := p.Check(scheme, host, port, u.String())
-		if err != nil {
-			return nil, err
-		}
-		return withDecision(ctx, dec), nil
+func (p *Policy) checkURL(u *url.URL) (Decision, error) {
+	scheme, host, port, err := URLTarget(u)
+	if err != nil {
+		return Decision{}, deny("%v", err)
 	}
-	reqCtx, err := check(u)
+	return p.Check(scheme, host, port, u.String())
+}
+
+// asks reports whether a host needs the operator's approval (ask_unlisted).
+func (p *Policy) asks(dec Decision) bool {
+	return p.cfg.AskUnlisted && p.cfg.Mode == ModeAny && !dec.Explicit
+}
+
+// NeedsApproval reports whether the operator must approve this download, and
+// from which host it is. A request that Download would refuse anyway is not
+// worth a question: it returns false, and Download gives the reason.
+func (p *Policy) NeedsApproval(rawURL, name string) (host string, ask bool) {
+	u, _, dec, err := p.target(rawURL, name)
+	if err != nil || !p.asks(dec) {
+		return "", false
+	}
+	return normalizeHost(u.Hostname()), true
+}
+
+// Download fetches rawURL into destDir/name (name defaults to the last path
+// segment). Every redirect hop is re-checked against the policy, the body is
+// capped at max_bytes, and the file is written atomically with mode 0644 so
+// the worker (UID ula) can read it.
+//
+// With ask_unlisted, the caller must have the operator's approval if
+// NeedsApproval says so. That approval is for one host, so a redirect to
+// another host that would need its own is refused.
+func (p *Policy) Download(ctx context.Context, rawURL, destDir, name string) (Result, error) {
+	u, name, dec, err := p.target(rawURL, name)
 	if err != nil {
 		return Result{}, err
 	}
+	reqCtx := withDecision(ctx, dec)
+	host := normalizeHost(u.Hostname())
 
 	client := &http.Client{
 		Timeout: 30 * time.Minute,
@@ -72,11 +96,14 @@ func (p *Policy) Download(ctx context.Context, rawURL, destDir, name string) (Re
 			if len(via) >= 5 {
 				return deny("too many redirects")
 			}
-			c, err := check(req.URL)
+			dec, err := p.checkURL(req.URL)
 			if err != nil {
 				return fmt.Errorf("redirect to %s: %w", req.URL.Host, err)
 			}
-			*req = *req.WithContext(c)
+			if to := normalizeHost(req.URL.Hostname()); to != host && p.asks(dec) {
+				return deny("redirect to %s, which the operator has not approved. To ask for it, fetch this URL (with --out): %s", to, req.URL)
+			}
+			*req = *req.WithContext(withDecision(ctx, dec))
 			return nil
 		},
 	}

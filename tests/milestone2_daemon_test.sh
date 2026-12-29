@@ -535,6 +535,10 @@ flog = web_get("/api/fetch-log")
 assert isinstance(flog, list) and flog and flog[0]["sha256"] == "cd" * 32 and flog[0]["task"] == "task-9999-test" \
     and flog[-1]["sha256"] == "ef" * 32 and "task" not in flog[-1], f"fetch-log: {flog}"
 assert secret_val not in json.dumps(flog), "secret in fetch-log"
+c = UnixConn(sys.argv[6]); c.request("GET", "/v1/fetch-log"); oplog = json.loads(c.getresponse().read()); c.close()
+assert oplog == flog, f"operator fetch-log differs from the Web API: {oplog}"
+c = UnixConn(worker_sock); c.request("GET", "/v1/fetch-log"); rr = c.getresponse(); rr.read(); c.close()
+assert rr.status == 403, f"fetch-log on the worker socket: {rr.status}"
 fpol = web_get("/api/fetch-policy")
 assert fpol["mode"] == "sources" and isinstance(fpol["source_hosts"], list) and fpol["max_bytes"] > 0, f"fetch-policy: {fpol}"
 

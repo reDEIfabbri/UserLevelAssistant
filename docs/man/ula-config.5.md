@@ -80,6 +80,9 @@ Both follow the rules below. Only GET and HEAD requests are allowed, plus CONNEC
     **"any"**
     :   Any public host.
 
+**ask_unlisted** = *bool*
+:   Only with **mode** = **"any"**. If **true**, every **ula-fetch** download from a host that is not in **allowed_hosts** waits for the operator's approval, whatever the **approval_policy**. Nothing is sent to the host before that. An approval is for one download from one host: a redirect to another unlisted host is refused, and the assistant can ask for the new address. Package managers are not affected, because installing packages always asks. Default **false**. Any value other than **true** or **false** is an error.
+
 **allowed_hosts** = \[*hosts*\]
 :   Exact host names, **"\*.example.com"** for all subdomains of *example.com* (not *example.com* itself), or IP addresses. A host listed here may also resolve to a private address, for internal mirrors. If a mirror redirects to a CDN, list the CDN too. Default **[]**.
 

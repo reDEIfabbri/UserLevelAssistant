@@ -115,6 +115,19 @@ This is the default.
 Any public host.
 .RE
 .TP
+\f[B]ask_unlisted\f[R] = \f[I]bool\f[R]
+Only with \f[B]mode\f[R] = \f[B]\(dqany\(dq\f[R].
+If \f[B]true\f[R], every \f[B]ula\-fetch\f[R] download from a host that
+is not in \f[B]allowed_hosts\f[R] waits for the operator\(aqs approval,
+whatever the \f[B]approval_policy\f[R].
+Nothing is sent to the host before that.
+An approval is for one download from one host: a redirect to another
+unlisted host is refused, and the assistant can ask for the new address.
+Package managers are not affected, because installing packages always
+asks.
+Default \f[B]false\f[R].
+Any value other than \f[B]true\f[R] or \f[B]false\f[R] is an error.
+.TP
 \f[B]allowed_hosts\f[R] = [\f[I]hosts\f[R]]
 Exact host names, \f[B]\(dq*.example.com\(dq\f[R] for all subdomains of
 \f[I]example.com\f[R] (not \f[I]example.com\f[R] itself), or IP

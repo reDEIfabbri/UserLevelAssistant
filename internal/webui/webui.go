@@ -580,6 +580,7 @@ type FetchPolicyView struct {
 	AllowPlainHTTP bool     `json:"allow_plain_http"`
 	MaxBytes       int64    `json:"max_bytes"`
 	PackageProxy   bool     `json:"package_proxy"`
+	AskUnlisted    bool     `json:"ask_unlisted"` // mode "any": hosts outside allowed_hosts need approval
 	SourceHosts    []string `json:"source_hosts"`
 }
 

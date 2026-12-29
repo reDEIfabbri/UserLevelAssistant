@@ -34,15 +34,16 @@ func main() {
 	}
 
 	specs := map[string]cmdSpec{
-		"ask":      {"wait": false},
-		"status":   {},
-		"logs":     {"f": false, "follow": false},
-		"approve":  {"deny": false, "reason": true},
-		"rollback": {},
-		"export":   {"out": true},
-		"pref":     {},
-		"token":    {},
-		"doctor":   {"v": false, "verbose": false},
+		"ask":       {"wait": false},
+		"status":    {},
+		"logs":      {"f": false, "follow": false},
+		"fetch-log": {"n": true},
+		"approve":   {"deny": false, "reason": true},
+		"rollback":  {},
+		"export":    {"out": true},
+		"pref":      {},
+		"token":     {},
+		"doctor":    {"v": false, "verbose": false},
 		// secret and auth parse their own options (see cmdSecret, cmdAuth).
 	}
 	pa, err := parseArgs(os.Args[1:], specs)
@@ -74,6 +75,8 @@ func main() {
 		cmdStatus(client, rest, jsonOut)
 	case "logs":
 		cmdLogs(client, rest, pa.has("f") || pa.has("follow"), jsonOut)
+	case "fetch-log":
+		cmdFetchLog(client, rest, pa.flags, jsonOut)
 	case "approve":
 		cmdApprove(client, rest, pa.has("deny"), pa.flags["reason"], jsonOut)
 	case "rollback":
@@ -103,6 +106,7 @@ Commands:
   ask [--wait] "<goal>"              Submit task to ulad
   status [<task-id>]                 Show daemon status and tasks, or one task
   logs [-f] <task-id>                Show scrubbed session log (-f: follow until done)
+  fetch-log [-n <count>] [<task-id>] Show files downloaded with ula-fetch, newest first
   approve [--deny [--reason <text>]] <task-id>
                                      Approve or deny a pending action; with a
                                      reason the assistant makes another plan
@@ -262,6 +266,48 @@ func cmdLogs(client *http.Client, args []string, follow, jsonOut bool) {
 			return
 		}
 		time.Sleep(time.Second)
+	}
+}
+
+// cmdFetchLog lists ula-fetch downloads, newest first. ulad returns the newest
+// 500, so a task whose downloads are all older shows none.
+func cmdFetchLog(client *http.Client, args []string, flags map[string]string, jsonOut bool) {
+	const usage = "usage: ula fetch-log [-n <count>] [<task-id>]"
+	if len(args) > 1 {
+		usagef(usage)
+	}
+	limit := 20
+	if v, ok := flags["n"]; ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			usagef(usage)
+		}
+		limit = n
+	}
+	var all []webui.FetchLogEntry
+	if err := json.Unmarshal(doJSON(client, http.MethodGet, "http://unix/v1/fetch-log", nil), &all); err != nil {
+		fatalf("fetch-log: %v", err)
+	}
+	shown := []webui.FetchLogEntry{}
+	for _, e := range all {
+		if len(shown) < limit && (len(args) == 0 || e.Task == args[0]) {
+			shown = append(shown, e)
+		}
+	}
+	if jsonOut {
+		b, _ := json.Marshal(shown)
+		fmt.Println(string(b))
+		return
+	}
+	if len(shown) == 0 {
+		fmt.Println("No downloads found.")
+	}
+	for _, e := range shown {
+		task := e.Task
+		if task == "" {
+			task = "-"
+		}
+		fmt.Printf("%s task=%s sha256=%s url=%s\n", e.Time, task, e.SHA256, e.URL)
 	}
 }
 
