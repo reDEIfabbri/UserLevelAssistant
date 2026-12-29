@@ -58,3 +58,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T46 | done | desk 141bf94 | dashboard | - | - | Pin ula-dashboard `8a32bd4` (D14): deny an action with a reason |
 | T47 | open | - | dashboard | - | - | CI in the ula-dashboard repository: type check, tests and build on every pull request |
 | T48 | open | - | ci | - | - | `scripts/task done` refuses a commit that changes only `TODO.md` (T31 was closed with its claim commit) |
+| T49 | open | - | daemon | - | - | One Go table for the facts of each helper (tier, capabilities, approval rule, replay); `ulad`, `ula doctor` and the replay code read it. Tests show that approvals do not change. Changes approval code: the operator reviews it |
