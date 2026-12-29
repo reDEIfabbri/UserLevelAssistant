@@ -593,6 +593,14 @@ if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/
 else
     fail "ula-power-thermal" "${PT_OUT:-could not compile tests/c/power_thermal.c}"
 fi
+UC_BIN="$WORK_DIR/usb_ctl"
+mkdir -p "$WORK_DIR/usb_sys"
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/usb_ctl.c" \
+        "$ROOT_DIR/helpers/common/ula_sandbox.c" -o "$UC_BIN" -lm -ldl && UC_OUT="$("$UC_BIN" "$WORK_DIR/usb_sys" 2>&1)"; then
+    pass "ula-usb-ctl: input devices, hubs, blocked devices, Bluetooth keyboards and unchecked disks refused; one ioctl allowed"
+else
+    fail "ula-usb-ctl" "${UC_OUT:-could not compile tests/c/usb_ctl.c}"
+fi
 PV_BIN="$WORK_DIR/pkg_verify"
 if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_verify.c" \
         "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_tool}.c -o "$PV_BIN" -lm -ldl && PV_OUT="$("$PV_BIN" 2>&1)"; then

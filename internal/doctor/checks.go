@@ -315,6 +315,7 @@ var helperSetup = map[string]helper{
 	"ula-dmi-acpi":       {caps: "cap_dac_read_search=p"},
 	"ula-crash-irq-diag": {caps: "cap_dac_read_search=p"},
 	"ula-power-thermal":  {caps: "cap_dac_override=p"},
+	"ula-usb-ctl":        {caps: "cap_dac_override=p"},
 	"ula-journal":        {group: "systemd-journal"},
 	"ula-uinput":         {group: "ula-uinput"},
 	"ula-etc-snapshot":   {root: true}, "ula-etc-patch": {root: true}, "ula-pkg-install": {root: true},

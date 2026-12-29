@@ -80,7 +80,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | **B2: Services & Journal** | `ula-svc` | `root:ula` `0750` | System D-Bus + Polkit denylist | [ula-svc.md](02_tier_b/ula-svc.md) |
 | **B3: Board, ACPI, USB & Power** | `ula-pci-diag` | `root:ula` `0750` | `cap_sys_admin=ep`, effective only while opening (RO config space) | [ula-pci-diag.md](02_tier_b/ula-pci-diag.md) |
 | **B3: Board, ACPI, USB & Power** | `ula-dmi-acpi` | `root:ula` `0750` | `cap_dac_read_search=p`, effective only while the DMI/ACPI tables are copied into memory | [ula-dmi-acpi.md](02_tier_b/ula-dmi-acpi.md) |
-| **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `root:ula` `0750` | *(not implemented)* `cap_dac_override=ep` (USB reset/rebind) | [ula-usb-ctl.md](02_tier_b/ula-usb-ctl.md) |
+| **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `root:ula` `0750` | `cap_dac_override=p`, effective only while the files of one action on one checked device are opened | [ula-usb-ctl.md](02_tier_b/ula-usb-ctl.md) |
 | **B3: Board, ACPI, USB & Power** | `ula-power-thermal` | `root:ula` `0750` | `cap_dac_override=p`, effective only while the files of one setting are opened | [ula-power-thermal.md](02_tier_b/ula-power-thermal.md) |
 | **B3: Board, ACPI, USB & Power** | `ula-gpu-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep` (DRM debugfs RO) | [ula-gpu-diag.md](02_tier_b/ula-gpu-diag.md) |
 | **B3: Board, ACPI, USB & Power** | `ula-kmod` | `root:root` `0700` | *(not implemented)* Tier C via `ula-tierc-broker`, always asks; keeps only `CAP_SYS_MODULE` (`/lib/modules` only) | [ula-kmod.md](02_tier_b/ula-kmod.md) |

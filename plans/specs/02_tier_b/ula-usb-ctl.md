@@ -13,50 +13,59 @@
 
 ## 2. Purpose & Single Responsibility
 
-Recovers hung USB Wi-Fi/Bluetooth dongles, USB audio DACs, serial adapters, and DVB/SDR tuners on older USB 2.0/3.0 host controllers by issuing `USBDEVFS_RESET`, toggling USB autosuspend (`/sys/bus/usb/devices/*/power/control`), and triggering driver `unbind`/`bind` without `UID 0`.
+Lists USB devices and recovers hung ones (Wi-Fi/Bluetooth dongles, sound cards, serial adapters, DVB/SDR tuners) by `USBDEVFS_RESET`, autosuspend (`power/control`) or driver `unbind`/`bind`, without `UID 0`. It must never cut off the operator's keyboard or a disk in use.
 
 ## 3. Privilege & Kernel Self-Confinement Contract
 
-- **Capability**: `cap_dac_override=ep` (drops all other capabilities).
-- **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Read-only `/sys/bus/usb/devices` and `/proc/mounts` for the checks; write access only through **single-file rules added after the checks pass**: the one validated `/dev/bus/usb/BBB/DDD` node (reset), that device's `power/control` (autosuspend), or `/sys/bus/usb/drivers/<driver>/{bind,unbind}` for a validated driver. With `CAP_DAC_OVERRIDE`, a directory-wide rule would let the helper de-authorize or unbind any device, including the operator's keyboard, so the HID protection would only be a code check.
-- **Driver and class denylist (before any rule is added)**: `usbhid`, `hid-generic`, `usbkbd`, `usbmouse`, `hub` and `usb` (the core device driver) are refused for `rebind`; class `0x03` (HID) and `0x09` (hub: a reset or unbind cuts off every downstream device, keyboards included) are refused for `reset`/`rebind`/`authorized`. Note: `unbind` takes an interface name, so a non-HID driver's `unbind` file cannot detach a HID interface (that interface is bound to `usbhid`).
-- **`seccomp-bpf` Policy**: Blocks `execve`, all network socket creation, and allows `ioctl` only with `USBDEVFS_RESET` (request number checked).
+- **Capability**: `cap_dac_override=p` (permitted, not effective); measured as sufficient for the device node (`root:root 0664`), `power/control` (`0644`), `bind`/`unbind` (`0200`) and the exclusive open of a disk. `list` drops it first.
+- **Order of an action**: 1. checks without the capability; 2. Landlock: read-only `/sys/bus`, `/sys/devices`, `/sys/block`, write access only to the files of this action, read access to the device's own disks; 3. the capability is effective while these are opened, then dropped for good; 4. the checks again, and the device must still be the same; 5. the action.
+- **`seccomp-bpf` Policy**: the only `ioctl` is `USBDEVFS_RESET`; `execve`, sockets, `ptrace`, mounts and modules are blocked. `list` cannot open anything for writing.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
 ```text
 ula-usb-ctl list
-ula-usb-ctl reset <bus:dev>
+ula-usb-ctl reset <bus:dev | bus-port>
 ula-usb-ctl autosuspend <bus-port> <on|auto>
 ula-usb-ctl rebind <bus-port> <driver>
 ```
 
-- Validates `<bus:dev>` as `^[0-9]{3}:[0-9]{3}$` and `<bus-port>` as `^[0-9]+-[0-9]+(\.[0-9]+)*$`.
+- `<bus:dev>` is `^[0-9]{3}:[0-9]{3}$`, `<bus-port>` is `^[0-9]+-[0-9]+(\.[0-9]+)*$` (root hubs have none), a driver name has only letters, digits, `_` and `-`.
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
-- **USB HID Protection**: Inspects every interface `bInterfaceClass` under `<bus-port>:*/bInterfaceClass` before acting; **hard-blocks** `0x03` (USB HID keyboards, mice, touchscreens) and `0x09` hubs, and the Landlock rules cover only the checked device so `ula` can never reset or disrupt the human operator's physical input devices.
-- **Mounted Mass-Storage Protection**: Hard-blocks `0x08` (USB mass storage) whenever any partition on that USB target is currently mounted in `/proc/mounts` (prevents filesystem corruption).
-- **No Raw URB Bulk/Control Sniffing**: Only issues `USBDEVFS_RESET` (never `USBDEVFS_SUBMITURB` to read/snoop device traffic).
+Refused with exit `3`, for every action:
+
+- **Hubs**: class `0x09`, or a device with ports.
+- **Input devices**: an interface of class `0x03`, or an entry of `/sys/bus/hid/devices` below the device (receivers with their own driver). A sound card or headset with volume keys counts too.
+- **Bluetooth adapters** while any Bluetooth input device is connected. Bluetooth LE keyboards are not below their adapter in sysfs (`uhid`), so one protects every adapter.
+- **Devices without interfaces**: blocked by the system (USBGuard, `authorized=0`) or not configured. Nobody can tell what they are.
+- **`usbfs`**: another program drives the device.
+- **Disks in use**: every disk below the device is opened with `O_EXCL`. This finds mounts in other mount namespaces, LVM, RAID, encryption and swap, which `/proc/mounts` does not show, and nothing can start to use the disk before the action is done. If the check fails for another reason, the disk counts as in use. Only `autosuspend on` is allowed then; it does no harm.
+- **Drivers** `usbhid`, `hid-generic`, `usbkbd`, `usbmouse`, `hub`, `usb`, `usbfs` for `rebind`. The kernel binds a driver only to devices it supports; `new_id` is not writable.
+
+No other USB transfers (`USBDEVFS_SUBMITURB`, `USBDEVFS_CONTROL`), so traffic cannot be read or sent.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
-- **Output**: `USB_OK action=autosuspend dev=1-4 control=on`
-- **Replay**: Verified `autosuspend <bus-port> on` emits a persistent `udev` rule suggestion or kernel quirk note (`usbcore.autosuspend=-1` / `ATTR{power/control}="on"` via `ula-etc-patch`) into `reproduce.sh`.
-- **Exit Codes**: `0` OK, `1` USB ioctl/sysfs write failed, `2` invalid bus/port syntax, `3` HID or mounted storage device blocked, `4` target USB node missing.
+- **`list`**: `USB 1-4 dev=001:005 id=0bda:8153 name="Realtek USB 10/100/1000 LAN" speed=5000M autosuspend=auto power=active drivers=vendor:r8152`, with `disks=` and `protected="<reason>"` where they apply. Names come from the device and are cleaned; serial numbers are never printed.
+- **Actions**: `USB_OK action=autosuspend dev=1-4 old=auto control=on until=unplugged or reboot`, then `undo: ...`.
+- **Replay**: not added to `reproduce.sh`; ports differ between machines. To keep `autosuspend on`, `ula` writes a udev rule with `ula-etc-patch`, which needs approval and is replayed.
+- **Approval**: none, like other runtime Tier B changes.
+- **Exit Codes**: `0` OK, `1` the kernel refused or the device changed meanwhile, `2` invalid syntax, `3` protected device or driver, `4` no such device.
 
 ## 7. Cross-Platform PAL Mapping
 
 | OS | Equivalent Mechanism |
 | :--- | :--- |
-| **Linux** | `/usr/local/libexec/ula/ula-usb-ctl` (`cap_dac_override=ep` + Landlock `/dev/bus/usb` & `/sys/bus/usb`) |
+| **Linux** | `/usr/local/libexec/ula/ula-usb-ctl` (`cap_dac_override=p` + Landlock single-file rules) |
 | **FreeBSD / OpenBSD** | `doas` rule pinned to the `ula-usb-ctl` helper (`cmd /usr/local/libexec/ula/ula-usb-ctl`), which validates the `ugenX.Y` node (refusing `ukbd`/`ums` HID nodes) and enters Capsicum / `pledge`+`unveil` before acting; never a raw-binary rule and runs only `usbconfig reset` / `power_on` |
 | **macOS** | Broker verb `usb-reset` (`ula-tierc-broker`, root, no approval; fixed argv, output parsed and capped like Linux): `IOUSBHostDevice` reset of a device named by location ID; refuses HID devices and disks with mounted volumes (resetting needs root) |
 | **Windows** | `ulad-svc` verb `usb-restart` (LocalSystem; no approval, like Linux Tier B; needs administrator rights that no narrower account can hold, see `plans/CROSS_PLATFORM_PLAN.md` §4.9): PnP restart (`DIF_PROPERTYCHANGE`) of a device named by instance ID; refuses keyboard/mouse/HID classes and disks with mounted volumes |
 
 ## 8. Verification & Security Test Cases
 
-1. **USB HID Block Test**: Run `ula-usb-ctl reset` or `rebind` targeting an attached physical USB keyboard (`bInterfaceClass == 03`); verify immediate exit `3` with zero USB reset sent.
-2. **Mounted USB Drive Block Test**: Mount a USB flash drive (`/dev/sdb1`) and invoke `ula-usb-ctl rebind` on its bus-port; verify exit `3`.
-3. **USB DAC Autosuspend Test**: Toggle `autosuspend 1-4 on` on a USB audio DAC (`0x01`); confirm `/sys/bus/usb/devices/1-4/power/control` changes to `on`.
+1. `tests/c/usb_ctl.c` (made-up sysfs): every protected kind, names and serial numbers, a disk that cannot be checked, only the files of the action writable, only one ioctl.
+2. `tests/milestone1_helpers_test.sh`: syntax, denied drivers.
+3. VM with emulated devices (keyboard, tablet, hub, disk, sound card) as `ula`: all actions; refusals for input devices, hubs, a disk that is mounted, mounted in another namespace, swap, below device mapper, or has a mounted partition, a de-authorized device, and one held through `usbfs`.
+4. Not tested: physical devices, a device that is really hung, a real Bluetooth keyboard.

@@ -46,7 +46,7 @@ assert_exit() {
 echo "=== 1. Binary Presence & Non-Empty Check (30 Helpers) ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit
-    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-fw-diag ula-journal ula-svc ula-uinput
+    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-fw-diag ula-journal ula-svc ula-uinput
     ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck
 )
 for h in "${HELPERS[@]}"; do
@@ -283,6 +283,14 @@ assert_exit 2 "ula-power-thermal needs a mode" "$PT"
 assert_exit 2 "ula-power-thermal: no other governors" "$PT" --governor userspace
 assert_exit 2 "ula-power-thermal: a path is not a policy" "$PT" --aspm ../../../etc/shadow
 assert_exit 2 "ula-power-thermal has no register access" "$PT" --msr 0x1b1
+UC="$BIN_DIR/ula-usb-ctl"
+assert_exit 2 "ula-usb-ctl needs an action" "$UC"
+assert_exit 2 "ula-usb-ctl: a path is not a device" "$UC" reset ../../block/sda
+assert_exit 2 "ula-usb-ctl: root hubs have no port" "$UC" autosuspend usb1 auto
+assert_exit 2 "ula-usb-ctl: a path is not a driver" "$UC" rebind 1-1 ../hub
+assert_exit 3 "ula-usb-ctl never rebinds keyboards" "$UC" rebind 1-1 usbhid
+assert_exit 3 "ula-usb-ctl never rebinds hubs" "$UC" rebind 1-1 hub
+assert_exit 4 "ula-usb-ctl: no such device" "$UC" reset 250-9
 
 assert_exit 3 "ula-pci-diag rejects /dev/mem" "$BIN_DIR/ula-pci-diag" --device /dev/mem
 assert_exit 2 "ula-pci-diag rejects invalid BDF" "$BIN_DIR/ula-pci-diag" --device bad_bdf
