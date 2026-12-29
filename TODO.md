@@ -25,7 +25,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T13 | done | laptop a0c6d1d | helper | vm | - | `ula-gpu-diag` |
 | T14 | open | - | helper | vm hw | - | `ula-bt-ctl` |
 | T15 | open | - | helper | vm hw | - | `ula-av-diag` |
-| T16 | open | - | helper | vm | - | `ula-rt-test` |
+| T16 | doing | laptop 2026-12-30 | helper | vm | - | `ula-rt-test` |
 | T17 | done | desk 7da7cbe | core | - | - | `ulad` writes `/run/ula/time-hint` from the `Date` header of verified LLM responses |
 | T18 | open | - | helper | vm | T17 | `ula-time-ctl`; access to the RTC node differs between distributions, so measure first |
 | T19 | open | - | test | vm | - | `ula-fs-diag`: test NTFS, F2FS, ZFS, squashfs, ISO and BitLocker images |
