@@ -53,3 +53,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T41 | open | - | later | operator | - | Compatibility: cloud VMs, Proxmox VE, Kubernetes pods, LXC |
 | T42 | done | laptop 827da35 | test | - | - | Flaky `cmd/ulad` task tests: the temporary directory is deleted while `ulad` still saves the finished task |
 | T43 | done | laptop 6c215a5 | ci | - | - | CI review: race detector, memory checks for the C helpers, script lint, time limits, clearer failures |
+| T44 | open | - | docs | - | - | Show the board as a GitHub Project: `scripts/project_sync.py` copies `TODO.md` to it (one way) after every `scripts/task` change |
