@@ -69,7 +69,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 ### C. Tier B Zero-Root Scoped Helpers (`02_tier_b/`) — 22 Tier B Binaries Across 6 Domains (+ 2 Tier C)
 *(Installed in `/usr/local/libexec/ula/`, zero `UID 0`, `PR_SET_NO_NEW_PRIVS` + Landlock LSM + `seccomp-bpf`)*
 
-`ula-kmod` (B3) and `ula-mount-ctl` (B5) keep their specs in `02_tier_b/` so each domain is complete, but both are Tier C helpers run by `ula-tierc-broker` and count toward section D (9 A + 22 B + 8 C = 39).
+`ula-kmod` (B3) and `ula-mount-ctl` (B5) keep their specs in `02_tier_b/` so each domain is complete, but both are Tier C helpers run by `ula-tierc-broker` and count toward section D (9 A + 22 B + 9 C = 40).
 
 | Domain | Binary | Owner & Mode | Capability / Mechanism | Spec |
 | :--- | :--- | :--- | :--- | :--- |
@@ -83,7 +83,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `root:ula` `0750` | `cap_dac_override=p`, effective only while the files of one action on one checked device are opened | [ula-usb-ctl.md](02_tier_b/ula-usb-ctl.md) |
 | **B3: Board, ACPI, USB & Power** | `ula-power-thermal` | `root:ula` `0750` | `cap_dac_override=p`, effective only while the files of one setting are opened | [ula-power-thermal.md](02_tier_b/ula-power-thermal.md) |
 | **B3: Board, ACPI, USB & Power** | `ula-gpu-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep` (DRM debugfs RO) | [ula-gpu-diag.md](02_tier_b/ula-gpu-diag.md) |
-| **B3: Board, ACPI, USB & Power** | `ula-kmod` | `root:root` `0700` | *(not implemented)* Tier C via `ula-tierc-broker`, always asks; keeps only `CAP_SYS_MODULE` (`/lib/modules` only) | [ula-kmod.md](02_tier_b/ula-kmod.md) |
+| **B3: Board, ACPI, USB & Power** | `ula-kmod` | `root:root` `0700` | Tier C via `ula-tierc-broker`, always asks; keeps only `CAP_SYS_MODULE` (`/lib/modules` only) | [ula-kmod.md](02_tier_b/ula-kmod.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-net-diag` | `root:ula` `0750` | `cap_net_raw=ep,cap_net_bind_service=ep` | [ula-net-diag.md](02_tier_b/ula-net-diag.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-net-ctl` | `root:ula` `0750` | `cap_net_admin=ep` (netfilter blocked) | [ula-net-ctl.md](02_tier_b/ula-net-ctl.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-sock-diag` | `root:ula` `0750` | `cap_sys_ptrace,cap_dac_read_search=ep`, effective only in a directory-only scanner child | [ula-sock-diag.md](02_tier_b/ula-sock-diag.md) |
@@ -110,7 +110,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ula-fw-install` | Inspected, SHA-256-pinned firmware install into `/lib/firmware/updates/`, with provenance and rollback | [ula-fw-install.md](03_tier_c/ula-fw-install.md) |
 | `ula-cert-op` | Root-side TLS/SSH/WireGuard keypair generator returning public key / fingerprint only | [ula-cert-op.md](03_tier_c/ula-cert-op.md) |
 | `ula-fsck` | Check/repair an unmounted ext, XFS or FAT file system with the confined stock tool (repair always asks) | [ula-fsck.md](03_tier_c/ula-fsck.md) |
-| `ula-kmod` | Load/reload installed kernel modules with parameters (always asks the operator) | [ula-kmod.md](02_tier_b/ula-kmod.md) |
+| `ula-kmod` | Load/unload/reload installed kernel modules with parameters (always asks the operator) | [ula-kmod.md](02_tier_b/ula-kmod.md) |
 | `ula-mount-ctl` | Read-only `.iso`/image/USB mounts under `/run/ula/mounts/<name>` | [ula-mount-ctl.md](02_tier_b/ula-mount-ctl.md) |
 
 ### E. System Configurations & Deployment Targets (`04_system_and_deploy/`) — 2 Specs

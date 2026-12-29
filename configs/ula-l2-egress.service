@@ -1,11 +1,16 @@
 # /etc/systemd/system/ula-l2-egress.service
 # Reloads the link-layer egress table so it covers network interfaces that
 # appeared after ula-worker started (USB Wi-Fi, docks). Started by udev
-# (90-ula.rules: SYSTEMD_WANTS on every new "net" device).
+# (90-ula.rules: restarted for every new or renamed network interface, so that
+# the last run always sees them all).
 [Unit]
 Description=ULA link-layer egress rules for new network interfaces
 ConditionPathExists=/etc/ula/l2-egress.nft.in
+# Many interfaces may appear at once (containers); none may be left out.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/libexec/ula/ula-l2-egress
+# Replaced by a newer run; nft loads the table completely or not at all.
+SuccessExitStatus=SIGTERM

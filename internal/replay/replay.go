@@ -535,6 +535,8 @@ func isReplayableEntry(e AuditEntry) bool {
 		return len(e.Args) > 0 && e.Args[0] == "commit"
 	case "ula-pkg-install", "ula-svc", "ula-net-ctl", "ula-gui":
 		return true
+	case "ula-kmod":
+		return !hasFlag(e.Args, "--dry-run")
 	case "ula-pkg-local", "ula-fw-install":
 		return len(e.Args) > 0 && e.Args[0] == "install"
 	case "ula-cert-op":

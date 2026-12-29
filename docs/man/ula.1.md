@@ -201,7 +201,7 @@ The **approval_policy** preference (initial value taken from **ula-config**(5)) 
 :   Package installation only (**ula-pkg-install**, **ula-pkg-local**), and the actions that are always asked.
 
 **auto**
-:   Do not ask, except for installing packages (**ula-pkg-install install**, **ula-pkg-local**) and firmware (**ula-fw-install**) for loading kernel modules (**ula-kmod**) and for repairing file systems (**ula-fsck repair**), which always wait for approval. Use only on disposable machines.
+:   Do not ask, except for installing packages (**ula-pkg-install install**, **ula-pkg-local**) and firmware (**ula-fw-install**), for loading and unloading kernel modules (**ula-kmod**) and for repairing file systems (**ula-fsck repair**), which always wait for approval. Use only on disposable machines.
 
 Independently of this preference, **ask_unlisted** in the **[fetch]** section of **ula-config**(5) makes downloads from unlisted hosts wait for approval.
 

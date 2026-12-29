@@ -73,6 +73,27 @@ UNDO file with every overwritten block in /var/lib/ula-fsck (free_mib=16201)
 
 ULA does not delete the saved files. Remove them yourself, as root, when you no longer need them.
 
+## Loading and unloading drivers
+
+Kernel modules (drivers) run with full control over the computer, so loading, unloading and reloading one always asks. The request shows everything that goes and comes, and which connections drop:
+
+```text
+ula-kmod reload iwlwifi power_save=0
+
+KMOD_PLAN action=reload module=iwlwifi loaded=yes params="power_save=0"
+UNLOAD iwlmvm iwlwifi
+LOAD iwlwifi
+LOAD AGAIN iwlmvm
+FILE /lib/modules/6.12.122+deb13-amd64/kernel/drivers/net/wireless/intel/iwlwifi/iwlwifi.ko.xz
+WARN iwlmvm drives the network interface wlan0 (up): its connections drop
+UNTIL the next boot; nothing is written to the disk
+```
+
+- **If you are connected over that interface, or ULA uses a cloud model over it, the connection is gone for a moment,** and for good if the driver does not come back.
+- Only modules installed for the running kernel can be loaded. `NOTE ... not part of the distribution's kernel package` means a third-party driver.
+- Drivers of disks, keyboards, mice and the power button are never unloaded, and a module you turned off with an `install` line in `/etc/modprobe.d` is not loaded.
+- If the kernel refuses the new parameters, the driver is loaded again without them.
+
 ## Changes to /etc
 
 When the assistant wants to change a file in `/etc` (a Wi-Fi profile, a module option, a sysctl, a package mirror), ULA first previews the change itself, without writing anything, and puts the result under the command in the approval request:

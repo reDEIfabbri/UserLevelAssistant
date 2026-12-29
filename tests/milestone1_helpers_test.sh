@@ -47,7 +47,7 @@ echo "=== 1. Binary Presence & Non-Empty Check (30 Helpers) ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit
     ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-fw-diag ula-journal ula-svc ula-uinput
-    ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck
+    ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod
 )
 for h in "${HELPERS[@]}"; do
     if test -x "$BIN_DIR/$h"; then
@@ -847,6 +847,11 @@ if [ "$(id -u)" -ne 0 ] && command -v mkfs.ext4 e2undo debugfs >/dev/null 2>&1; 
 else
     echo "SKIP: ula-fsck image tests (needs e2fsprogs, non-root)"
 fi
+assert_exit 3 "ula-kmod takes no file" "$BIN_DIR/ula-kmod" load /tmp/evil.ko
+assert_exit 2 "ula-kmod: a parameter is one word without a path" "$BIN_DIR/ula-kmod" load dummy a=/etc/passwd
+assert_exit 2 "ula-kmod unload takes no parameters" "$BIN_DIR/ula-kmod" unload dummy a=1
+assert_exit 2 "ula-kmod has no force option" "$BIN_DIR/ula-kmod" unload --force dummy
+if [[ "$(id -u)" != 0 ]]; then assert_exit 4 "ula-kmod does nothing without root" "$BIN_DIR/ula-kmod" load dummy; fi
 assert_exit 4 "ula-fsck does nothing without root" env -u ULA_TEST_FSCK_DIR "$FK" check /dev/sdzz99
 
 echo "=== MILESTONE 1 VERIFICATION SUMMARY: PASS=$PASS FAIL=$FAIL ==="

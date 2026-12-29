@@ -149,7 +149,7 @@ is_service_account() {
 # A repair or package installation must not be cut off half-way.
 check_root_jobs() {
     [ "$DRY_RUN" -eq 0 ] || return 0
-    for job in ula-fsck ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-etc-patch ula-etc-snapsho; do
+    for job in ula-fsck ula-kmod ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-etc-patch ula-etc-snapsho; do
         if pgrep -u 0 -x "$job" >/dev/null 2>&1; then
             echo "ERROR: a root job of ULA is still running ($job). Wait until it has finished, then try again. Nothing was removed.$1" >&2
             exit 1
@@ -356,7 +356,7 @@ if [ -z "$DESTDIR" ]; then
     run_cmd chown root:root "$LIBEXEC/ula-x11-session" "$LIBEXEC/ula-x11-panel.py" "$LIBEXEC/ula-l2-egress"
     # Tier C helpers run only through ula-tierc-broker (root, ulad-only):
     # UID ula must not be able to execute them at all.
-    for tierc in ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck; do
+    for tierc in ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod; do
         if [ "$DRY_RUN" -eq 1 ] || [ -e "$LIBEXEC/$tierc" ]; then
             run_cmd chown root:root "$LIBEXEC/$tierc"
             run_cmd chmod 0700 "$LIBEXEC/$tierc"

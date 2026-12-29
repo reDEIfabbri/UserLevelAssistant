@@ -98,6 +98,7 @@ var allowedHelpers = map[string]bool{
 	"ula-fw-install":     true,
 	"ula-cert-op":        true,
 	"ula-fsck":           true,
+	"ula-kmod":           true,
 	"ula-fetch":          true, // executed by ulad itself (internal/fetch), not a binary
 }
 
@@ -1886,6 +1887,15 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			// repair can be undone; a refused repair is not asked at all.
 			report, failRC := d.runHelper("ula-fsck", append([]string{"repair", "--dry-run"}, dec.Args[1:]...), rec.Dir())
 			if failRC != 0 {
+				preOut, preRC = report, failRC
+			} else {
+				approvalDetail = report
+			}
+		} else if toolBase == "ula-kmod" && !hasArg(dec.Args, "--dry-run") && len(dec.Args) > 0 {
+			// The operator sees every module that goes or comes and what it
+			// cuts off; what is refused or changes nothing is not asked at all.
+			report, failRC := d.runHelper("ula-kmod", append([]string{dec.Args[0], "--dry-run"}, dec.Args[1:]...), rec.Dir())
+			if failRC != 0 || !strings.HasPrefix(report, "KMOD_PLAN ") {
 				preOut, preRC = report, failRC
 			} else {
 				approvalDetail = report

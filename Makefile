@@ -50,7 +50,8 @@ TIER_C_BINS := \
 	$(BUILD_DIR)/ula-pkg-local \
 	$(BUILD_DIR)/ula-fw-install \
 	$(BUILD_DIR)/ula-cert-op \
-	$(BUILD_DIR)/ula-fsck
+	$(BUILD_DIR)/ula-fsck \
+	$(BUILD_DIR)/ula-kmod
 
 ALL_HELPERS := $(TIER_A_BINS) $(TIER_B_BINS) $(TIER_C_BINS)
 
