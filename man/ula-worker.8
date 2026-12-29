@@ -28,11 +28,12 @@ Only a fixed list of helpers can be run: the read\-only diagnostics
 (\f[B]ula\-see\f[R], \f[B]ula\-hw\-probe\f[R], \f[B]ula\-dmesg\f[R],
 \f[B]ula\-smart\-diag\f[R], \f[B]ula\-fs\-diag\f[R],
 \f[B]ula\-proc\-diag\f[R], \f[B]ula\-dmi\-acpi\f[R],
-\f[B]ula\-journal\f[R], \f[B]ula\-net\-diag\f[R],
-\f[B]ula\-pkg\-verify\f[R], \f[B]ula\-sec\-audit\f[R], ...), the GUI
-helpers (\f[B]ula\-gui\f[R], \f[B]ula\-launch\f[R],
-\f[B]ula\-uinput\f[R]) and a few capability\-scoped helpers
-(\f[B]ula\-net\-ctl\f[R], \f[B]ula\-svc\f[R], ...).
+\f[B]ula\-crash\-irq\-diag\f[R], \f[B]ula\-journal\f[R],
+\f[B]ula\-net\-diag\f[R], \f[B]ula\-pkg\-verify\f[R],
+\f[B]ula\-sec\-audit\f[R], ...), the GUI helpers (\f[B]ula\-gui\f[R],
+\f[B]ula\-launch\f[R], \f[B]ula\-uinput\f[R]) and a few
+capability\-scoped helpers (\f[B]ula\-net\-ctl\f[R], \f[B]ula\-svc\f[R],
+\&...).
 A request for any other name, or for a path, is answered with
 \f[B]POLICY_DENY\f[R] and exit code 3.
 Root helpers (Tier C) are not run here with privileges; \f[B]ulad\f[R]

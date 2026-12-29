@@ -41,10 +41,10 @@ assert_exit() {
     fi
 }
 
-echo "=== 1. Binary Presence & Non-Empty Check (29 Helpers) ==="
+echo "=== 1. Binary Presence & Non-Empty Check (30 Helpers) ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit
-    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-fw-diag ula-journal ula-svc ula-uinput
+    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-fw-diag ula-journal ula-svc ula-uinput
     ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck
 )
 for h in "${HELPERS[@]}"; do
@@ -268,6 +268,14 @@ assert_exit 2 "ula-dmi-acpi: unknown part" "$DA" --dmi --serial
 assert_exit 2 "ula-dmi-acpi: not a table name" "$DA" --acpi-tables --summary facp
 assert_exit 3 "ula-dmi-acpi: a path is not a table" "$DA" --acpi-tables --summary ../../dmi/tables/DMI
 assert_exit 3 "ula-dmi-acpi keeps the Windows licence key" "$DA" --acpi-tables --summary MSDM
+
+CI="$BIN_DIR/ula-crash-irq-diag"
+assert_exit 2 "ula-crash-irq-diag needs a mode" "$CI"
+assert_exit 2 "ula-crash-irq-diag: not an interrupt number" "$CI" --irq ../1
+assert_exit 2 "ula-crash-irq-diag deletes nothing" "$CI" --pstore --clear
+assert_exit 3 "ula-crash-irq-diag: a path is not a record" "$CI" --pstore --id ../../../etc/shadow
+assert_exit 3 "ula-crash-irq-diag: no absolute paths" "$CI" --pstore --id /etc/shadow
+assert_exit 0 "ula-crash-irq-diag measures interrupts" "$CI" --irq --storms
 
 assert_exit 3 "ula-pci-diag rejects /dev/mem" "$BIN_DIR/ula-pci-diag" --device /dev/mem
 assert_exit 2 "ula-pci-diag rejects invalid BDF" "$BIN_DIR/ula-pci-diag" --device bad_bdf

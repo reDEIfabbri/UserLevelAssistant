@@ -139,7 +139,7 @@ These commands run natively without `sudo` or capabilities:
 | Domain | Binary | Path | Owner & Mode | Mechanism & Kernel Confinement | Single Purpose |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **B1: Kernel, Crash & Locks** | `ula-dmesg` | `/usr/local/libexec/ula/ula-dmesg` | `root:ula` `0750` | `cap_syslog=ep` + `seccomp-bpf` | Read kernel hardware ring buffer |
-| **B1: Kernel, Crash & Locks** | `ula-crash-irq-diag` | `/usr/local/libexec/ula/ula-crash-irq-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock RO (`pstore`, `edac`, `irq`) + `seccomp-bpf` | Read pstore panics, ECC DIMM errors, per-CPU IRQs |
+| **B1: Kernel, Crash & Locks** | `ula-crash-irq-diag` | `/usr/local/libexec/ula/ula-crash-irq-diag` | `root:ula` `0750` | `cap_dac_read_search=p`, effective only while crash records are copied into memory; other modes capability-free; Landlock RO | Read pstore panics, ECC DIMM errors, per-CPU IRQs |
 | **B1: Kernel, Crash & Locks** | `ula-proc-diag` | `/usr/local/libexec/ula/ula-proc-diag` | `root:ula` `0750` | `cap_sys_ptrace,cap_dac_read_search=p`, effective only in a directory-only scanner child (`--holders`); other modes capability-free | Lock owners and holders (`dpkg`/`pacman`/dev), `D`-state tasks, PSI |
 | **B2: Services & Journal** | `ula-journal` | `/usr/local/libexec/ula/ula-journal` | `root:systemd-journal` `2750` + ACL `u:ula:rx` | `setgid systemd-journal` + Landlock RO (`/var/log/journal`, `/run/log/journal`) | Filtered `--unit`/`--kernel`/`--boot` journal reader (blocks auth/human logs) |
 | **B2: Services & Journal** | `ula-svc` | `/usr/local/libexec/ula/ula-svc` | `root:ula` `0750` | System D-Bus `org.freedesktop.systemd1` + deny-by-default Polkit rule | Service lifecycle (`status`/`start`/`stop`/`restart`/`reload`) on polkit-allowlisted units only |
@@ -179,12 +179,12 @@ These commands run natively without `sudo` or capabilities:
   - Strips or masks raw kernel pointer addresses (`%pK`) and streams stdout through the Layer 3 DLP Scrubber; cannot read arbitrary files or inspect user processes.
 
 ##### 2. `/usr/local/libexec/ula/ula-crash-irq-diag`
-- **Capability & Confinement**: `cap_dac_read_search=ep` + Landlock RO (`/sys/fs/pstore`, `/var/lib/systemd/pstore`, `/sys/devices/system/edac`, `/sys/kernel/irq`, `/proc/interrupts`) + `seccomp-bpf`.
+- **Capability & Confinement**: File capability `cap_dac_read_search=p` (permitted, not effective). `--pstore` raises it after Landlock (only `/sys/fs/pstore`, `/var/lib/systemd/pstore` and the backend name) and `seccomp-bpf` are active, copies the records, and drops it for good before parsing. `--edac` and `--irq` read world-readable files without it.
 - **Purpose**: Inspects previous-boot pstore kernel panics, oopses, and Machine Check Exceptions (MCEs), DIMM slot ECC correctable/uncorrectable error counts, and per-CPU IRQ storm / MSI-X affinity state.
 - **Allowed Arguments**: `--pstore`, `--edac`, `--irq [num]`.
 - **Hardcoded Restrictions & What It Cannot Do**:
   - Strictly `O_RDONLY`; never deletes or clears `/sys/fs/pstore` records and never opens `/etc`, `/home`, or `/proc/<pid>/mem`.
-  - Scrubs `%pK` kernel pointer addresses and routes output through the Layer 3 DLP Scrubber.
+  - Leaves out kernel addresses, register dumps, code bytes and the kernel command line, and routes output through the Layer 3 DLP Scrubber.
 
 ##### 3. `/usr/local/libexec/ula/ula-proc-diag`
 - **Capability & Confinement**: File capabilities `cap_sys_ptrace,cap_dac_read_search=p` (permitted, not effective). `--locks`, `--dstate` and `--psi` drop all capabilities first and read only world-readable files (`/proc/locks`, `/proc/<pid>/{stat,comm,status}`, PSI). Only `--holders` forks a scanner child that stacks `ULA_SECCOMP_OPEN_DIRS_ONLY` (`openat` requires `O_DIRECTORY`), raises the two capabilities, readlinks `/proc/<pid>/fd/*`, and sends only the PIDs whose link equals the requested path; the parent drops every capability right after `fork`, then applies Landlock.

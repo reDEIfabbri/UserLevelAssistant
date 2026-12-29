@@ -490,6 +490,29 @@ int ula_sandbox_install_seccomp_prog(const struct sock_filter *body, size_t n) {
     return prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog) == 0 ? 0 : -1;
 }
 
+#define ULA_DENY_NR(nr) \
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (nr), 0, 1), \
+    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM)
+
+int ula_sandbox_files_read_only(void) {
+    const struct sock_filter body[] = {
+#ifdef __NR_open
+        ULA_DENY_NR(__NR_open), ULA_DENY_NR(__NR_creat), ULA_DENY_NR(__NR_unlink), ULA_DENY_NR(__NR_rename), ULA_DENY_NR(__NR_rmdir),
+#endif
+#ifdef __NR_renameat
+        ULA_DENY_NR(__NR_renameat),
+#endif
+        ULA_DENY_NR(__NR_openat2), ULA_DENY_NR(__NR_unlinkat), ULA_DENY_NR(__NR_renameat2),
+        ULA_DENY_NR(__NR_truncate), ULA_DENY_NR(__NR_ftruncate),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_openat, 0, 3),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[2])),
+        BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, O_WRONLY | O_RDWR | O_CREAT | O_TRUNC, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    return ula_sandbox_install_seccomp_prog(body, sizeof(body) / sizeof(body[0]));
+}
+
 int ula_validate_iface(const char *s) {
     if (!s || s[0] == '\0' || strlen(s) > 15) {
         return 0;
