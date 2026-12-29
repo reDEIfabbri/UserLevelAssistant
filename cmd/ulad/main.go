@@ -148,10 +148,14 @@ type Daemon struct {
 	// came from, so approvals can show a file's provenance.
 	ledgerMu    sync.Mutex
 	fetchLedger map[string]string
-	facts       *ulactx.FactSheet
-	brain       brain.Backend
-	brainCfg    webui.BrainConfig
-	streamer    *stream.Streamer
+	// ledgerEntries counts the ledger's lines; ledgerSince is the time of the
+	// oldest one if older ones were pruned, else "".
+	ledgerEntries int
+	ledgerSince   string
+	facts         *ulactx.FactSheet
+	brain         brain.Backend
+	brainCfg      webui.BrainConfig
+	streamer      *stream.Streamer
 
 	runCtx         context.Context
 	resumableQuota []string
@@ -2430,39 +2434,6 @@ func (d *Daemon) recordFirmwareInstall(tr *taskRecord, args []string) {
 	tr.mu.Unlock()
 }
 
-// ledgerPath is where the fetch ledger persists, one download per line:
-// sha256 TAB url TAB time [TAB task-id]. Lines without the task id come
-// from older versions.
-func (d *Daemon) ledgerPath() string { return filepath.Join(d.cfg.StateDir, "fetch-ledger.tsv") }
-
-// parseLedgerLine splits one ledger line; ok is false for malformed lines.
-func parseLedgerLine(line string) (e webui.FetchLogEntry, ok bool) {
-	f := strings.SplitN(line, "\t", 4)
-	if len(f) < 3 || len(f[0]) != 64 {
-		return e, false
-	}
-	e = webui.FetchLogEntry{SHA256: f[0], URL: f[1], Time: f[2]}
-	if len(f) == 4 {
-		e.Task = f[3]
-	}
-	return e, true
-}
-
-func (d *Daemon) loadFetchLedger() {
-	d.ledgerMu.Lock()
-	defer d.ledgerMu.Unlock()
-	d.fetchLedger = map[string]string{}
-	data, err := os.ReadFile(d.ledgerPath())
-	if err != nil {
-		return
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if e, ok := parseLedgerLine(line); ok {
-			d.fetchLedger[e.SHA256] = e.URL + " at " + e.Time
-		}
-	}
-}
-
 // ledgerTaskID keeps only characters a task id can have, so the ledger
 // stays one tab-separated line per download.
 func ledgerTaskID(task string) string {
@@ -2489,14 +2460,15 @@ func (d *Daemon) recordFetch(sha, url, task string) {
 	}
 	defer f.Close()
 	fmt.Fprintf(f, "%s\t%s\t%s\t%s\n", sha, url, now, ledgerTaskID(task))
+	d.ledgerEntries++
+	st, err := f.Stat()
+	if d.ledgerEntries > ledgerMaxEntries || (err == nil && st.Size() > ledgerMaxBytes) {
+		d.loadFetchLedgerLocked() // prunes
+	}
 }
 
-// fetchLogMax caps GET /api/fetch-log; fetchLogTail is how much of the end
-// of a large ledger is read for it.
-const (
-	fetchLogMax  = 500
-	fetchLogTail = 4 << 20
-)
+// fetchLogMax caps GET /api/fetch-log.
+const fetchLogMax = 500
 
 // FetchLog lists ula-fetch downloads from the ledger, newest first, at most
 // fetchLogMax entries. URLs were scrubbed when recorded; the Web UI scrubs
@@ -2505,16 +2477,10 @@ func (d *Daemon) FetchLog() []webui.FetchLogEntry {
 	d.ledgerMu.Lock()
 	defer d.ledgerMu.Unlock()
 	out := []webui.FetchLogEntry{}
-	f, err := os.Open(d.ledgerPath())
+	lines, _, err := d.readLedgerTail()
 	if err != nil {
 		return out
 	}
-	defer f.Close()
-	if st, err := f.Stat(); err == nil && st.Size() > fetchLogTail {
-		_, _ = f.Seek(st.Size()-fetchLogTail, io.SeekStart)
-	}
-	data, _ := io.ReadAll(io.LimitReader(f, fetchLogTail))
-	lines := strings.Split(string(data), "\n")
 	for i := len(lines) - 1; i >= 0 && len(out) < fetchLogMax; i-- {
 		if e, ok := parseLedgerLine(lines[i]); ok {
 			out = append(out, e)
@@ -2548,9 +2514,13 @@ func (d *Daemon) FetchPolicy() webui.FetchPolicyView {
 func (d *Daemon) provenance(sha string) string {
 	d.ledgerMu.Lock()
 	src, ok := d.fetchLedger[sha]
+	since := d.ledgerSince
 	d.ledgerMu.Unlock()
 	if ok {
 		return "downloaded by ula-fetch from " + src
+	}
+	if since != "" {
+		return "NOT downloaded by ula-fetch since " + since + " (older records were removed): built, edited or copied by the AI, or downloaded before that. Check where it came from before approving"
 	}
 	return "NOT downloaded by ula-fetch: built, edited or copied by the AI. Check where it came from before approving"
 }

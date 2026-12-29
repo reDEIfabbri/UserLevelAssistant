@@ -10,6 +10,8 @@ There are three ways a download happens:
 
 The daemon records the SHA-256, URL, time and task of every `ula-fetch` download in `/var/lib/ula/fetch-ledger.tsv`. When the assistant later asks to install a file, the approval request says whether that exact file was downloaded and from where, or that it was not. See [Approvals and rollback](approvals-and-rollback.md).
 
+The file keeps the newest downloads. Above 10,000 entries or 4 MiB, the daemon removes the oldest and keeps at most 5,000 entries and 2 MiB. After that, the approval request for an unknown file also says since when the records are complete, because the file may have been downloaded before.
+
 Dashboard versions that support it show the downloads and the current `[fetch]` policy, including the mirror hosts found in your package sources. The policy can only be changed in `config.toml`.
 
 ## Choosing how open to be
