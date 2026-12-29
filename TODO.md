@@ -10,7 +10,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 
 | ID | State | Owner | Area | Needs | After | Task |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| T01 | doing | laptop 2026-12-29 | helper | vm | - | `ula-lynis` and `debsums` / `pacman -Qkk` as confined read-only tools (`ula_tool.c`); write the spec first |
+| T01 | review | laptop 2026-12-29 | helper | vm | - | `ula-lynis` and `debsums` / `pacman -Qkk` as confined read-only tools (`ula_tool.c`); write the spec first |
 | T02 | open | - | helper | vm | - | `ula-dmi-acpi` (spec in `plans/specs/02_tier_b/`) |
 | T03 | open | - | install | vm | - | `install.sh --uninstall` |
 | T04 | open | - | helper | vm | - | `ula-crash-irq-diag` |
