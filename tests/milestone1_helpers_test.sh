@@ -41,9 +41,9 @@ assert_exit() {
     fi
 }
 
-echo "=== 1. Binary Presence & Non-Empty Check (26 Helpers) ==="
+echo "=== 1. Binary Presence & Non-Empty Check (28 Helpers) ==="
 HELPERS=(
-    ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs
+    ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit
     ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-fw-diag ula-journal ula-svc ula-uinput
     ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck
 )
@@ -764,6 +764,22 @@ if [ "$(id -u)" != "0" ] && command -v openssl >/dev/null 2>&1 && command -v ssh
 else
     echo "SKIP: ula-cert-op tests (needs openssl + ssh-keygen, non-root)"
 fi
+
+# ula-pkg-verify / ula-sec-audit: the real tools of this system.
+PV="$BIN_DIR/ula-pkg-verify"
+assert_exit 2 "ula-pkg-verify needs --all or a package" "$PV"
+assert_exit 3 "ula-pkg-verify passes no options on" "$PV" --root=/tmp
+if [ -s /var/lib/dpkg/status ] || [ -e /var/lib/pacman/local/ALPM_DB_VERSION ]; then
+    assert_exit 1 "ula-pkg-verify: a package that is not installed" "$PV" ula-no-such-package
+    OUT="$("$PV" bash || true)"
+    if [[ "$OUT" == "VERIFY manager="*" changed=0 missing=0 "* ]]; then
+        echo "[PASS] ula-pkg-verify checks an installed package"; PASS=$((PASS + 1))
+    else
+        echo "[FAIL] ula-pkg-verify checks an installed package: $OUT"; FAIL=$((FAIL + 1))
+    fi
+fi
+assert_exit 2 "ula-sec-audit takes no arguments" "$BIN_DIR/ula-sec-audit" --forensics
+command -v lynis >/dev/null 2>&1 || assert_exit 4 "ula-sec-audit: lynis is missing" "$BIN_DIR/ula-sec-audit"
 
 # ula-fsck (test mode: image files in ULA_TEST_FSCK_DIR). Needs e2fsprogs.
 FK="$BIN_DIR/ula-fsck"

@@ -561,6 +561,13 @@ if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROO
 else
     fail "confined stock tools" "${TR_OUT:-could not compile tests/c/tool_run.c}"
 fi
+PV_BIN="$WORK_DIR/pkg_verify"
+if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_verify.c" \
+        "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_tool}.c -o "$PV_BIN" -lm -ldl && PV_OUT="$("$PV_BIN" 2>&1)"; then
+    pass "ula-pkg-verify: damaged, missing, config and unreadable files told apart (dpkg, pacman)"
+else
+    fail "ula-pkg-verify parsing" "${PV_OUT:-could not compile tests/c/pkg_verify.c}"
+fi
 DA_BIN="$WORK_DIR/deny_admin"
 if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
         "$ROOT_DIR/tests/c/deny_admin.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \

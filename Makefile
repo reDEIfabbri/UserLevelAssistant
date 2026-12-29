@@ -20,6 +20,8 @@ TIER_A_BINS := \
 	$(BUILD_DIR)/ula-launch \
 	$(BUILD_DIR)/ula-doc \
 	$(BUILD_DIR)/ula-slice \
+	$(BUILD_DIR)/ula-pkg-verify \
+	$(BUILD_DIR)/ula-sec-audit \
 	$(BUILD_DIR)/ula-hw-probe \
 	$(BUILD_DIR)/ula-fs
 
@@ -73,6 +75,10 @@ $(GO_BIN_DIR)/ula-tierc-broker: $(GO_SRCS) | $(GO_BIN_DIR)
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
+
+# These run a stock tool (ula_tool.c).
+$(BUILD_DIR)/ula-pkg-verify $(BUILD_DIR)/ula-sec-audit: $(BUILD_DIR)/%: helpers/tier_a/%.c helpers/common/ula_tool.c helpers/common/ula_tool.h $(SANDBOX_SRC) $(SANDBOX_HDR) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $< helpers/common/ula_tool.c $(SANDBOX_SRC) -o $@ $(LDFLAGS)
 
 $(BUILD_DIR)/%: helpers/tier_a/%.c $(SANDBOX_SRC) $(SANDBOX_HDR) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $< $(SANDBOX_SRC) -o $@ $(LDFLAGS)

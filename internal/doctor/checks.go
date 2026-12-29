@@ -302,7 +302,7 @@ type helper struct {
 }
 
 var helperSetup = map[string]helper{
-	"ula-doc": {}, "ula-fs": {}, "ula-gui": {}, "ula-hw-probe": {}, "ula-launch": {}, "ula-see": {}, "ula-slice": {}, "ula-svc": {},
+	"ula-doc": {}, "ula-fs": {}, "ula-gui": {}, "ula-hw-probe": {}, "ula-launch": {}, "ula-see": {}, "ula-slice": {}, "ula-pkg-verify": {}, "ula-sec-audit": {}, "ula-svc": {},
 	"ula-dmesg":        {caps: "cap_syslog=ep"},
 	"ula-pci-diag":     {caps: "cap_sys_admin=ep"},
 	"ula-net-diag":     {caps: "cap_net_bind_service,cap_net_raw=ep"},

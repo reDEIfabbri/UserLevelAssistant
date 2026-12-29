@@ -9,7 +9,7 @@
  * fixed program path, fixed environment, no capability, no network, and
  * Landlock access to the listed paths only. The confinement survives exec. */
 
-#define ULA_TOOL_KEEP 16384 /* bytes of output kept from each end */
+#define ULA_TOOL_KEEP 131072 /* bytes of output kept from each end */
 
 struct ula_tool {
     const char *bin;                      /* from ula_tool_find() */
