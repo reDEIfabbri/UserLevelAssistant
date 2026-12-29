@@ -11,7 +11,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | ID | State | Owner | Area | Needs | After | Task |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | T01 | done | laptop ff462e2 | helper | vm | - | `ula-lynis` and `debsums` / `pacman -Qkk` as confined read-only tools (`ula_tool.c`); write the spec first |
-| T02 | open | - | helper | vm | - | `ula-dmi-acpi` (spec in `plans/specs/02_tier_b/`) |
+| T02 | doing | laptop 2026-12-29 | helper | vm | - | `ula-dmi-acpi` (spec in `plans/specs/02_tier_b/`) |
 | T03 | open | - | install | vm | - | `install.sh --uninstall` |
 | T04 | open | - | helper | vm | - | `ula-crash-irq-diag` |
 | T05 | done | desk ff7a466 | core | - | - | Fetch ledger: cap or prune it (it grows by one line per download and is loaded into memory) |
