@@ -79,8 +79,8 @@ Global options and a command's own options may appear anywhere on the command li
 **logs** \[**-f** | **\-\-follow**\] *task-id*
 :   Print the DLP-scrubbed session log of a task (*/var/log/ula/tasks/TASK-ID/session.log* on the daemon side). With **-f**, keep printing new lines until the task finishes; this continues through approval gates and quota pauses, which can be resolved from another terminal or the Web UI. **-f** cannot be combined with **\-\-json**.
 
-**approve** \[**\-\-deny**\] *task-id*
-:   Resolve a pending approval gate for a task in state **awaiting_approval**. Without **\-\-deny** the pending action is allowed. With it, the action is refused. Writing the word **deny** after the task ID has the same effect as **\-\-deny**. Waits up to 20 seconds for the task to react, then prints its new state. Which actions need approval is set by the **approval_policy** preference (see **APPROVAL POLICY**).
+**approve** \[**\-\-deny** \[**\-\-reason** *text*\]\] *task-id*
+:   Resolve a pending approval gate for a task in state **awaiting_approval**. Without **\-\-deny** the pending action is allowed. With it, the action is refused and the task ends. With **\-\-reason** the task continues instead: the assistant gets the text (at most 500 characters), may not request the same action again, and makes another plan. Writing the word **deny** after the task ID has the same effect as **\-\-deny**. Waits up to 20 seconds for the task to react, then prints its new state. Which actions need approval is set by the **approval_policy** preference (see **APPROVAL POLICY**).
 
 **rollback** *task-id*
 :   Revert the */etc* changes a task made. **ulad** restores the pre-task snapshot taken by **ula-etc-snapshot** before the task's first privileged write. The task state becomes **rolled_back**. Package installations are not undone.
@@ -193,10 +193,10 @@ The **approval_policy** preference (initial value taken from **ula-config**(5)) 
 :   Every mutating Tier C helper, including */etc* patches, firmware installation, and certificate or key operations. This is the default; unknown values are treated as **tier_c_all**.
 
 **tier_c_pkg**
-:   Package installation only (**ula-pkg-install**, **ula-pkg-local**).
+:   Package installation only (**ula-pkg-install**, **ula-pkg-local**), and the actions that are always asked.
 
 **auto**
-:   Do not ask, except for helpers that run third-party code as root or in the kernel (**ula-pkg-local**, **ula-fw-install**, **ula-kmod**), which always wait for approval. Use only on disposable machines.
+:   Do not ask, except for installing packages (**ula-pkg-install install**, **ula-pkg-local**) and firmware (**ula-fw-install**) and for loading kernel modules (**ula-kmod**), which always wait for approval. Use only on disposable machines.
 
 ## ENVIRONMENT
 

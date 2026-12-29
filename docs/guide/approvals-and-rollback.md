@@ -7,8 +7,8 @@ Actions that run as root, such as writing to `/etc` or installing packages, wait
 | Policy | Waits for approval |
 | :--- | :--- |
 | `tier_c_all` (default) | Every root action |
-| `tier_c_pkg` | Package installation only |
-| `auto` | Only installing local packages and loading kernel modules |
+| `tier_c_pkg` | Installing packages and firmware, loading kernel modules |
+| `auto` | The same: these are always asked |
 
 Change it with:
 
@@ -28,10 +28,30 @@ A task waiting for you is in state `awaiting_approval`:
 ula status | grep awaiting_approval
 ula logs TASK-ID                # see the pending action
 ula approve TASK-ID             # allow it
-ula approve --deny TASK-ID      # refuse it
+ula approve --deny TASK-ID      # refuse it and end the task
+ula approve --deny --reason "only 50 MB of my quota left" TASK-ID
 ```
 
+With a reason, the task goes on: the assistant gets your text, may not ask for the same thing again, and makes another plan. Do not put passwords in it.
+
 `ula status TASK-ID` prints the pending action under `awaiting approval for:`, and says when the action is one that is always asked (local packages, firmware, kernel modules) or one the assistant asked you about itself. In the dashboard, waiting tasks appear in the approval inbox on **Overview** and on the **Tasks** page, with buttons to approve or deny.
+
+## Installing packages
+
+If a tool or package is missing, the assistant first checks whether your distribution's package sources have it. This changes nothing.
+
+- **Not available**, not from a signed source, or not enough disk space: you are not asked, and the assistant makes another plan. It may not get the program from elsewhere.
+- **Available**: you are always asked, under every `approval_policy`. You may know about a disk quota or a rule the assistant cannot see. The request shows the result of ULA's own check:
+
+```text
+ula-pkg-install install -- xfsprogs
+
+PKG_CHECK manager=apt package=xfsprogs version=6.13.0-2 installed=no
+PKG_PLAN new=2 upgraded=0 removed=0 download=1.2MiB disk=4.3MiB free=12000MiB signed=yes index_age_days=1
+PKG_ALL libinih1=59-1 xfsprogs=6.13.0-2
+```
+
+`disk` is an upper limit; for upgrades, the space of the old version is not subtracted.
 
 ## Changes to /etc
 

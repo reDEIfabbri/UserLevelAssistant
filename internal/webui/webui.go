@@ -71,7 +71,7 @@ type StateProvider interface {
 	SecretNames() []string
 	Prefs() map[string]string
 	SubmitGoal(goal string) (TaskSnapshot, error)
-	ApproveTask(taskID string, allow bool) error
+	ApproveTask(taskID string, allow bool, reason string) error
 	RollbackTask(taskID string) (TaskSnapshot, error)
 	TaskDetail(taskID string) (TaskDetail, error)
 	BrainStatus() BrainConfig
@@ -700,12 +700,13 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TaskID string `json:"task_id"`
 		Allow  bool   `json:"allow"`
+		Reason string `json:"reason"` // only with a denial: the task goes on with it
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.TaskID == "" {
 		http.Error(w, "task_id is required", http.StatusBadRequest)
 		return
 	}
-	if err := s.provider.ApproveTask(req.TaskID, req.Allow); err != nil {
+	if err := s.provider.ApproveTask(req.TaskID, req.Allow, req.Reason); err != nil {
 		http.Error(w, s.scrubber.Scrub(err.Error()), http.StatusNotFound)
 		return
 	}

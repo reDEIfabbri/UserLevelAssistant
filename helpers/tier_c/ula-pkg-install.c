@@ -4,17 +4,23 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 static void print_usage(void) {
     fprintf(stderr,
         "Usage:\n"
         "  ula-pkg-install update [--dry-run]\n"
+        "  ula-pkg-install check -- <pkg1> [<pkg2> ...]\n"
         "  ula-pkg-install install [--dry-run] -- <pkg1> [<pkg2> ...]\n");
 }
 
@@ -52,6 +58,313 @@ static void force_noninteractive_env(void) {
     setenv("DEBIAN_FRONTEND", "noninteractive", 1);
     setenv("APT_LISTCHANGES_FRONTEND", "none", 1);
     setenv("NEEDRESTART_MODE", "a", 1);
+}
+
+/* ---- check: could it be installed, from where, how big? ----------------
+ * Changes nothing and contacts nobody: it reads the package manager's index.
+ * ulad runs it before it asks the operator, so the answer must not depend on
+ * what the AI claims. */
+
+#define MAX_PLAN 256
+
+struct plan {
+    char name[MAX_PLAN][160]; /* apt: name=version, pacman: repo/name */
+    int count, fresh, upgraded, removed;
+    char removed_names[512];
+    long long download, disk;
+};
+
+/* Field after the last "(" of an apt "Inst" line: "VERSION ORIGIN [arch])". */
+static void parse_apt_plan(char *text, struct plan *pl) {
+    char *save = NULL;
+    for (char *l = strtok_r(text, "\n", &save); l; l = strtok_r(NULL, "\n", &save)) {
+        char name[128], ver[128];
+        if (sscanf(l, "Remv %127s", name) == 1) {
+            pl->removed++;
+            size_t k = strlen(pl->removed_names);
+            snprintf(pl->removed_names + k, sizeof(pl->removed_names) - k, " %s", name);
+            continue;
+        }
+        char *open = strstr(l, " (");
+        if (sscanf(l, "Inst %127s", name) != 1 || !open || sscanf(open, " (%127s", ver) != 1) continue;
+        char *old = strstr(l, " [");
+        if (old && old < open) pl->upgraded++;
+        else pl->fresh++;
+        if (pl->count < MAX_PLAN) snprintf(pl->name[pl->count], sizeof(pl->name[0]), "%.79s=%.79s", name, ver);
+        pl->count++;
+    }
+}
+
+/* Sums the numbers after key at line starts; unit is bytes per number. */
+static long long sum_field(const char *text, const char *key, long long unit) {
+    long long total = 0;
+    size_t n = strlen(key);
+    for (const char *p = text; p && *p; p = strchr(p, '\n'), p = p ? p + 1 : NULL) {
+        if (strncmp(p, key, n) == 0) total += strtoll(p + n, NULL, 10) * unit;
+    }
+    return total;
+}
+
+/* pacman -Si: "Download Size   : 461.76 KiB". */
+static long long sum_pacman_size(const char *text, const char *key) {
+    double total = 0;
+    size_t n = strlen(key);
+    for (const char *p = text; p && *p; p = strchr(p, '\n'), p = p ? p + 1 : NULL) {
+        double v;
+        char u[8];
+        if (strncmp(p, key, n) != 0 || sscanf(p + n, " : %lf %7s", &v, u) != 2) continue;
+        total += v * (u[0] == 'K' ? 1024.0 : u[0] == 'M' ? 1048576.0 : u[0] == 'G' ? 1073741824.0 : 1.0);
+    }
+    return (long long)total;
+}
+
+/* Value of "key: value" or "key   : value" at a line start, sanitized. */
+static int field(const char *text, const char *key, char *out, size_t sz) {
+    size_t n = strlen(key), k = 0;
+    out[0] = '\0';
+    for (const char *p = text; p && *p; p = strchr(p, '\n'), p = p ? p + 1 : NULL) {
+        const char *q = p + strspn(p, " ");
+        if (strncmp(q, key, n) != 0) continue;
+        q += n;
+        q += strspn(q, " ");
+        if (*q != ':') continue;
+        q++;
+        q += strspn(q, " ");
+        for (; *q && *q != '\n' && k + 1 < sz; q++) out[k++] = *q == ' ' || *q == '"' || (unsigned char)*q < 32 ? '_' : *q;
+        out[k] = '\0';
+        return 1;
+    }
+    return 0;
+}
+
+/* apt treats a source marked trusted=yes like a signed one. Appends the
+ * addresses of such sources to uris (one per line). */
+static void trusted_uris(const char *path, char *uris, size_t sz) {
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char line[1024], stanza[512] = "";
+    int trusted = 0;
+    size_t k;
+    for (;;) {
+        char *got = fgets(line, sizeof(line), f);
+        const char *s = got ? line + strspn(line, " \t") : "";
+        if (!got || *s == '\n' || *s == '\0') { /* end of a deb822 stanza */
+            if (trusted) {
+                k = strlen(uris);
+                snprintf(uris + k, sz - k, "%s", stanza);
+            }
+            trusted = 0;
+            stanza[0] = '\0';
+            if (!got) break;
+            continue;
+        }
+        if (*s == '#') continue;
+        int one_line = strncmp(s, "deb", 3) == 0 && strchr(" \t[", s[3]);
+        int yes = strcasestr(s, "trusted=yes") != NULL ||
+                  (strncasecmp(s, "Trusted:", 8) == 0 && strcasestr(s, "yes") != NULL);
+        char *save = NULL;
+        char copy[1024];
+        snprintf(copy, sizeof(copy), "%s", s);
+        for (char *w = strtok_r(copy, " \t\n", &save); w; w = strtok_r(NULL, " \t\n", &save)) {
+            if (!strstr(w, ":/")) continue;
+            char *dst = one_line ? uris : stanza;
+            size_t cap = one_line ? sz : sizeof(stanza);
+            if (one_line && !yes) continue;
+            k = strlen(dst);
+            snprintf(dst + k, cap - k, "%s\n", w);
+        }
+        if (!one_line && yes) trusted = 1;
+    }
+    fclose(f);
+}
+
+static int names_trusted_uri(const char *policy, char *uris) {
+    char *save = NULL;
+    for (char *u = strtok_r(uris, "\n", &save); u; u = strtok_r(NULL, "\n", &save)) {
+        size_t n = strlen(u);
+        while (n > 0 && u[n - 1] == '/') u[--n] = '\0';
+        if (n > 0 && strstr(policy, u)) return 1;
+    }
+    return 0;
+}
+
+static double mib(long long b) { return (double)b / 1048576.0; }
+
+static int index_age_days(const char *dir) {
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    time_t newest = 0;
+    while (d && (e = readdir(d)) != NULL) {
+        struct stat st;
+        if (e->d_name[0] == '.' || fstatat(dirfd(d), e->d_name, &st, 0) != 0 || !S_ISREG(st.st_mode) || st.st_size == 0) continue;
+        if (st.st_mtime > newest) newest = st.st_mtime;
+    }
+    if (d) closedir(d);
+    return newest == 0 ? -1 : (int)((time(NULL) - newest) / 86400);
+}
+
+static char big[1 << 20];
+
+/* Runs argv into big without its error messages: "not found" is an answer
+ * here, and check reports it in its own words. */
+static int query(char *const argv[]) {
+    fflush(stderr);
+    int keep = dup(STDERR_FILENO), null = open("/dev/null", O_WRONLY | O_CLOEXEC);
+    if (null >= 0) (void)dup2(null, STDERR_FILENO);
+    int rc = ula_exec_capture(argv[0], argv, big, sizeof(big), -1);
+    if (keep >= 0) (void)dup2(keep, STDERR_FILENO);
+    if (keep >= 0) close(keep);
+    if (null >= 0) close(null);
+    return rc;
+}
+
+static int unavailable(const char *pkg) {
+    printf("PKG_UNAVAILABLE package=%s\n"
+           "NOTE the configured package sources do not have it. Make another plan (other tool, or without it); "
+           "do not fetch it from elsewhere\n", pkg);
+    return ULA_EXIT_ERR;
+}
+
+static int check_packages(const char *const *pkgs, int n) {
+    setenv("LC_ALL", "C", 1);
+    int mgr = detect_pkg_mgr();
+    if (mgr == 0) {
+        fprintf(stderr, "UNAVAILABLE: no supported package manager\n");
+        return ULA_EXIT_UNAVAIL;
+    }
+    int age = index_age_days(mgr == 1 ? "/var/lib/apt/lists" : "/var/lib/pacman/sync");
+    if ((mgr == 1 && apt_lists_empty()) || age < 0) {
+        fprintf(stderr, "UNAVAILABLE: no package index yet: run ula-pkg-install update first\n");
+        return ULA_EXIT_UNAVAIL;
+    }
+    static struct plan pl;
+    char *args[MAX_PLAN + 8];
+    int k = 0;
+
+    /* 1. Does every package exist, and in which version and source? */
+    for (int i = 0; i < n; i++) {
+        char ver[128], src[128], have[128];
+        if (mgr == 1) {
+            char *a[] = { "/usr/bin/apt-cache", "policy", (char *)pkgs[i], NULL };
+            if (query(a) != 0 || !field(big, "Candidate", ver, sizeof(ver)) ||
+                strcmp(ver, "(none)") == 0) return unavailable(pkgs[i]);
+            (void)field(big, "Installed", have, sizeof(have));
+            printf("PKG_CHECK manager=apt package=%s version=%s installed=%s\n", pkgs[i], ver, strcmp(have, "(none)") == 0 ? "no" : have);
+        } else {
+            char *a[] = { "/usr/bin/pacman", "-Si", "--", (char *)pkgs[i], NULL };
+            if (query(a) != 0 || !field(big, "Version", ver, sizeof(ver))) return unavailable(pkgs[i]);
+            (void)field(big, "Repository", src, sizeof(src));
+            char *q[] = { "/usr/bin/pacman", "-Q", "--", (char *)pkgs[i], NULL };
+            int there = query(q) == 0;
+            printf("PKG_CHECK manager=pacman package=%s version=%s source=%s installed=%s\n", pkgs[i], ver, src, there ? "yes" : "no");
+        }
+    }
+    fflush(stdout);
+
+    /* 2. What would change? */
+    if (mgr == 1) {
+        args[k++] = "/usr/bin/apt-get"; args[k++] = "-s"; args[k++] = "install"; args[k++] = "--";
+    } else {
+        args[k++] = "/usr/bin/pacman"; args[k++] = "-Sp"; args[k++] = "--needed"; args[k++] = "--print-format"; args[k++] = "%r/%n"; args[k++] = "--";
+    }
+    for (int i = 0; i < n; i++) args[k++] = (char *)pkgs[i];
+    args[k] = NULL;
+    if (query(args) != 0) {
+        printf("PKG_BLOCKED it cannot be installed here (conflicting or missing dependencies). Make another plan\n");
+        return ULA_EXIT_ERR;
+    }
+    if (ula_pkg_plan_removes_essential(big)) {
+        fprintf(stderr, "SECURITY_DENY: this would remove an essential base package\n");
+        return ULA_EXIT_POLICY;
+    }
+    if (mgr == 1) {
+        parse_apt_plan(big, &pl);
+    } else {
+        char *save = NULL;
+        for (char *l = strtok_r(big, "\n", &save); l; l = strtok_r(NULL, "\n", &save)) {
+            if (!strchr(l, '/')) continue;
+            if (pl.count < MAX_PLAN) snprintf(pl.name[pl.count], sizeof(pl.name[0]), "%.159s", l);
+            pl.count++;
+            pl.fresh++;
+        }
+    }
+    if (pl.count > MAX_PLAN) {
+        printf("PKG_BLOCKED more than %d packages would change; that is a system upgrade, not one tool\n", MAX_PLAN);
+        return ULA_EXIT_ERR;
+    }
+    if (pl.count == 0) {
+        printf("PKG_PLAN nothing to do: already installed\n");
+        return ULA_EXIT_OK;
+    }
+
+    /* 3. Is every source signed? */
+    int unsigned_source = 0;
+    if (mgr == 1) {
+        static char uris[8192];
+        trusted_uris("/etc/apt/sources.list", uris, sizeof(uris));
+        DIR *d = opendir("/etc/apt/sources.list.d");
+        struct dirent *e;
+        while (d && (e = readdir(d)) != NULL) {
+            char path[512];
+            if (e->d_name[0] == '.') continue;
+            snprintf(path, sizeof(path), "/etc/apt/sources.list.d/%.255s", e->d_name);
+            trusted_uris(path, uris, sizeof(uris));
+        }
+        if (d) closedir(d);
+        k = 0;
+        args[k++] = "/usr/bin/apt-cache"; args[k++] = "policy"; args[k++] = "--";
+        static char bare[MAX_PLAN][160];
+        for (int i = 0; i < pl.count; i++) {
+            snprintf(bare[i], sizeof(bare[i]), "%s", pl.name[i]);
+            bare[i][strcspn(bare[i], "=")] = '\0';
+            args[k++] = bare[i];
+        }
+        args[k] = NULL;
+        if (query(args) != 0) return ULA_EXIT_ERR;
+        unsigned_source = names_trusted_uri(big, uris);
+    }
+    k = 0;
+    if (mgr == 1) {
+        args[k++] = "/usr/bin/apt-cache"; args[k++] = "show"; args[k++] = "--";
+    } else {
+        args[k++] = "/usr/bin/pacman"; args[k++] = "-Si"; args[k++] = "--";
+    }
+    for (int i = 0; i < pl.count; i++) args[k++] = pl.name[i];
+    args[k] = NULL;
+    if (query(args) != 0) return ULA_EXIT_ERR;
+    if (mgr == 1) {
+        pl.download = sum_field(big, "Size: ", 1);
+        pl.disk = sum_field(big, "Installed-Size: ", 1024);
+    } else {
+        pl.download = sum_pacman_size(big, "Download Size");
+        pl.disk = sum_pacman_size(big, "Installed Size");
+        for (const char *p = big; (p = strstr(p, "\nValidated By")) != NULL; p++) {
+            const char *end = strchr(p + 1, '\n'), *sig = strstr(p, "Signature");
+            if (!sig || (end && sig > end)) unsigned_source = 1;
+        }
+    }
+    if (unsigned_source) {
+        fprintf(stderr, "SECURITY_DENY: a package comes from a source without a verified signature. Make another plan\n");
+        return ULA_EXIT_POLICY;
+    }
+
+    /* 4. Is there room? The download stays in the cache. */
+    struct statvfs fs;
+    long long avail = statvfs("/usr", &fs) == 0 ? (long long)fs.f_bavail * (long long)fs.f_frsize : 0;
+    printf("PKG_PLAN new=%d upgraded=%d removed=%d download=%.1fMiB disk=%.1fMiB free=%.0fMiB signed=yes index_age_days=%d\n",
+           pl.fresh, pl.upgraded, pl.removed, mib(pl.download), mib(pl.disk), mib(avail), age);
+    printf("PKG_ALL");
+    for (int i = 0; i < pl.count && i < 40; i++) printf(" %s", pl.name[i]);
+    if (pl.count > 40) printf(" and %d more", pl.count - 40);
+    putchar('\n');
+    if (pl.removed) printf("WARN this removes:%s\n", pl.removed_names);
+    if (age > 14) printf("WARN the package index is %d days old\n", age);
+    if (pl.download + pl.disk > avail) {
+        printf("PKG_NO_SPACE it needs up to %.0f MiB and %.0f MiB are free. Make another plan\n", mib(pl.download + pl.disk), mib(avail));
+        return ULA_EXIT_ERR;
+    }
+    if (avail - pl.download - pl.disk < 1073741824LL) printf("WARN less than 1 GiB would stay free on /usr\n");
+    return ULA_EXIT_OK;
 }
 
 int main(int argc, char **argv) {
@@ -105,7 +418,8 @@ int main(int argc, char **argv) {
         return ULA_EXIT_OK;
     }
 
-    if (strcmp(sub, "install") != 0 || sep_idx < 0 || sep_idx + 1 >= argc) {
+    int check_only = strcmp(sub, "check") == 0;
+    if ((!check_only && strcmp(sub, "install") != 0) || sep_idx < 0 || sep_idx + 1 >= argc) {
         print_usage();
         return ULA_EXIT_USAGE;
     }
@@ -124,6 +438,11 @@ int main(int argc, char **argv) {
             return ULA_EXIT_USAGE;
         }
         pkgs[pkg_count++] = argv[i];
+    }
+
+    if (check_only) {
+        int crc = check_packages(pkgs, pkg_count);
+        return fflush(stdout) == 0 ? crc : ULA_EXIT_ERR;
     }
 
     /* Respect mock dry-run plans first across both unprivileged and root test environments */
@@ -175,12 +494,15 @@ int main(int argc, char **argv) {
         }
 
         /* Phase 1: download the .debs (through the fetch proxy). */
-        char *dl_args[72];
+        char *dl_args[76];
         int dlk = 0;
         dl_args[dlk++] = "/usr/bin/apt-get";
         dl_args[dlk++] = "install";
         dl_args[dlk++] = "-y";
         dl_args[dlk++] = "--download-only";
+        /* Never accept an unsigned source, whatever apt.conf says. */
+        dl_args[dlk++] = "-o";
+        dl_args[dlk++] = "APT::Get::AllowUnauthenticated=false";
         for (int i = 0; i < pkg_count; i++) dl_args[dlk++] = (char *)pkgs[i];
         dl_args[dlk] = NULL;
         if (ula_exec_status("/usr/bin/apt-get", dl_args) != 0) {

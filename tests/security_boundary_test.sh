@@ -545,6 +545,14 @@ if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
 else
     fail "ula-proc-diag" "${PD_OUT:-could not compile tests/c/proc_diag.c}"
 fi
+PC_BIN="$WORK_DIR/pkg_check"
+if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_check.c" \
+        "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_pkg,ula_sha256}.c -o "$PC_BIN" -lm -ldl && \
+    PC_OUT="$("$PC_BIN" "$WORK_DIR/sources.list" 2>&1)"; then
+    pass "ula-pkg-install check: plan and sizes parsed; sources trusted without a signature found"
+else
+    fail "ula-pkg-install check" "${PC_OUT:-could not compile tests/c/pkg_check.c}"
+fi
 DA_BIN="$WORK_DIR/deny_admin"
 if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
         "$ROOT_DIR/tests/c/deny_admin.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \

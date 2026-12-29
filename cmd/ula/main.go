@@ -37,7 +37,7 @@ func main() {
 		"ask":      {"wait": false},
 		"status":   {},
 		"logs":     {"f": false, "follow": false},
-		"approve":  {"deny": false},
+		"approve":  {"deny": false, "reason": true},
 		"rollback": {},
 		"export":   {"out": true},
 		"pref":     {},
@@ -75,7 +75,7 @@ func main() {
 	case "logs":
 		cmdLogs(client, rest, pa.has("f") || pa.has("follow"), jsonOut)
 	case "approve":
-		cmdApprove(client, rest, pa.has("deny"), jsonOut)
+		cmdApprove(client, rest, pa.has("deny"), pa.flags["reason"], jsonOut)
 	case "rollback":
 		cmdRollback(client, rest, jsonOut)
 	case "export":
@@ -103,7 +103,9 @@ Commands:
   ask [--wait] "<goal>"              Submit task to ulad
   status [<task-id>]                 Show daemon status and tasks, or one task
   logs [-f] <task-id>                Show scrubbed session log (-f: follow until done)
-  approve [--deny] <task-id>         Approve or deny pending Tier C action
+  approve [--deny [--reason <text>]] <task-id>
+                                     Approve or deny a pending action; with a
+                                     reason the assistant makes another plan
   rollback <task-id>                 Roll back patched /etc files via pre-task snapshot
   export <task-id> [--out file|-]    Save sanitized support bundle (default ./<id>-bundle.tar.gz)
   pref (list | set <k> <v>)          Inspect or update daemon preferences
@@ -263,17 +265,21 @@ func cmdLogs(client *http.Client, args []string, follow, jsonOut bool) {
 	}
 }
 
-func cmdApprove(client *http.Client, rem []string, deny bool, jsonOut bool) {
+func cmdApprove(client *http.Client, rem []string, deny bool, reason string, jsonOut bool) {
 	if len(rem) < 1 || len(rem) > 2 || (len(rem) == 2 && !strings.EqualFold(rem[1], "deny")) {
-		usagef("usage: ula approve [--deny] <task-id>")
+		usagef("usage: ula approve [--deny [--reason <text>]] <task-id>")
 	}
 	allow := !deny
 	if len(rem) >= 2 && strings.EqualFold(rem[1], "deny") {
 		allow = false
 	}
+	if allow && reason != "" {
+		usagef("--reason needs --deny")
+	}
 	respBytes := doJSON(client, http.MethodPost, "http://unix/v1/approve", map[string]any{
 		"task_id": rem[0],
 		"allow":   allow,
+		"reason":  reason,
 	})
 	if jsonOut {
 		fmt.Println(string(respBytes))

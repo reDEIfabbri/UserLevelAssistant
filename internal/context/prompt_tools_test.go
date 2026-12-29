@@ -45,7 +45,7 @@ var promptExamples = map[string]struct {
 	"ula-hw-probe":     {true, [][]string{{"--kv"}, {"--kernel-advisor"}, {"--pci"}, {"--summary"}}},
 	"ula-etc-snapshot": {false, [][]string{{"commit", "--reason", "x"}, {"list"}, {"diff", "h"}, {"rollback", "h", "--file", "f"}}},
 	"ula-etc-patch":    {false, [][]string{{"--target", "t", "--template", "f"}}},
-	"ula-pkg-install":  {false, [][]string{{"update", "--dry-run"}, {"install", "--dry-run", "--", "x"}}},
+	"ula-pkg-install":  {false, [][]string{{"update", "--dry-run"}, {"check", "--", "x"}, {"install", "--dry-run", "--", "x"}}},
 	"ula-fetch":        {false, [][]string{{"https://example.org/x"}}},
 	"ula-gui": {true, [][]string{
 		{"--dry-run", "click", "#1"}, {"--dry-run", "double-click", "#1"}, {"--dry-run", "right-click", "#1"},

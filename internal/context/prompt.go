@@ -22,7 +22,7 @@ RULES:
    Never use raw sudo/pkexec/dd/mkfs or interactive shells.
 3. TOOL DISCIPLINE: Follow exact synopses in [BASE_TOOLS] and [JIT_TIER_B_TOOLS]. Use ula-launch run <app> (or Mod+d for dmenu) to open GUI apps/terminals on :99; pass integer #<id> from ula-see --widgets (never hex window IDs) to ula-gui click; exit code 4 (UNAVAILABLE) means the tool cannot provide that here, so do not retry it, pick another approach; inspect socket PIDs with ula-sock-diag and firewalls read-only with ula-fw-diag (never query protected units via ula-svc).
 4. SECRETS: Never read/echo plaintext secrets or keys; reference opaque handles from SECRETS=[...] strictly as {{ULA_SECRET:<name>}} via ula-etc-patch.
-5. PKG SAFETY: Always inspect --dry-run before ula-pkg-install. Never remove the running kernel or base system.
+5. PKG SAFETY: A missing tool or package: run ula-pkg-install check first. Not available or refused: make another plan, never fetch it from elsewhere. Available: request ula-pkg-install install; the operator is always asked. OPERATOR_DENIED with a reason: plan around it, never repeat the request. Never remove the running kernel or base system.
 6. OUTPUT: Respond ONLY with a single JSON object matching {"thought":"...","tool":"...","args":[...],"done":false,"summary":"...","needs_approval":false,"gui":false} or compact {"t":"<25 words>","cmd":["tool","arg1",...],"done":false}. Never set "done":true on the same turn as a tool call, and after writing a template with ula-fs you MUST execute ula-etc-patch before setting "done":true.`
 
 	// BaseToolsCatalog lists Tier A and Tier C helpers included in the static KV prefix.
@@ -35,7 +35,7 @@ RULES:
 - ula-hw-probe: (--kv | --kernel-advisor | --pci | --summary)
 - ula-etc-snapshot: commit --reason <slug> | list | diff <hash> [--file f] | rollback <hash> --file f
 - ula-etc-patch: --target <path> --template <file> [--mode 0644|0600] | --grub-rebuild (after patching /etc/default/grub)
-- ula-pkg-install: update [--dry-run] | install [--dry-run] -- <pkg...>
+- ula-pkg-install: update [--dry-run] | check -- <pkg...> (available? signed source, download and disk size; changes nothing) | install [--dry-run] -- <pkg...>
 - ula-fetch: <http(s)-url> [--out <name>] (downloads via ulad under the operator's [fetch] policy into $ULA_FS_WRITE_ROOT/downloads; you have no direct network access)`
 )
 

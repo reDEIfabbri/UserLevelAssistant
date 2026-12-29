@@ -63,6 +63,18 @@ func TestRequiresApproval(t *testing.T) {
 			t.Errorf("policy=%q %s %v requested=%v: got %q, want %q", c.policy, c.tool, c.args, c.requested, got, c.want)
 		}
 	}
+	// Installing packages always asks; checking never does.
+	for _, policy := range []string{"auto", "tier_c_pkg", "tier_c_all"} {
+		d := &Daemon{prefs: map[string]string{"approval_policy": policy}}
+		if got := d.approvalReason("ula-pkg-install", []string{"install", "--", "jq"}, false); got != "always" {
+			t.Errorf("policy=%q: install: %q, want always", policy, got)
+		}
+		for _, args := range [][]string{{"check", "--", "jq"}, {"install", "--dry-run", "--", "jq"}} {
+			if d.requiresApproval("ula-pkg-install", args) {
+				t.Errorf("policy=%q: %v must not ask", policy, args)
+			}
+		}
+	}
 	// Inspecting a local package changes nothing; installing it always asks.
 	for _, policy := range []string{"auto", "tier_c_pkg", "tier_c_all"} {
 		d := &Daemon{prefs: map[string]string{"approval_policy": policy}}

@@ -1,0 +1,98 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"ula/internal/brain"
+)
+
+// scriptedBrain replays decisions and records what it was told before each.
+type scriptedBrain struct {
+	steps []brain.Decision
+	saw   []string
+}
+
+func (b *scriptedBrain) Name() string { return "scripted" }
+func (b *scriptedBrain) Decide(_ context.Context, r brain.Request) (brain.Decision, error) {
+	b.saw = append(b.saw, r.LastOut)
+	if n := len(b.saw); n <= len(b.steps) {
+		return b.steps[n-1], nil
+	}
+	return brain.Decision{Done: true, Summary: "finished"}, nil
+}
+
+// A package that is not available is never offered to the operator; one that
+// is comes with ulad's own report; a denial with a reason goes back to the AI,
+// which is not allowed to ask the same again.
+func TestPackageInstallAsksWithReportAndReasonedDenialContinues(t *testing.T) {
+	dir := t.TempDir()
+	lib := filepath.Join(dir, "libexec")
+	if err := os.MkdirAll(lib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := "#!/bin/sh\necho \"$*\" >> " + dir + "/calls\n" +
+		"case \"$*\" in 'check -- missing') echo PKG_UNAVAILABLE package=missing; exit 1;; 'check -- tool') echo 'PKG_PLAN new=1 disk=40.0MiB'; exit 0;; esac\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(lib, "ula-pkg-install"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d, err := newDaemon(DaemonConfig{RunDir: filepath.Join(dir, "run"), StateDir: filepath.Join(dir, "state"),
+		LogDir: filepath.Join(dir, "log"), LibexecDir: lib, EtcRoot: filepath.Join(dir, "etc"), Backend: "demo", DisableWebAuth: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	install := func(pkg string) brain.Decision {
+		return brain.Decision{Tool: "ula-pkg-install", Args: []string{"install", "--", pkg}}
+	}
+	b := &scriptedBrain{steps: []brain.Decision{install("missing"), install("tool"), install("tool")}}
+	d.brain = b
+	d.prefs["approval_policy"] = "auto"
+	d.prefs["backend"] = "scripted"
+
+	snap, err := d.SubmitGoal("install a tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait := func(state string) (command string) {
+		t.Helper()
+		for i := 0; i < 500; i++ {
+			tr := d.tasks[snap.ID]
+			tr.mu.Lock()
+			s := tr.snap
+			tr.mu.Unlock()
+			if s.State == state {
+				return s.PendingCommand
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("task did not reach state %s", state)
+		return ""
+	}
+	if cmd := wait("awaiting_approval"); !strings.HasPrefix(cmd, "ula-pkg-install install -- tool") || !strings.Contains(cmd, "disk=40.0MiB") {
+		t.Fatalf("approval request: %q", cmd)
+	}
+	if err := d.ApproveTask(snap.ID, true, "because"); err == nil {
+		t.Error("an approval with a reason was accepted")
+	}
+	if err := d.ApproveTask(snap.ID, false, "only 20 MB\n of quota left"); err != nil {
+		t.Fatal(err)
+	}
+	wait("done")
+
+	if len(b.saw) != 4 || !strings.Contains(b.saw[1], "PKG_UNAVAILABLE") {
+		t.Fatalf("the AI saw %q", b.saw)
+	}
+	for _, i := range []int{2, 3} { // the denial, and the repeated request
+		if !strings.Contains(b.saw[i], "OPERATOR_DENIED reason: only 20 MB of quota left") {
+			t.Errorf("after step %d the AI saw %q", i, b.saw[i])
+		}
+	}
+	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	if strings.Contains(string(calls), "install") {
+		t.Errorf("something was installed:\n%s", calls)
+	}
+}

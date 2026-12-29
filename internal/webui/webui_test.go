@@ -52,7 +52,7 @@ func (f *fakeProvider) Prefs() map[string]string { return f.prefs }
 func (f *fakeProvider) SubmitGoal(g string) (TaskSnapshot, error) {
 	return TaskSnapshot{ID: "t-2", Goal: g, State: "queued"}, nil
 }
-func (f *fakeProvider) ApproveTask(string, bool) error { return nil }
+func (f *fakeProvider) ApproveTask(string, bool, string) error { return nil }
 func (f *fakeProvider) RollbackTask(id string) (TaskSnapshot, error) {
 	return TaskSnapshot{ID: id, Goal: "demo", State: "rolled_back", Summary: "rolled back"}, nil
 }

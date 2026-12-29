@@ -23,6 +23,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"ula/internal/auth"
 	"ula/internal/brain"
@@ -95,7 +96,7 @@ var allowedHelpers = map[string]bool{
 type taskRecord struct {
 	mu              sync.Mutex
 	snap            webui.TaskSnapshot
-	approvalCh      chan bool
+	approvalCh      chan approval
 	doneCh          chan struct{}
 	closedDoneCh    bool
 	history         []ulactx.TurnMessage
@@ -459,7 +460,7 @@ func newDaemon(cfg DaemonConfig) (*Daemon, error) {
 		}
 		tr := &taskRecord{
 			snap:            rec.Snapshot,
-			approvalCh:      make(chan bool, 1),
+			approvalCh:      make(chan approval, 1),
 			doneCh:          make(chan struct{}),
 			history:         append([]ulactx.TurnMessage(nil), rec.History...),
 			lastTool:        rec.LastTool,
@@ -1340,12 +1341,29 @@ func (d *Daemon) SubmitGoal(goal string) (webui.TaskSnapshot, error) {
 	return snap, nil
 }
 
-func (d *Daemon) ApproveTask(taskID string, allow bool) error {
-	_, err := d.approveTaskWait(taskID, allow)
+// approval is the operator's answer. A denial with a reason does not end the
+// task: the AI gets the reason and makes another plan.
+type approval struct {
+	allow  bool
+	reason string
+}
+
+// maxDenyReason limits the operator's text (runes) in the prompt.
+const maxDenyReason = 500
+
+func (d *Daemon) ApproveTask(taskID string, allow bool, reason string) error {
+	_, err := d.approveTaskWait(taskID, allow, reason)
 	return err
 }
 
-func (d *Daemon) approveTaskWait(taskID string, allow bool) (chan struct{}, error) {
+func (d *Daemon) approveTaskWait(taskID string, allow bool, reason string) (chan struct{}, error) {
+	reason = strings.Join(strings.Fields(reason), " ")
+	if allow && reason != "" {
+		return nil, errors.New("a reason can only be given with a denial")
+	}
+	if utf8.RuneCountInString(reason) > maxDenyReason {
+		return nil, fmt.Errorf("the reason is too long (at most %d characters)", maxDenyReason)
+	}
 	d.mu.RLock()
 	tr, ok := d.tasks[taskID]
 	d.mu.RUnlock()
@@ -1371,7 +1389,7 @@ func (d *Daemon) approveTaskWait(taskID string, allow bool) (chan struct{}, erro
 	d.writeHUDStatus(snap)
 
 	select {
-	case ch <- allow:
+	case ch <- approval{allow, reason}:
 		return waitCh, nil
 	default:
 		return nil, fmt.Errorf("approval already delivered for task %q", taskID)
@@ -1511,7 +1529,7 @@ func (d *Daemon) enqueueTask(goal string) (*taskRecord, chan struct{}, error) {
 			Backend:     brName,
 			ArtifactDir: filepath.Join(d.cfg.LogDir, "tasks", id),
 		},
-		approvalCh: make(chan bool, 1),
+		approvalCh: make(chan approval, 1),
 		doneCh:     make(chan struct{}),
 		nextStep:   1,
 	}
@@ -1629,6 +1647,7 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 	lastExit := tr.lastExit
 	lastOut := tr.lastOut
 	guiMode := tr.guiMode
+	denied := map[string]string{} // requests the operator refused with a reason -> answer
 	quotaPauses := tr.quotaPauses
 	tr.mu.Unlock()
 
@@ -1840,6 +1859,18 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 					Summary:  d.scrubber.Scrub(inspectSummary(report)),
 				})
 			}
+		} else if toolBase == "ula-pkg-install" && len(dec.Args) > 0 && dec.Args[0] == "install" && !hasArg(dec.Args, "--dry-run") {
+			// The operator is asked only about packages that can be
+			// installed, and sees source and size.
+			report, failRC := d.pkgPreflight(dec.Args, rec.Dir())
+			if failRC != 0 {
+				preOut, preRC = report, failRC
+			} else {
+				approvalDetail = report
+			}
+		}
+		if out, ok := denied[toolBase+"\x00"+strings.Join(dec.Args, "\x00")]; ok && preRC < 0 {
+			preOut, preRC = out, 3 // do not ask the same thing again
 		}
 
 		if reason := d.approvalReason(toolBase, dec.Args, dec.NeedsApproval); preRC < 0 && reason != "" {
@@ -1868,13 +1899,25 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			d.writeHUDStatus(waitSnap)
 			tr.notifyStateChange()
 
-			var allow bool
+			var ans approval
 			select {
 			case <-ctx.Done():
 				return
-			case allow = <-tr.approvalCh:
+			case ans = <-tr.approvalCh:
 			}
-			if !allow {
+			if !ans.allow && ans.reason != "" {
+				preOut = "OPERATOR_DENIED reason: " + ans.reason + "\nDo not request this again. Take the reason into account and make another plan, or finish and say what is not possible.\n"
+				preRC = 3
+				denied[toolBase+"\x00"+strings.Join(dec.Args, "\x00")] = preOut
+				_ = rec.RecordStep(replay.AuditEntry{
+					Step:     step,
+					Event:    "approval_denied",
+					Tool:     toolBase,
+					Args:     dec.Args,
+					ExitCode: 3,
+					Summary:  d.scrubber.Scrub("Denied by operator: " + ans.reason),
+				})
+			} else if !ans.allow {
 				tr.mu.Lock()
 				tr.snap.State = "denied"
 				tr.snap.Summary = "Operator denied action: " + cmdStr
@@ -1893,14 +1936,16 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 				tr.notifyStateChange()
 				return
 			}
-			_ = rec.RecordStep(replay.AuditEntry{
-				Step:     step,
-				Event:    "approval_granted",
-				Tool:     toolBase,
-				Args:     dec.Args,
-				ExitCode: 0,
-				Summary:  "Approved by operator",
-			})
+			if ans.allow {
+				_ = rec.RecordStep(replay.AuditEntry{
+					Step:     step,
+					Event:    "approval_granted",
+					Tool:     toolBase,
+					Args:     dec.Args,
+					ExitCode: 0,
+					Summary:  "Approved by operator",
+				})
+			}
 		}
 
 		resolvedArgs, prepErr := d.prepareHelperArgs(rec, toolBase, dec.Args)
@@ -2183,6 +2228,18 @@ func (d *Daemon) recordPatchedTargetAndPostSnapshot(tr *taskRecord, resolvedArgs
 
 // inspectedInstall lists helpers whose "install" ulad inspects first.
 var inspectedInstall = map[string]bool{"ula-pkg-local": true, "ula-fw-install": true}
+
+// pkgPreflight runs "ula-pkg-install check" for the packages of an install
+// request. It returns the report for the approval request, or, with a non-zero
+// exit code, the result to give the AI instead of asking the operator.
+func (d *Daemon) pkgPreflight(args []string, taskDir string) (string, int) {
+	for i, a := range args {
+		if a == "--" && i+1 < len(args) {
+			return d.runHelper("ula-pkg-install", append([]string{"check"}, args[i:]...), taskDir)
+		}
+	}
+	return "usage: ula-pkg-install install -- <pkg...>", 2
+}
 
 // installPreflight runs "<tool> inspect" for an install request and returns
 // the install args with --sha256 pinned to the file ulad just inspected,
@@ -2502,7 +2559,7 @@ var alwaysApprove = map[string]bool{
 // "requested" (the AI asked for approval itself); "" means it runs now.
 func (d *Daemon) approvalReason(toolBase string, args []string, requested bool) string {
 	if d.requiresApproval(toolBase, args) {
-		if alwaysApprove[toolBase] {
+		if alwaysApprove[toolBase] || isRepoInstall(toolBase, args) {
 			return "always"
 		}
 		return "policy"
@@ -2511,6 +2568,12 @@ func (d *Daemon) approvalReason(toolBase string, args []string, requested bool) 
 		return "requested"
 	}
 	return ""
+}
+
+// isRepoInstall: installing software always asks, because only the operator
+// knows about disk quotas, licences or rules of the machine's owner.
+func isRepoInstall(toolBase string, args []string) bool {
+	return toolBase == "ula-pkg-install" && len(args) > 0 && args[0] == "install"
 }
 
 func (d *Daemon) requiresApproval(toolBase string, args []string) bool {
@@ -2522,7 +2585,10 @@ func (d *Daemon) requiresApproval(toolBase string, args []string) bool {
 	if toolBase == "ula-cert-op" && len(args) > 0 && args[0] == "pubinfo" {
 		return false
 	}
-	if alwaysApprove[toolBase] {
+	if toolBase == "ula-pkg-install" && (hasArg(args, "--dry-run") || len(args) > 0 && args[0] == "check") {
+		return false
+	}
+	if alwaysApprove[toolBase] || isRepoInstall(toolBase, args) {
 		return true
 	}
 	d.mu.RLock()
@@ -3078,12 +3144,13 @@ func (d *Daemon) handleOpApprove(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TaskID string `json:"task_id"`
 		Allow  bool   `json:"allow"`
+		Reason string `json:"reason"` // only with a denial
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
-	waitCh, err := d.approveTaskWait(req.TaskID, req.Allow)
+	waitCh, err := d.approveTaskWait(req.TaskID, req.Allow, req.Reason)
 	if err != nil {
 		http.Error(w, d.scrubber.Scrub(err.Error()), http.StatusBadRequest)
 		return

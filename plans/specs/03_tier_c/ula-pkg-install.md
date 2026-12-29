@@ -25,12 +25,25 @@ Performs passwordless, zero-prompt repository package installation and synchroni
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
 ```text
-ula-pkg-install update
-ula-pkg-install install -- <pkg1> [<pkg2> ...]
-ula-pkg-install upgrade-safe [-- <pkg1> ...]
+ula-pkg-install update [--dry-run]
+ula-pkg-install check -- <pkg1> [<pkg2> ...]
+ula-pkg-install install [--dry-run] -- <pkg1> [<pkg2> ...]
 ```
 
 - Package names strictly match `^[a-z0-9][a-z0-9+._-]{0,127}$` (blocks `-o`, `--pre-invoke`, arbitrary `.deb`/`.pkg.tar.zst` paths—local packages must go through `ula-pkg-local`).
+
+### 4.1 `check` and missing tools (operator's rule, 2026-12-29)
+
+`check` reads the package index only (no network, no change, no approval):
+
+| Result | Exit |
+| :--- | :--- |
+| `PKG_CHECK`, `PKG_PLAN` (sizes, free space, index age), `PKG_ALL`: can be installed | `0` |
+| `PKG_UNAVAILABLE`, `PKG_BLOCKED` (dependencies), `PKG_NO_SPACE` | `1` |
+| A source without a verified signature (pacman: `Validated By` without a signature; apt: a source marked `trusted=yes`), or removal of an essential package | `3` |
+| No package manager or no index yet | `4` |
+
+`ulad` runs `check` itself before every `install`. If it fails, the operator is not asked and the AI gets the result, to make another plan. If it succeeds, the operator is asked **under every `approval_policy`**, with the report. A denial with a reason (`ula approve --deny --reason`) returns to the AI as `OPERATOR_DENIED reason: ...`; the same request is then refused without asking again.
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 

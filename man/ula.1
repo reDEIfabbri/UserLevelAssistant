@@ -134,11 +134,14 @@ this continues through approval gates and quota pauses, which can be
 resolved from another terminal or the Web UI.
 \f[B]\-f\f[R] cannot be combined with \f[B]\-\-json\f[R].
 .TP
-\f[B]approve\f[R] [\f[B]\-\-deny\f[R]] \f[I]task\-id\f[R]
+\f[B]approve\f[R] [\f[B]\-\-deny\f[R] [\f[B]\-\-reason\f[R] \f[I]text\f[R]]] \f[I]task\-id\f[R]
 Resolve a pending approval gate for a task in state
 \f[B]awaiting_approval\f[R].
 Without \f[B]\-\-deny\f[R] the pending action is allowed.
-With it, the action is refused.
+With it, the action is refused and the task ends.
+With \f[B]\-\-reason\f[R] the task continues instead: the assistant gets
+the text (at most 500 characters), may not request the same action
+again, and makes another plan.
 Writing the word \f[B]deny\f[R] after the task ID has the same effect as
 \f[B]\-\-deny\f[R].
 Waits up to 20 seconds for the task to react, then prints its new state.
@@ -361,12 +364,13 @@ This is the default; unknown values are treated as \f[B]tier_c_all\f[R].
 .TP
 \f[B]tier_c_pkg\f[R]
 Package installation only (\f[B]ula\-pkg\-install\f[R],
-\f[B]ula\-pkg\-local\f[R]).
+\f[B]ula\-pkg\-local\f[R]), and the actions that are always asked.
 .TP
 \f[B]auto\f[R]
-Do not ask, except for helpers that run third\-party code as root or in
-the kernel (\f[B]ula\-pkg\-local\f[R], \f[B]ula\-fw\-install\f[R],
-\f[B]ula\-kmod\f[R]), which always wait for approval.
+Do not ask, except for installing packages (\f[B]ula\-pkg\-install
+install\f[R], \f[B]ula\-pkg\-local\f[R]) and firmware
+(\f[B]ula\-fw\-install\f[R]) and for loading kernel modules
+(\f[B]ula\-kmod\f[R]), which always wait for approval.
 Use only on disposable machines.
 .SH ENVIRONMENT
 .TP
