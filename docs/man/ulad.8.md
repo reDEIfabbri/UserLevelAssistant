@@ -140,6 +140,9 @@ Besides the variables listed under **OPTIONS**:
 */run/ula/ulad.json*
 :   PID and addresses of the running daemon.
 
+*/run/ula/time-hint*
+:   The time from the last certificate-verified HTTPS response of the LLM backend, with the boot clock at that moment. A reference for correcting a wrong system clock. Not written with an **http://** backend.
+
 */var/lib/ula/secrets.vault*
 :   The vault (mode 0600, owner **ulad**). Plaintext, protected by file mode and user separation; not encrypted.
 

@@ -33,6 +33,9 @@ func WorkerSock(runDir string) string { return filepath.Join(runDir, "worker.soc
 // TierCSock is the Tier C broker socket under runDir.
 func TierCSock(runDir string) string { return filepath.Join(runDir, "tierc.sock") }
 
+// TimeHint is the time reference for ula-time-ctl under runDir.
+func TimeHint(runDir string) string { return filepath.Join(runDir, "time-hint") }
+
 // X11RunDir is the directory for the worker's X11 session files under runDir.
 func X11RunDir(runDir string) string { return filepath.Join(runDir, "x11") }
 

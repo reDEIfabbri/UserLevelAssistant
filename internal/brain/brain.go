@@ -20,6 +20,7 @@ import (
 
 	ulactx "ula/internal/context"
 	"ula/internal/dlp"
+	"ula/internal/timehint"
 )
 
 // ErrQuotaExceeded indicates an HTTP 429 or local rolling-window quota hit.
@@ -55,6 +56,9 @@ type Request struct {
 	LastTool string
 	LastExit int
 	LastOut  string
+	// OnTime, if set, gets the time from each certificate-verified HTTPS
+	// response of the backend.
+	OnTime func(timehint.Hint)
 }
 
 // Backend selects the next single helper call or marks a task complete.
@@ -598,6 +602,11 @@ func (h *HTTPBrain) Decide(ctx context.Context, req Request) (Decision, error) {
 		return Decision{}, err
 	}
 	defer resp.Body.Close()
+	if req.OnTime != nil { // before reading the body, which can take long
+		if hint, ok := timehint.FromResponse(resp, httpReq.URL.Hostname()); ok {
+			req.OnTime(hint)
+		}
+	}
 
 	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
