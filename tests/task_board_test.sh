@@ -11,7 +11,7 @@ no()   { if "${@:2}" >"$W/out" 2>&1; then echo "[FAIL] $1: $(cat "$W/out")"; FAI
 says() { if grep -q -- "$2" "$W/out"; then echo "[PASS] $1"; PASS=$((PASS + 1)); else echo "[FAIL] $1: $(cat "$W/out")"; FAIL=$((FAIL + 1)); fi; }
 
 git init -q --bare -b main "$W/hub"
-git init -q -b main "$W/seed"; cd "$W/seed"; mkdir scripts; cp "$ROOT/scripts/task" scripts/
+git init -q -b main "$W/seed"; cd "$W/seed"; mkdir scripts; cp "$ROOT/scripts/task" "$ROOT/scripts/project_sync.py" scripts/
 cat > TODO.md <<'T'
 # Board
 
@@ -59,5 +59,69 @@ ok "the next task becomes free" B claim T04
 ok "block with a reason" B block T04 "no answer"; ok "  (shown)" bash -c "cd '$W/a' && scripts/task list | grep -q '^T04 blocked laptop.*no answer'"
 printf '| ID | State | Owner | Area | Needs | After | Task |\n|-|-|-|-|-|-|-|\n| T01 | doing | - | x | - | - | y |\n' > "$W/bad"
 no "check: a task in work needs an owner" "$ROOT/scripts/task" check "$W/bad"
+# The GitHub Project is a copy: a stand-in for gh keeps one in a file.
+mkdir "$W/bin"
+cat > "$W/bin/gh" <<'G'
+#!/usr/bin/env python3
+import json, os, sys
+db = os.environ["FAKE_PROJECT"]
+if os.path.exists(db + ".down"):
+    sys.exit("gh: no network")
+p = json.load(open(db)) if os.path.exists(db) else {"fields": {"Status": {"id": "f0", "name": "Status", "options": [{"id": "Todo", "name": "Todo"}]}}, "items": [
+    {"id": "own", "content": {"__typename": "DraftIssue", "id": "own", "title": "my own card", "body": ""}, "values": {}}]}
+r = json.load(sys.stdin); v = r["variables"]; out = {}
+if r["query"].startswith("query"):
+    nodes = [{"id": i["id"], "content": i["content"], "fieldValues": {"nodes": [dict(x, field={"name": n}) for n, x in i["values"].items()]}} for i in p["items"]]
+    n = int(v["after"] or 0)  # pages of 4
+    out = {"repositoryOwner": {"projectV2": {"id": "P", "fields": {"nodes": list(p["fields"].values())}, "items": {
+        "pageInfo": {"hasNextPage": n + 4 < len(nodes), "endCursor": str(n + 4)}, "nodes": nodes[n:n + 4]}}}}
+else:
+    calls = r["query"].split("{ m", 1)[1].split(" m")
+    for k, c in enumerate(calls):
+        name, i = c.split(": ", 1)[1].split("(")[0], v["i%d" % k]
+        item = next((x for x in p["items"] if x["id"] == i.get("itemId") or x["content"]["id"] == i.get("draftIssueId")), None)
+        field = next((f for f in p["fields"].values() if f["id"] == i.get("fieldId")), None)
+        if name == "createProjectV2Field":
+            p["fields"][i["name"]] = {"id": "f" + i["name"], "name": i["name"]}
+        elif name == "updateProjectV2Field":
+            field["options"] = [{"id": "o" + o["name"], "name": o["name"]} for o in i["singleSelectOptions"]]
+        elif name == "addProjectV2DraftIssue":
+            new = "i%d" % len(p["items"])
+            p["items"].append({"id": new, "content": {"__typename": "DraftIssue", "id": "d" + new, "title": i["title"], "body": i["body"]}, "values": {}})
+            out["m%d" % k] = {"projectItem": {"id": new}}
+        elif name == "updateProjectV2DraftIssue":
+            item["content"].update(title=i["title"], body=i["body"])
+        elif name == "clearProjectV2ItemFieldValue":
+            del item["values"][field["name"]]
+        elif name == "updateProjectV2ItemFieldValue":
+            x = i["value"]
+            item["values"][field["name"]] = {"name": x["singleSelectOptionId"][1:]} if "singleSelectOptionId" in x else x
+        else:
+            sys.exit("unknown mutation " + name)
+        out.setdefault("m%d" % k, {})
+json.dump(p, open(db, "w"))
+print(json.dumps({"data": out}))
+G
+chmod +x "$W/bin/gh"; export PATH="$W/bin:$PATH" FAKE_PROJECT="$W/project"
+sync() { cd "$W/a"; python3 scripts/project_sync.py "$@"; }
+cards() { python3 -c 'import json, sys
+for i in json.load(open(sys.argv[1]))["items"]:
+    print(i["content"]["title"], "|", " ".join("%s=%s" % (n, *x.values()) for n, x in sorted(i["values"].items())))' "$W/project"; }
+A claim T02 >/dev/null; A release T02 >/dev/null
+no "project: not used unless this machine names one" test -e "$W/project"
+no "project: sync without a name" sync
+git -C "$W/a" config ula.project someone/2
+no "project: the columns must exist" sync; says "  (says how)" 'project_sync.py --setup'
+ok "project: setup and first sync" sync --setup; says "  (6 cards)" '6 cards added, 0 changed'
+ok "project: a second sync changes nothing" sync; says "  (0 changed)" '0 cards added, 0 changed'
+ok "project: a claim moves the card" A claim T02
+ok "  (cards)" cards; says "  (column and owner)" '^T02: two | .*Owner=desk .*Status=Doing'; says "  (blocked)" '^T04: .*Status=Blocked'
+says "  (other cards stay)" '^my own card | $'
+A release T02 >/dev/null; ok "project: a release clears the owner" cards; says "  (no owner)" '^T02: two | Area=helper ID=T02 Priority=2 Status=Open$'
+sed -i 's/"T02: two"/"T02: changed by hand"/' "$W/project"; ok "project: a hand-made change is overwritten" sync; ok "  (cards)" cards; says "  (title)" '^T02: two |'
+touch "$W/project.down"
+ok "project: unreachable, the claim still counts" A claim T02; says "  (warning)" 'warning: the GitHub Project was not updated: .*no network'
+ok "  (claimed)" A list; says "  (T02)" '^T02 doing.*desk'
+rm "$W/project.down"; ok "project: the next sync catches up" sync; says "  (1 changed)" ' 1 changed'
 echo "=== Task Board Summary: PASS=$PASS FAIL=$FAIL ==="
 [ "$FAIL" -eq 0 ]
