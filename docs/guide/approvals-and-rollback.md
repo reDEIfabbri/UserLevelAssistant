@@ -18,7 +18,7 @@ ula pref set approval_policy tier_c_pkg
 
 Use `auto` only on disposable machines. The initial value comes from `/etc/ula/config.toml`; once set with `ula pref set`, the preference wins.
 
-Actions that do not need root, such as reading logs, inspecting hardware, or restarting an allowed service, never wait. See [What the assistant may change](allowing-system-changes.md).
+Actions that do not need root, such as reading logs, inspecting hardware, or restarting an allowed service, do not wait. The one exception is optional: with `ask_unlisted = true`, [downloads from hosts you have not listed](downloads.md#choosing-how-open-to-be) wait under every policy. See [What the assistant may change](allowing-system-changes.md).
 
 ## Approving or denying
 

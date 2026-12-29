@@ -49,6 +49,7 @@ type Config struct {
 	MaxBytes       int64    // per request/download cap
 	ProxyListen    string   // "" disables the package proxy
 	EtcRoot        string   // where to discover package sources (tests override)
+	AskUnlisted    bool     // mode "any": ula-fetch asks the operator unless the host is in allowed_hosts
 }
 
 // DefaultConfig is used when config.toml has no [fetch] section.
@@ -127,6 +128,16 @@ func ParseConfig(data string, base Config) (Config, error) {
 			}
 		case "allow_plain_http":
 			cfg.AllowPlainHTTP = strings.EqualFold(unquote(v), "true") || v == "1"
+		case "ask_unlisted":
+			// Strict: a typo must not silently turn the question off.
+			switch v {
+			case "true":
+				cfg.AskUnlisted = true
+			case "false":
+				cfg.AskUnlisted = false
+			default:
+				return cfg, fmt.Errorf("[fetch] ask_unlisted: want true or false, got %q", v)
+			}
 		case "max_bytes":
 			n, err := strconv.ParseInt(unquote(v), 10, 64)
 			if err != nil || n <= 0 {

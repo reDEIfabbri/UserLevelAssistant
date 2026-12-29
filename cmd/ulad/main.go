@@ -1885,6 +1885,9 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			} else {
 				approvalDetail = report
 			}
+		} else if host, ask := d.fetchAsks(toolBase, dec.Args); ask {
+			// %+q: a host with look-alike letters must not pass for another.
+			approvalDetail = fmt.Sprintf("FETCH_HOST %+q is not in allowed_hosts. Nothing has been sent to it yet.", host)
 		}
 		if out, ok := denied[toolBase+"\x00"+strings.Join(dec.Args, "\x00")]; ok && preRC < 0 {
 			preOut, preRC = out, 3 // do not ask the same thing again
@@ -2470,7 +2473,7 @@ func (d *Daemon) recordFetch(sha, url, task string) {
 	}
 }
 
-// fetchLogMax caps GET /api/fetch-log.
+// fetchLogMax caps GET /api/fetch-log and `ula fetch-log`.
 const fetchLogMax = 500
 
 // FetchLog lists ula-fetch downloads from the ledger, newest first, at most
@@ -2505,6 +2508,7 @@ func (d *Daemon) FetchPolicy() webui.FetchPolicyView {
 		AllowPlainHTTP: c.AllowPlainHTTP,
 		MaxBytes:       c.MaxBytes,
 		PackageProxy:   c.ProxyListen != "",
+		AskUnlisted:    c.AskUnlisted,
 		SourceHosts:    []string{},
 	}
 	if c.Mode == fetch.ModeSources {
@@ -2540,9 +2544,12 @@ var alwaysApprove = map[string]bool{
 }
 
 // approvalReason says why a step must wait for the operator: "always"
-// (alwaysApprove, under every policy), "policy" (approval_policy), or
+// (alwaysApprove or [fetch] ask_unlisted, under every policy), "policy" (approval_policy), or
 // "requested" (the AI asked for approval itself); "" means it runs now.
 func (d *Daemon) approvalReason(toolBase string, args []string, requested bool) string {
+	if _, ask := d.fetchAsks(toolBase, args); ask {
+		return "always"
+	}
 	if d.requiresApproval(toolBase, args) {
 		if alwaysApprove[toolBase] || isRepoInstall(toolBase, args) {
 			return "always"
@@ -2553,6 +2560,19 @@ func (d *Daemon) approvalReason(toolBase string, args []string, requested bool) 
 		return "requested"
 	}
 	return ""
+}
+
+// fetchAsks: with [fetch] ask_unlisted, ula-fetch waits for the operator
+// before anything is sent to a host that is not in allowed_hosts.
+func (d *Daemon) fetchAsks(toolBase string, args []string) (host string, ask bool) {
+	if toolBase != "ula-fetch" || d.fetchPol == nil {
+		return "", false
+	}
+	rawURL, name, ok := parseFetchArgs(args)
+	if !ok {
+		return "", false // runFetchTool answers with the usage
+	}
+	return d.fetchPol.NeedsApproval(rawURL, name)
 }
 
 // isRepoInstall: installing software always asks, because only the operator
@@ -2974,6 +2994,7 @@ func (d *Daemon) operatorHandler() http.Handler {
 	mux.HandleFunc("/v1/ask", d.handleOpAsk)
 	mux.HandleFunc("/v1/status", d.handleOpStatus)
 	mux.HandleFunc("/v1/logs", d.handleOpLogs)
+	mux.HandleFunc("/v1/fetch-log", d.handleOpFetchLog)
 	mux.HandleFunc("/v1/approve", d.handleOpApprove)
 	mux.HandleFunc("/v1/rollback", d.handleOpRollback)
 	mux.HandleFunc("/v1/export", d.handleOpExport)
@@ -3323,6 +3344,15 @@ func (d *Daemon) handleOpReload(w http.ResponseWriter, r *http.Request) {
 	writeScrubbedJSON(w, http.StatusOK, map[string]any{"ok": true, "entries": n}, d.scrubber)
 }
 
+// handleOpFetchLog is GET /api/fetch-log for the CLI.
+func (d *Daemon) handleOpFetchLog(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeScrubbedJSON(w, http.StatusOK, d.FetchLog(), d.scrubber)
+}
+
 func (d *Daemon) handleOpRollback(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3370,14 +3400,7 @@ func writeScrubbedJSON(w http.ResponseWriter, code int, v any, scrubber *dlp.Scr
 	_, _ = w.Write(scrubber.ScrubBytes(b))
 }
 
-// runFetchTool implements `ula-fetch <url> [--out <name>]`. ulad performs the
-// download itself (the worker has no egress) under the [fetch] policy and
-// stores the file in the worker workspace's downloads/ directory.
-func (d *Daemon) runFetchTool(args []string, taskID string) (string, int) {
-	if d.fetchPol == nil || !d.fetchPol.Enabled() {
-		return "FETCH_DENY: downloads are disabled ([fetch] mode = off)", 3
-	}
-	rawURL, name := "", ""
+func parseFetchArgs(args []string) (rawURL, name string, ok bool) {
 	for i := 0; i < len(args); i++ {
 		switch {
 		case args[i] == "--out" && i+1 < len(args):
@@ -3386,10 +3409,21 @@ func (d *Daemon) runFetchTool(args []string, taskID string) (string, int) {
 		case rawURL == "" && !strings.HasPrefix(args[i], "-"):
 			rawURL = args[i]
 		default:
-			return "usage: ula-fetch <http(s)-url> [--out <name>]", 2
+			return "", "", false
 		}
 	}
-	if rawURL == "" {
+	return rawURL, name, rawURL != ""
+}
+
+// runFetchTool implements `ula-fetch <url> [--out <name>]`. ulad performs the
+// download itself (the worker has no egress) under the [fetch] policy and
+// stores the file in the worker workspace's downloads/ directory.
+func (d *Daemon) runFetchTool(args []string, taskID string) (string, int) {
+	if d.fetchPol == nil || !d.fetchPol.Enabled() {
+		return "FETCH_DENY: downloads are disabled ([fetch] mode = off)", 3
+	}
+	rawURL, name, ok := parseFetchArgs(args)
+	if !ok {
 		return "usage: ula-fetch <http(s)-url> [--out <name>]", 2
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)

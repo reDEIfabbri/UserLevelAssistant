@@ -12,6 +12,13 @@ The daemon records the SHA-256, URL, time and task of every `ula-fetch` download
 
 The file keeps the newest downloads. Above 10,000 entries or 4 MiB, the daemon removes the oldest and keeps at most 5,000 entries and 2 MiB. After that, the approval request for an unknown file also says since when the records are complete, because the file may have been downloaded before.
 
+To list them:
+
+```bash
+ula fetch-log              # the newest 20
+ula fetch-log TASK-ID      # those of one task
+```
+
 Dashboard versions that support it show the downloads and the current `[fetch]` policy, including the mirror hosts found in your package sources. The policy can only be changed in `config.toml`.
 
 ## Choosing how open to be
@@ -22,6 +29,19 @@ Dashboard versions that support it show the downloads and the current `[fetch]` 
 | `allowlist` | Only `allowed_hosts` |
 | `sources` (default) | The hosts in your apt sources and pacman mirror list, plus `allowed_hosts` |
 | `any` | Any public host |
+
+With `mode = "any"`, you can have the assistant ask before it downloads from a new place:
+
+```toml
+[fetch]
+mode = "any"
+ask_unlisted = true
+allowed_hosts = ["github.com"]      # no question for these
+```
+
+Each `ula-fetch` download from a host that is not in `allowed_hosts` then waits for your approval, even with `approval_policy = auto`. The request shows the full address and the host. Nothing is sent before you approve. Look at the whole address: anything written in it reaches that host.
+
+An approval covers one download from one host. If the site redirects to another unlisted host, the download is refused and the assistant can ask again for the new address. GitHub release files, for example, come from a second host, so expect two questions or list both hosts.
 
 In every mode, only downloads are possible: uploads (POST, PUT) are refused, redirects are checked again, and URLs containing a stored secret are refused. Addresses on your local network are refused unless you list the host in `allowed_hosts`.
 

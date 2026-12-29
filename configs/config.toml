@@ -40,6 +40,9 @@ offline_only = false
 #   "sources"   hosts of the configured apt/pacman sources + allowed_hosts (default)
 #   "any"       any public host (loopback/private addresses still need allowed_hosts)
 mode = "sources"
+# With mode = "any": true makes every ula-fetch download from a host that is not
+# in allowed_hosts wait for your approval, whatever approval_policy says.
+ask_unlisted = false
 # Exact names, "*.example.com" for subdomains, or IP literals. Listing a host
 # here also allows it to resolve to a private/LAN address (internal mirrors).
 # Redirect targets must be allowed too (e.g. CDN hosts of a mirror).

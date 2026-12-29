@@ -87,6 +87,7 @@ To stay OS-agnostic across **Linux, FreeBSD/OpenBSD, macOS, and Windows** withou
      - `ula ask "<task>"` — Enqueue an asynchronous task.
      - `ula status` — Inspect active, queued, and completed tasks.
      - `ula logs [-f] <task-id>` — Read structured logs from any headless TTY / console.
+     - `ula fetch-log [-n <count>] [<task-id>]` — List files downloaded with `ula-fetch`.
      - `ula approve <task-id>` — Approve gated high-risk operations (if configured).
      - `ula export <task-id>` — Export `reproduce.sh` (or `reproduce.ps1`) and config patches.
    - **Lightweight Local Web Dashboard (`127.0.0.1:8420`)**:

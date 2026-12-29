@@ -22,6 +22,8 @@ ula - operator command-line client for the UserLevelAssistant daemon
 
 **ula logs** \[**-f**\] *task-id*
 
+**ula fetch-log** \[**-n** *count*\] \[*task-id*\]
+
 **ula approve** \[**\-\-deny**\] *task-id*
 
 **ula rollback** *task-id*
@@ -78,6 +80,9 @@ Global options and a command's own options may appear anywhere on the command li
 
 **logs** \[**-f** | **\-\-follow**\] *task-id*
 :   Print the DLP-scrubbed session log of a task (*/var/log/ula/tasks/TASK-ID/session.log* on the daemon side). With **-f**, keep printing new lines until the task finishes; this continues through approval gates and quota pauses, which can be resolved from another terminal or the Web UI. **-f** cannot be combined with **\-\-json**.
+
+**fetch-log** \[**-n** *count*\] \[*task-id*\]
+:   List the files the assistant downloaded with **ula-fetch**, newest first: time, task, SHA-256 and URL. With a *task-id*, only the downloads of that task. **-n** sets how many are shown (default 20); only the newest 500 downloads are searched. Packages downloaded by apt or pacman are not listed.
 
 **approve** \[**\-\-deny** \[**\-\-reason** *text*\]\] *task-id*
 :   Resolve a pending approval gate for a task in state **awaiting_approval**. Without **\-\-deny** the pending action is allowed. With it, the action is refused and the task ends. With **\-\-reason** the task continues instead: the assistant gets the text (at most 500 characters), may not request the same action again, and makes another plan. Writing the word **deny** after the task ID has the same effect as **\-\-deny**. Waits up to 20 seconds for the task to react, then prints its new state. Which actions need approval is set by the **approval_policy** preference (see **APPROVAL POLICY**).
@@ -197,6 +202,8 @@ The **approval_policy** preference (initial value taken from **ula-config**(5)) 
 
 **auto**
 :   Do not ask, except for installing packages (**ula-pkg-install install**, **ula-pkg-local**) and firmware (**ula-fw-install**) for loading kernel modules (**ula-kmod**) and for repairing file systems (**ula-fsck repair**), which always wait for approval. Use only on disposable machines.
+
+Independently of this preference, **ask_unlisted** in the **[fetch]** section of **ula-config**(5) makes downloads from unlisted hosts wait for approval.
 
 ## ENVIRONMENT
 

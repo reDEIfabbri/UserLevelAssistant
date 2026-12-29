@@ -289,3 +289,80 @@ func TestShippedConfigParses(t *testing.T) {
 		t.Fatalf("shipped [fetch] config: %+v", cfg)
 	}
 }
+
+func TestAskUnlisted(t *testing.T) {
+	for v, want := range map[string]bool{"true": true, "false": false, "true  # ask": true} {
+		if cfg, err := ParseConfig("[fetch]\nask_unlisted = "+v+"\n", DefaultConfig()); err != nil || cfg.AskUnlisted != want {
+			t.Errorf("ask_unlisted = %s: %v %v", v, cfg.AskUnlisted, err)
+		}
+	}
+	for _, v := range []string{"yes", "True", `"true"`, "1", ""} {
+		if _, err := ParseConfig("[fetch]\nask_unlisted = "+v+"\n", DefaultConfig()); err == nil {
+			t.Errorf("ask_unlisted = %s accepted", v)
+		}
+	}
+	if DefaultConfig().AskUnlisted {
+		t.Error("asks by default")
+	}
+
+	cfg := Config{Mode: ModeAny, AskUnlisted: true, AllowedHosts: []string{"listed.example"}, AllowedPorts: []int{443}, AllowPlainHTTP: true}
+	pol := NewPolicy(cfg, fakeScrubber{"hunter2"})
+	for _, c := range []struct {
+		url, name, host string
+	}{
+		{"https://other.example/a.bin", "", "other.example"},
+		{"https://OTHER.example./a.bin", "", "other.example"},
+		{"https://listed.example.other.example/a.bin", "", "listed.example.other.example"},
+		{"https://listed.example/a.bin", "", ""},
+		// Refused by Download anyway: no question.
+		{"https://other.example/a.bin", "x\ny", ""},
+		{"https://other.example:8443/a.bin", "", ""},
+		{"https://127.0.0.1/a.bin", "", ""},
+		{"https://user@other.example/a.bin", "", ""},
+		{"https://other.example/a.bin?p=hunter2", "", ""},
+		{"ftp://other.example/a.bin", "", ""},
+	} {
+		if host, ask := pol.NeedsApproval(c.url, c.name); host != c.host || ask != (c.host != "") {
+			t.Errorf("NeedsApproval(%q, %q) = %q %v, want %q", c.url, c.name, host, ask, c.host)
+		}
+	}
+	for _, mode := range []string{ModeOff, ModeAllowlist, ModeSources} {
+		c := cfg
+		c.Mode = mode
+		if _, ask := NewPolicy(c, nil).NeedsApproval("https://other.example/a.bin", ""); ask {
+			t.Errorf("mode %s asks", mode)
+		}
+	}
+	cfg.AskUnlisted = false
+	if _, ask := NewPolicy(cfg, nil).NeedsApproval("https://other.example/a.bin", ""); ask {
+		t.Error("asks with ask_unlisted = false")
+	}
+}
+
+// An approval is for one host: a redirect must not lead to another one that
+// would have needed its own.
+func TestAskUnlistedRedirects(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/same":
+			http.Redirect(w, r, "/file", http.StatusFound)
+		case "/other":
+			http.Redirect(w, r, "http://other.example:"+r.URL.Query().Get("port")+"/file", http.StatusFound)
+		default:
+			_, _ = io.WriteString(w, "data")
+		}
+	}))
+	defer upstream.Close()
+	port := portOf(t, upstream.URL)
+	cfg := Config{Mode: ModeAny, AskUnlisted: true, AllowedHosts: []string{"127.0.0.1"}, AllowedPorts: []int{port}, AllowPlainHTTP: true}
+	pol := NewPolicy(cfg, nil)
+	if _, err := pol.Download(context.Background(), upstream.URL+"/same", t.TempDir(), "x"); err != nil {
+		t.Fatalf("redirect on the same host: %v", err)
+	}
+	other := upstream.URL + "/other?port=" + strconv.Itoa(port)
+	_, err := pol.Download(context.Background(), other, t.TempDir(), "x")
+	if !errors.Is(err, ErrDenied) || !strings.Contains(err.Error(), "redirect to other.example, which the operator has not approved") ||
+		!strings.Contains(err.Error(), "http://other.example:") {
+		t.Fatalf("redirect to an unapproved host: %v", err)
+	}
+}
