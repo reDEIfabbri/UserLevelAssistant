@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# CI only: install packages, and try again when the runner's mirror hangs.
+set -euo pipefail
+apt=(sudo timeout --kill-after=10 180 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20
+     -o Acquire::https::Timeout=20 -o DPkg::Lock::Timeout=60)
+for try in 1 2 3; do
+    if "${apt[@]}" update && "${apt[@]}" install -y --no-install-recommends "$@"; then exit 0; fi
+    echo "attempt $try failed" >&2
+    sudo dpkg --configure -a || true
+    sleep $((try * 5))
+done
+exit 1

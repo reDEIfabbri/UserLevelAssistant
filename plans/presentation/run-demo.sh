@@ -35,11 +35,10 @@ if [[ -t 1 ]]; then
     C_CYAN=$'\033[36m'
     C_GREEN=$'\033[32m'
     C_AMBER=$'\033[33m'
-    C_RED=$'\033[31m'
     C_DIM=$'\033[2m'
     C_RESET=$'\033[0m'
 else
-    C_BOLD="" C_CYAN="" C_GREEN="" C_AMBER="" C_RED="" C_DIM="" C_RESET=""
+    C_BOLD="" C_CYAN="" C_GREEN="" C_AMBER="" C_DIM="" C_RESET=""
 fi
 
 banner() {
@@ -155,7 +154,7 @@ if [[ "$MODE" == "docker" ]]; then
     if ! docker info >/dev/null 2>&1 && [[ "$(id -u)" -ne 0 ]] && command -v sudo >/dev/null 2>&1; then
         DOCKER_CMD=(sudo docker)
     fi
-    if ! "${DOCKER_CMD[@]}" ps --format '{{.Names}}' | grep -qx 'ula-poc-sandbox'; then
+    if ! grep -qx 'ula-poc-sandbox' <<<"$("${DOCKER_CMD[@]}" ps --format '{{.Names}}')"; then
         step_note "Starting ula-poc-sandbox via docker compose..."
         "${DOCKER_CMD[@]}" compose -f "$ROOT_DIR/deploy/docker/docker-compose.yml" up -d
         sleep 2
@@ -366,7 +365,7 @@ fi
 
 step_note "Verifying ZERO plaintext leakage in scrubbed logs & reproduce.sh:"
 BEAT3_LOGS="$(run_ula logs "$BEAT3_ID")"
-if printf '%s\n' "$BEAT3_LOGS" | grep -qF "$DEMO_SECRET"; then
+if grep -qF "$DEMO_SECRET" <<<"$BEAT3_LOGS"; then
     echo "FAILURE: plaintext secret leaked into ula logs!" >&2
     exit 1
 fi

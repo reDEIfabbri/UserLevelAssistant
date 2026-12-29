@@ -10,9 +10,21 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces the run of the old one. On main every
+# commit gets its own complete run.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
 jobs:
+  # The helpers' seccomp filters depend on the architecture, so both run.
   build-and-test:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -24,11 +36,66 @@ jobs:
 
       - name: Install build and test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc libc6-dev make git acl libcap2-bin nftables nodejs curl python3 man-db \
+          scripts/ci-apt-install \
+            gcc gcc-14 libc6-dev make git acl libcap2-bin nftables nodejs curl python3 \
             xvfb i3-wm suckless-tools tmux xterm x11-xserver-utils x11vnc ffmpeg python3-tk \
             libarchive-tools zstd
+
+      - name: Build C helpers and static Go binaries
+        id: build
+        run: make build-helpers build-go
+
+      # Debian 13 builds with GCC 14, whose -Wformat-truncation catches
+      # snprintf calls that the runner's default gcc accepts.
+      - name: Build C helpers with GCC 14 (Debian 13's compiler)
+        run: make -B build-helpers CC=gcc-14 BUILD_DIR="$RUNNER_TEMP/helpers-gcc14"
+
+      - name: Go unit tests and go vet
+        run: |
+          CGO_ENABLED=0 go test ./internal/... ./cmd/...
+          CGO_ENABLED=0 go vet ./...
+
+      - name: Allow unprivileged user namespaces (link-layer egress test)
+        # Ubuntu 24.04 restricts them through AppArmor; the security suite
+        # runs ula-l2-egress in a throwaway user+network namespace.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # After the build, every suite runs even if an earlier one failed.
+      - name: Helper suite
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash ./tests/milestone1_helpers_test.sh
+
+      - name: Daemon suite
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash ./tests/milestone2_daemon_test.sh
+
+      - name: Control plane suite
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash ./tests/mvp_milestone1_controlplane_test.sh
+
+      - name: Security boundary suite
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          ULA_REQUIRE_NETNS_TESTS: "1"
+        run: bash ./tests/security_boundary_test.sh
+
+      - name: Security boundary suite, C tests with memory checks
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          ULA_REQUIRE_NETNS_TESTS: "1"
+        run: make test-sanitize
+
+      - name: End-to-end suite
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash ./tests/poc_e2e_test.sh
+
+  # Checks that need no installed system, so they answer within a minute or two.
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
 
       - name: Public path and secret hygiene check
         run: |
@@ -49,23 +116,22 @@ jobs:
           scripts/task check
           bash ./tests/task_board_test.sh
 
-      - name: Build C helpers and static Go binaries
-        run: make build-helpers build-go
-
-      # Debian 13 builds with GCC 14, whose -Wformat-truncation catches
-      # snprintf calls that the runner's default gcc accepts.
-      - name: Build C helpers with GCC 14 (Debian 13's compiler)
+      - name: Shell script lint
         run: |
-          sudo apt-get install -y --no-install-recommends gcc-14
-          make -B build-helpers CC=gcc-14 BUILD_DIR="$RUNNER_TEMP/helpers-gcc14"
+          shellcheck --version
+          make lint
 
-      - name: Lint manual pages
-        run: for p in man/*.[0-9]; do man --warnings -E UTF-8 -l "$p" >/dev/null; done
+      # The newest Go: users build with it, and its race detector and vet
+      # find more. go.mod's minimum, 1.22, is tested in build-and-test.
+      - name: Set up the current Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
 
-      - name: Go unit tests and go vet
+      - name: Go vet and race detector
         run: |
-          CGO_ENABLED=0 go test -v ./internal/... ./cmd/...
           CGO_ENABLED=0 go vet ./...
+          make test-race
 
       - name: Go cross-compile (BSD, macOS, Windows)
         # Windows has no peer-credential path yet: peercred_other.go fails
@@ -77,25 +143,12 @@ jobs:
             GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go vet ./internal/ipc
           done
 
-      - name: Allow unprivileged user namespaces (link-layer egress test)
-        # Ubuntu 24.04 restricts them through AppArmor; the security suite
-        # runs ula-l2-egress in a throwaway user+network namespace.
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-      - name: Shell and security boundary test suites
-        env:
-          ULA_REQUIRE_NETNS_TESTS: "1"
-        run: |
-          bash ./tests/milestone1_helpers_test.sh
-          bash ./tests/milestone2_daemon_test.sh
-          bash ./tests/mvp_milestone1_controlplane_test.sh
-          bash ./tests/security_boundary_test.sh
-          bash ./tests/poc_e2e_test.sh
-
   docs:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     env:
       PANDOC_VERSION: '3.10.2'
+      PANDOC_SHA256: 6c06b69b49ae95087573631a6fcafb233ab7ab51e5cfa73f7539d6c964a2640d
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -103,12 +156,13 @@ jobs:
       - name: Install pandoc and man-db
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends man-db
-          curl -fsSLo pandoc.deb "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-1-amd64.deb"
+          scripts/ci-apt-install man-db
+          curl -fsSLo pandoc.deb --retry 3 "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-1-amd64.deb"
+          echo "$PANDOC_SHA256  pandoc.deb" | sha256sum -c -
           sudo dpkg -i pandoc.deb
           rm pandoc.deb
 
+      # man-check also lints the pages.
       - name: Manual pages match their Markdown sources
         run: |
           if ! make man-check; then
@@ -130,6 +184,7 @@ jobs:
 
   dashboard:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v7

@@ -43,18 +43,18 @@ no "done: not yours" B release T01
 ok "next: prefers an area nobody works in" B next; says "  (T03)" '^T03'
 # Both at the same moment, many times: exactly one may win.
 for i in $(seq 1 6); do
-    (rc=0; A claim T02 >"$W/ra" 2>\&1 || rc=$?; echo $rc >"$W/ca") & (rc=0; B claim T02 >"$W/rb" 2>\&1 || rc=$?; echo $rc >"$W/cb") & wait
+    (rc=0; A claim T02 >"$W/ra" 2>&1 || rc=$?; echo $rc >"$W/ca") & (rc=0; B claim T02 >"$W/rb" 2>&1 || rc=$?; echo $rc >"$W/cb") & wait
     ok "race $i: one winner" test "$(($(cat "$W/ca") + $(cat "$W/cb")))" -eq 1
     if [ "$(cat "$W/ca")" = 0 ]; then A release T02 >/dev/null; else B release T02 >/dev/null; fi
 done
 # Two different tasks at the same moment: both must get through.
-(rc=0; A add docs "from | desk" >"$W/ra" 2>\&1 || rc=$?; echo $rc >"$W/ca") & (rc=0; B claim T03 >"$W/rb" 2>\&1 || rc=$?; echo $rc >"$W/cb") & wait
+(rc=0; A add docs "from | desk" >"$W/ra" 2>&1 || rc=$?; echo $rc >"$W/ca") & (rc=0; B claim T03 >"$W/rb" 2>&1 || rc=$?; echo $rc >"$W/cb") & wait
 ok "different changes at once both get through" test "$(cat "$W/ca")$(cat "$W/cb")" = 00
 ok "an added task gets the next ID" A list; says "  (T06)" '^T06 open.*from desk'
 cd "$W/b"; echo x > code; git add code; git commit -qm code
-no "done: the commit is not on main yet" B done T03 HEAD
+no "done: the commit is not on main yet" B "done" T03 HEAD
 git -C "$W/b" pull -q --rebase origin main; git -C "$W/b" push -q origin main
-ok "done after the merge" B done T03 HEAD
+ok "done after the merge" B "done" T03 HEAD
 ok "the next task becomes free" B claim T04
 ok "block with a reason" B block T04 "no answer"; ok "  (shown)" bash -c "cd '$W/a' && scripts/task list | grep -q '^T04 blocked laptop.*no answer'"
 printf '| ID | State | Owner | Area | Needs | After | Task |\n|-|-|-|-|-|-|-|\n| T01 | doing | - | x | - | - | y |\n' > "$W/bad"

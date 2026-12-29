@@ -147,6 +147,9 @@ UserLevelAssistant/
 | Security boundary suite | `make test-security` |
 | MVP Milestone 1 suite | `make test-mvp-m1` |
 | **Everything, before a pull request** | `make test-mvp` |
+| Go tests with the race detector | `make test-race` |
+| Security suite with memory checks (ASan/UBSan) on the C tests | `make test-sanitize` |
+| Shell script lint (install `shellcheck`) | `make lint` |
 | Helpers with CI's compiler checks and older kernel headers | `make check-portable` |
 | Full POC E2E suite | `make test-poc` |
 | Interactive presentation demo (offline) | `bash plans/presentation/run-demo.sh --local --auto` |

@@ -2,6 +2,7 @@
 set -uo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$ROOT_DIR/tests/lib/grepq.sh"
 PASS=0
 FAIL=0
 
@@ -98,8 +99,8 @@ fi
 
 # UID ula gets no capture-capable device groups (camera, framebuffer, microphone).
 INSTALL_DRY="$(sh "$ROOT_DIR/scripts/install.sh" --dry-run 2>&1 || true)"
-if printf '%s\n' "$INSTALL_DRY" | grep -q 'usermod -aG rfkill ula$' && \
-   ! printf '%s\n' "$INSTALL_DRY" | grep -qE 'usermod .*-aG .*(video|audio|render)' && \
+if printf '%s\n' "$INSTALL_DRY" | grepq 'usermod -aG rfkill ula$' && \
+   ! printf '%s\n' "$INSTALL_DRY" | grepq -E 'usermod .*-aG .*(video|audio|render)' && \
    grep -q 'gpasswd -d ula "$sgrp"' "$ROOT_DIR/scripts/install.sh"; then
     pass "install.sh grants ula only rfkill and drops video/audio/render on upgrade"
 else
@@ -336,16 +337,16 @@ if command -v nft >/dev/null 2>&1 && command -v ip >/dev/null 2>&1 && unshare -r
     nd_sec() { printf '%s\n' "$ND_OUT" | sed -n "/^== $1\$/,/^== /p"; }
     ND_FAIL=""
     [[ "$(nd_sec sandbox | grep '^SANDBOX_CHECK')" == "SANDBOX_CHECK packet_all=denied packet_dgram=denied tcp=denied udp=denied unix=denied packet_proto0=allowed qdisc_bypass=denied tx_ring=denied stage2_socket=denied stage2_bind=denied stage2_detach_filter=denied listen_send=denied listen_write=denied listen_dup=denied listen_fcntl_dupfd=denied" ]] || ND_FAIL+=" sandbox-check;"
-    nd_sec norule | grep -q 'UNAVAILABLE: the link-layer egress rule is not active on va' && nd_sec norule | grep -q '^rc=4$' || ND_FAIL+=" no-rule refusal;"
-    nd_sec arp | grep -Eq '^ARP iface=va target=10\.9\.0\.1 mac=([0-9a-f]{2}:){5}[0-9a-f]{2} rtt_ms=' && nd_sec arp | grep -q '^rc=0$' || ND_FAIL+=" arp;"
-    nd_sec arpnone | grep -q '^ARP iface=va target=10.9.0.77 tx=3 reply=none$' && nd_sec arpnone | grep -q '^rc=1$' || ND_FAIL+=" arp no reply;"
-    nd_sec dhcp | grep -q '^DHCP_OFFER iface=va ip=10.9.0.50 server=10.9.0.1 mask=255.255.255.0 gw=10.9.0.1 dns=10.9.0.1,9.9.9.9 mtu=1400 lease_s=3600 domain="lab?x?yz"$' && \
-        nd_sec dhcp | grep -q '^DHCP_SUMMARY iface=va offers=1 servers=1 lease_taken=no$' || ND_FAIL+=" dhcp-probe;"
-    nd_sec lldp | grep -Eq '^LLDP iface=va from=.* port="Gi1/0/12" ttl=120 port_desc="uplink to lab" sys_name="sw\?1\?lab" sys_desc="Test switch \?OS 1.0" mgmt=10.9.0.1 vlan=10$' || ND_FAIL+=" lldp;"
-    nd_sec uncovered | grep -q 'rule is not active on vc' && nd_sec uncovered | grep -q '^rc=4$' || ND_FAIL+=" uncovered interface;"
+    nd_sec norule | grepq 'UNAVAILABLE: the link-layer egress rule is not active on va' && nd_sec norule | grepq '^rc=4$' || ND_FAIL+=" no-rule refusal;"
+    nd_sec arp | grepq -E '^ARP iface=va target=10\.9\.0\.1 mac=([0-9a-f]{2}:){5}[0-9a-f]{2} rtt_ms=' && nd_sec arp | grepq '^rc=0$' || ND_FAIL+=" arp;"
+    nd_sec arpnone | grepq '^ARP iface=va target=10.9.0.77 tx=3 reply=none$' && nd_sec arpnone | grepq '^rc=1$' || ND_FAIL+=" arp no reply;"
+    nd_sec dhcp | grepq '^DHCP_OFFER iface=va ip=10.9.0.50 server=10.9.0.1 mask=255.255.255.0 gw=10.9.0.1 dns=10.9.0.1,9.9.9.9 mtu=1400 lease_s=3600 domain="lab?x?yz"$' && \
+        nd_sec dhcp | grepq '^DHCP_SUMMARY iface=va offers=1 servers=1 lease_taken=no$' || ND_FAIL+=" dhcp-probe;"
+    nd_sec lldp | grepq -E '^LLDP iface=va from=.* port="Gi1/0/12" ttl=120 port_desc="uplink to lab" sys_name="sw\?1\?lab" sys_desc="Test switch \?OS 1.0" mgmt=10.9.0.1 vlan=10$' || ND_FAIL+=" lldp;"
+    nd_sec uncovered | grepq 'rule is not active on vc' && nd_sec uncovered | grepq '^rc=4$' || ND_FAIL+=" uncovered interface;"
     # The responder saw exactly one DISCOVER, never a DHCPREQUEST, and only the
     # self-test frame sent while no rule was loaded.
-    printf '%s\n' "$ND_OUT" | grep -q '^seen: discover=1 request=0 selftest=1 other_ip=0$' || ND_FAIL+=" responder view;"
+    printf '%s\n' "$ND_OUT" | grepq '^seen: discover=1 request=0 selftest=1 other_ip=0$' || ND_FAIL+=" responder view;"
     if [[ -z "$ND_FAIL" ]]; then
         pass "ula-net-diag arp/dhcp-probe/lldp: seccomp stages refuse other sockets, bypass, rebinding and (lldp) sending; no probe without the egress rule on that interface; one DISCOVER, no REQUEST; network text sanitised"
     elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" != "1" && ( "$ND_OUT" == *"Error"* || "$ND_OUT" == *"Operation not supported"* ) ]]; then
@@ -400,10 +401,10 @@ NFT
     ' bash "$LIBEXEC_DIR/ula-net-diag" 2>&1 || true)"
     pm_sec() { printf '%s\n' "$PM_OUT" | sed -n "/^== $1\$/,/^== /p"; }
     PM_FAIL=""
-    pm_sec silent | grep -q '^PMTUD iface=va target=10.9.0.1 ttl=1 if_mtu=1500 max_mtu=1420 probes=[0-9]* note="DF packets above 1420 bytes' && pm_sec silent | grep -q '^rc=0$' || PM_FAIL+=" silent blackhole;"
-    pm_sec vethmtu | grep -Eq '^PMTUD iface=va target=10\.9\.0\.1 ttl=1 if_mtu=1500 max_mtu=140[0-4] ' && pm_sec vethmtu | grep -q '^rc=0$' || PM_FAIL+=" veth mtu;"
-    pm_sec dgram | grep -q '^PMTUD iface=va target=10.9.0.1 ttl=1 if_mtu=1500 max_mtu=1500 probes=2$' || PM_FAIL+=" datagram socket;"
-    pm_sec none | grep -q '^PMTUD iface=va target=10.9.0.77 ttl=1 if_mtu=1500 reply=none ' && pm_sec none | grep -q '^rc=1$' || PM_FAIL+=" no reply;"
+    pm_sec silent | grepq '^PMTUD iface=va target=10.9.0.1 ttl=1 if_mtu=1500 max_mtu=1420 probes=[0-9]* note="DF packets above 1420 bytes' && pm_sec silent | grepq '^rc=0$' || PM_FAIL+=" silent blackhole;"
+    pm_sec vethmtu | grepq -E '^PMTUD iface=va target=10\.9\.0\.1 ttl=1 if_mtu=1500 max_mtu=140[0-4] ' && pm_sec vethmtu | grepq '^rc=0$' || PM_FAIL+=" veth mtu;"
+    pm_sec dgram | grepq '^PMTUD iface=va target=10.9.0.1 ttl=1 if_mtu=1500 max_mtu=1500 probes=2$' || PM_FAIL+=" datagram socket;"
+    pm_sec none | grepq '^PMTUD iface=va target=10.9.0.77 ttl=1 if_mtu=1500 reply=none ' && pm_sec none | grepq '^rc=1$' || PM_FAIL+=" no reply;"
     if [[ -z "$PM_FAIL" ]]; then
         pass "ula-net-diag pmtud: TTL-1 DF echoes find a silent blackhole (1420) and a peer MTU, with raw and unprivileged ICMP sockets"
     elif [[ "${ULA_REQUIRE_NETNS_TESTS:-0}" != "1" && ( "$PM_OUT" == *"Operation not permitted"* || "$PM_OUT" == *"Operation not supported"* ) ]]; then
@@ -491,7 +492,7 @@ if [[ -x "$BROKER_BIN" ]]; then
     BPID=$!
     for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -S "$BSOCK" ]] && break; sleep 0.1; done
     if curl -s --max-time 3 --unix-socket "$BSOCK" -X POST -d '{"tool":"ula-etc-snapshot","args":["list"]}' \
-            http://unix/v1/exec 2>/dev/null | grep -q exit_code; then
+            http://unix/v1/exec 2>/dev/null | grepq exit_code; then
         fail "tierc broker peer auth" "accepted a job from a non-allowed UID"
     else
         pass "ula-tierc-broker rejects jobs from non-ulad peers"
@@ -503,7 +504,7 @@ if [[ -x "$BROKER_BIN" ]]; then
     BPID=$!
     for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -S "$BSOCK" ]] && break; sleep 0.1; done
     if curl -s --max-time 3 --unix-socket "$BSOCK" -X POST -d '{"tool":"ula-see","args":["--tree"]}' \
-            http://unix/v1/exec 2>/dev/null | grep -q '"exit_code":3'; then
+            http://unix/v1/exec 2>/dev/null | grepq '"exit_code":3'; then
         pass "ula-tierc-broker refuses non-Tier-C helpers"
     else
         fail "tierc broker allowlist" "ran or mishandled a non-Tier-C helper"
@@ -515,7 +516,7 @@ fi
 
 # --- Landlock must fail closed for privileged helpers -------------------------
 LLFC_BIN="$WORK_DIR/landlock_failclosed"
-if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
         "$ROOT_DIR/tests/c/landlock_failclosed.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \
         -o "$LLFC_BIN" -lm -ldl; then
     if "$LLFC_BIN" allow >/dev/null; then
@@ -538,7 +539,7 @@ fi
 
 # --- Capability-holding /proc scanners can open directories only --------------
 ODO_BIN="$WORK_DIR/open_dirs_only"
-if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
         "$ROOT_DIR/tests/c/open_dirs_only.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \
         -o "$ODO_BIN" -lm -ldl && ODO_OUT="$("$ODO_BIN" 2>&1)"; then
     pass "seccomp OPEN_DIRS_ONLY: /proc/<pid>/fd listable, environ/mem/regular files unopenable"
@@ -546,7 +547,7 @@ else
     fail "seccomp OPEN_DIRS_ONLY" "${ODO_OUT:-could not compile tests/c/open_dirs_only.c}"
 fi
 PD_BIN="$WORK_DIR/proc_diag"
-if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
         "$ROOT_DIR/tests/c/proc_diag.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \
         -o "$PD_BIN" -lm -ldl && PD_OUT="$("$PD_BIN" "$WORK_DIR/proc_diag.lock" 2>&1)"; then
     pass "ula-proc-diag: lock and holder attributed to the right process; signals denied"
@@ -554,7 +555,7 @@ else
     fail "ula-proc-diag" "${PD_OUT:-could not compile tests/c/proc_diag.c}"
 fi
 PC_BIN="$WORK_DIR/pkg_check"
-if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_check.c" \
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_check.c" \
         "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_pkg,ula_sha256}.c -o "$PC_BIN" -lm -ldl && \
     PC_OUT="$("$PC_BIN" "$WORK_DIR/sources.list" 2>&1)"; then
     pass "ula-pkg-install check: plan and sizes parsed; sources trusted without a signature found"
@@ -562,7 +563,7 @@ else
     fail "ula-pkg-install check" "${PC_OUT:-could not compile tests/c/pkg_check.c}"
 fi
 TR_BIN="$WORK_DIR/tool_run"; mkdir -p "$WORK_DIR/tool_run.d"
-if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/tool_run.c" \
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/tool_run.c" \
         "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_tool}.c -o "$TR_BIN" -lm -ldl && \
     TR_OUT="$("$TR_BIN" "$WORK_DIR/tool_run.d" 2>&1)"; then
     pass "stock tools run confined (one path, fixed environment); a check stops at the timeout, a repair is never cut short"
@@ -570,7 +571,7 @@ else
     fail "confined stock tools" "${TR_OUT:-could not compile tests/c/tool_run.c}"
 fi
 DM_BIN="$WORK_DIR/dmi_acpi"
-if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/dmi_acpi.c" \
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/dmi_acpi.c" \
         "$ROOT_DIR/helpers/common/ula_sandbox.c" -o "$DM_BIN" -lm -ldl && DM_OUT="$("$DM_BIN" 2>&1)"; then
     pass "ula-dmi-acpi: tables read correctly, no serial numbers, damaged tables survived"
 else
@@ -578,21 +579,21 @@ else
 fi
 CI_BIN="$WORK_DIR/crash_irq_diag"
 mkdir -p "$WORK_DIR/crash_irq"
-if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/crash_irq_diag.c" \
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/crash_irq_diag.c" \
         "$ROOT_DIR/helpers/common/ula_sandbox.c" -o "$CI_BIN" -lm -ldl && CI_OUT="$("$CI_BIN" "$WORK_DIR/crash_irq" 2>&1)"; then
     pass "ula-crash-irq-diag: crash found, no addresses or command line, nothing writable"
 else
     fail "ula-crash-irq-diag" "${CI_OUT:-could not compile tests/c/crash_irq_diag.c}"
 fi
 PV_BIN="$WORK_DIR/pkg_verify"
-if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_verify.c" \
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_verify.c" \
         "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_tool}.c -o "$PV_BIN" -lm -ldl && PV_OUT="$("$PV_BIN" 2>&1)"; then
     pass "ula-pkg-verify: damaged, missing, config and unreadable files told apart (dpkg, pacman)"
 else
     fail "ula-pkg-verify parsing" "${PV_OUT:-could not compile tests/c/pkg_verify.c}"
 fi
 DA_BIN="$WORK_DIR/deny_admin"
-if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
         "$ROOT_DIR/tests/c/deny_admin.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \
         -o "$DA_BIN" -lm -ldl && DA_OUT="$("$DA_BIN" 2>&1)"; then
     pass "seccomp DENY_ADMIN: namespaces, mount, bpf, modules, handle opens refused (ula-pci-diag holds CAP_SYS_ADMIN for open() only)"
@@ -603,7 +604,7 @@ fi
 # keeps one may only send its fixed read commands, and the decoder must stay
 # correct on failing, corrupt and random answers without leaking the serial.
 SD_BIN="$WORK_DIR/smart_diag"
-if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
         "$ROOT_DIR/tests/c/smart_diag.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \
         -o "$SD_BIN" -lm -ldl && "$SD_BIN" > "$WORK_DIR/smart.out" 2> "$WORK_DIR/smart.err" && \
     ! grep -qi 'serial' "$WORK_DIR/smart.out" && ! LC_ALL=C grep -q '[^ -~]' "$WORK_DIR/smart.out" && \
@@ -616,7 +617,7 @@ fi
 # ula-fs-diag can open any disk: its reader must not get past the first MiB, and
 # the decoder must stay correct on damaged and random headers.
 FD_BIN="$WORK_DIR/fs_diag"
-if ${CC:-cc} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" \
         "$ROOT_DIR/tests/c/fs_diag.c" "$ROOT_DIR/helpers/common/ula_sandbox.c" \
         -o "$FD_BIN" -lm -ldl && "$FD_BIN" > "$WORK_DIR/fs.out" 2> "$WORK_DIR/fs.err" && \
     ! LC_ALL=C grep -q '[^ -~]' "$WORK_DIR/fs.out" && \
@@ -677,14 +678,14 @@ PYEOF
         { timeout 2 bash -c 'echo probe >/dev/udp/127.0.0.1/7777' 2>/dev/null; true; } && \
         python3 '$WORK_DIR/tcp-probe.py' && \
         nft list chain inet ula_egress worker_output" 2>&1)"
-    if printf '%s\n' "$NFT_OUT" | grep -q 'meta skuid 0 counter packets [1-9]' && \
-       printf '%s\n' "$NFT_OUT" | grep -q 'ICMP_TTL64=blocked' && \
-       printf '%s\n' "$NFT_OUT" | grep -q 'ICMP_TTL1=sent' && \
-       printf '%s\n' "$NFT_OUT" | grep -q 'RAW253=blocked' && \
+    if printf '%s\n' "$NFT_OUT" | grepq 'meta skuid 0 counter packets [1-9]' && \
+       printf '%s\n' "$NFT_OUT" | grepq 'ICMP_TTL64=blocked' && \
+       printf '%s\n' "$NFT_OUT" | grepq 'ICMP_TTL1=sent' && \
+       printf '%s\n' "$NFT_OUT" | grepq 'RAW253=blocked' && \
        [ "$(printf '%s\n' "$NFT_OUT" | grep -c 'drop')" -eq 2 ] && \
-       printf '%s\n' "$NFT_OUT" | grep -q 'TCP6099=open' && \
-       printf '%s\n' "$NFT_OUT" | grep -q 'TCP6098=blocked' && \
-       printf '%s\n' "$NFT_OUT" | grep -q 'TCP3142=blocked'; then
+       printf '%s\n' "$NFT_OUT" | grepq 'TCP6099=open' && \
+       printf '%s\n' "$NFT_OUT" | grepq 'TCP6098=blocked' && \
+       printf '%s\n' "$NFT_OUT" | grepq 'TCP3142=blocked'; then
         pass "nftables egress ruleset loads idempotently, drops all worker-UID IP traffic (UDP/TCP incl. fetch proxy :3142, routed ICMP, raw IP), allows only loopback X11 TCP :6099 and on-link (TTL 1) ICMP"
     else
         fail "nftables egress behaviour" "$NFT_OUT"
@@ -695,8 +696,8 @@ PYEOF
         -e "s#ula.slice/ula-worker.slice#$(cut -d: -f3 /proc/self/cgroup | sed 's#^/##' | cut -d/ -f1-2)#" \
         "$ROOT_DIR/configs/90-ula-egress.nft" > "$WORK_DIR/egress-root.nft"
     ROOT_OUT="$(unshare -rn sh -c "ip link set lo up && nft -f '$WORK_DIR/egress-root.nft' && python3 '$WORK_DIR/tcp-probe.py'" 2>&1)"
-    if printf '%s\n' "$ROOT_OUT" | grep -q 'TCP3142=open' && printf '%s\n' "$ROOT_OUT" | grep -q 'TCP6098=blocked' && \
-       printf '%s\n' "$ROOT_OUT" | grep -q 'ICMP_TTL64=blocked' && printf '%s\n' "$ROOT_OUT" | grep -q 'RAW253=blocked'; then
+    if printf '%s\n' "$ROOT_OUT" | grepq 'TCP3142=open' && printf '%s\n' "$ROOT_OUT" | grepq 'TCP6098=blocked' && \
+       printf '%s\n' "$ROOT_OUT" | grepq 'ICMP_TTL64=blocked' && printf '%s\n' "$ROOT_OUT" | grepq 'RAW253=blocked'; then
         pass "root job in ula-worker.slice reaches only the fetch proxy :3142 (other TCP dropped by cgroup rule)"
     else
         fail "nftables fetch proxy for root jobs" "$ROOT_OUT"
