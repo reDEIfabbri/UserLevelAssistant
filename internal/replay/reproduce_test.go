@@ -47,6 +47,8 @@ func replayFixture(t *testing.T) (script, libexec, log string, pkg []byte) {
 		{Step: 5, Event: "tool_exec", Tool: "ula-cert-op", ExitCode: 0, Args: []string{"pubinfo", "--type", "wireguard", "--name", "wg0"}},
 		{Step: 6, Event: "tool_exec", Tool: "ula-etc-snapshot", ExitCode: 0, Args: []string{"rollback", "abc123"}},
 		{Step: 7, Event: "tool_exec", Tool: "ula-etc-snapshot", ExitCode: 0, Args: []string{"commit", "--reason", "x"}},
+		{Step: 8, Event: "tool_exec", Tool: "ula-kmod", ExitCode: 0, Args: []string{"reload", "iwlwifi", "power_save=0"}},
+		{Step: 9, Event: "tool_exec", Tool: "ula-kmod", ExitCode: 0, Args: []string{"load", "--dry-run", "dummy"}},
 	}
 	for _, e := range steps {
 		if err := rec.RecordStep(e); err != nil {
@@ -61,7 +63,7 @@ func replayFixture(t *testing.T) (script, libexec, log string, pkg []byte) {
 
 	libexec = t.TempDir()
 	log = filepath.Join(t.TempDir(), "calls.log")
-	for _, h := range []string{"ula-etc-patch", "ula-pkg-local", "ula-cert-op", "ula-etc-snapshot"} {
+	for _, h := range []string{"ula-etc-patch", "ula-pkg-local", "ula-cert-op", "ula-etc-snapshot", "ula-kmod"} {
 		stub := "#!/bin/sh\nprintf '%s' \"" + h + "\" >> \"$CALL_LOG\"\nfor a in \"$@\"; do printf ' %s' \"$a\" >> \"$CALL_LOG\"; done\necho >> \"$CALL_LOG\"\n"
 		if h == "ula-cert-op" {
 			stub += "[ \"$1\" = pubinfo ] && echo \"CERT_INFO type=wireguard iface=wg0 key_present=${KEY_PRESENT:-no}\"\nexit 0\n"
@@ -103,12 +105,13 @@ func TestReproduceScriptContent(t *testing.T) {
 		"'inputs/hello_1.0_all.deb'",
 		"the replay never rotates",
 		"'commit' '--reason' 'x'",
+		"'reload' 'iwlwifi' 'power_save=0'",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("reproduce.sh lacks %q:\n%s", want, s)
 		}
 	}
-	for _, bad := range []string{"evil.tmpl", "'--rotate'", "'pubinfo' '--type' 'wireguard'", "abc123"} {
+	for _, bad := range []string{"evil.tmpl", "'--rotate'", "'pubinfo' '--type' 'wireguard'", "abc123", "--dry-run' 'dummy"} {
 		if strings.Contains(s, bad) {
 			t.Errorf("reproduce.sh must not contain %q:\n%s", bad, s)
 		}

@@ -228,7 +228,7 @@ if grep -q 'ExecStartPre=-+/usr/local/libexec/ula/ula-l2-egress' "$ROOT_DIR/conf
    ! grep -q '^[^#]*devices = { "\*" }' "$ROOT_DIR/configs/ula-l2-egress.nft.in" && \
    grep -q 'meta skuid "ula" jump ula_frames' "$ROOT_DIR/configs/ula-l2-egress.nft.in" && \
    ! grep -q '^[^#]*meta skuid != "ula"' "$ROOT_DIR/configs/ula-l2-egress.nft.in" && \
-   grep -q 'SUBSYSTEM=="net".*SYSTEMD_WANTS}+="ula-l2-egress.service"' "$ROOT_DIR/configs/90-ula.rules.udev" && \
+   grep -q '^ACTION=="add|move", SUBSYSTEM=="net", RUN+="/usr/bin/systemctl --no-block restart ula-l2-egress.service"' "$ROOT_DIR/configs/90-ula.rules.udev" && \
    grep -q 'ExecStart=/usr/local/libexec/ula/ula-l2-egress' "$ROOT_DIR/configs/ula-l2-egress.service" && \
    grep -q 'l2-egress.nft.in' "$ROOT_DIR/scripts/install.sh"; then
     pass "link-layer egress table is installed, loaded (non-fatal) by ula-worker.service and reloaded by udev for new interfaces"
@@ -600,6 +600,14 @@ if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/
     pass "ula-usb-ctl: input devices, hubs, blocked devices, Bluetooth keyboards and unchecked disks refused; one ioctl allowed"
 else
     fail "ula-usb-ctl" "${UC_OUT:-could not compile tests/c/usb_ctl.c}"
+fi
+KM_BIN="$WORK_DIR/kmod"
+mkdir -p "$WORK_DIR/kmod_sys"
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/kmod.c" \
+        "$ROOT_DIR/helpers/common/ula_sandbox.c" -o "$KM_BIN" -lm -ldl && KM_OUT="$("$KM_BIN" "$WORK_DIR/kmod_sys" 2>&1)"; then
+    pass "ula-kmod: only trusted files, no forced load or removal, drivers of disks and keyboards stay, reload puts the driver back"
+else
+    fail "ula-kmod" "${KM_OUT:-could not compile tests/c/kmod.c}"
 fi
 PV_BIN="$WORK_DIR/pkg_verify"
 if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_verify.c" \

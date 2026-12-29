@@ -46,6 +46,7 @@ var promptExamples = map[string]struct {
 	"ula-etc-snapshot": {false, [][]string{{"commit", "--reason", "x"}, {"list"}, {"diff", "h"}, {"rollback", "h", "--file", "f"}}},
 	"ula-etc-patch":    {false, [][]string{{"--target", "t", "--template", "f"}}},
 	"ula-pkg-install":  {false, [][]string{{"update", "--dry-run"}, {"check", "--", "x"}, {"install", "--dry-run", "--", "x"}}},
+	"ula-kmod":         {false, [][]string{{"load", "dummy", "numdummies=2"}, {"reload", "dummy", "numdummies=2"}, {"unload", "dummy"}}},
 	"ula-fsck":         {false, [][]string{{"check", "/dev/sdb1"}, {"repair", "--uuid", "x", "--dry-run", "/dev/sdb1"}}},
 	"ula-fetch":        {false, [][]string{{"https://example.org/x"}}},
 	"ula-gui": {true, [][]string{

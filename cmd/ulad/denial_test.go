@@ -159,6 +159,70 @@ func TestFsckRepairAsksWithPlan(t *testing.T) {
 	}
 }
 
+// Loading a module always asks, with the plan from ulad's own dry run; what the
+// helper refuses, or what is already as wanted, is not asked at all.
+func TestKmodAsksWithPlan(t *testing.T) {
+	dir := t.TempDir()
+	lib := filepath.Join(dir, "libexec")
+	if err := os.MkdirAll(lib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := "#!/bin/sh\necho \"$*\" >> " + dir + "/calls\n" +
+		"case \"$*\" in *ahci*) echo 'SECURITY_DENY: drives the disk sda'; exit 3;; *there*) echo 'KMOD_OK note=already_loaded';;" +
+		" *--dry-run*) echo 'KMOD_PLAN action=reload'; echo 'WARN wlan0 (up)';; *) echo 'KMOD_OK action=reload';; esac\n"
+	if err := os.WriteFile(filepath.Join(lib, "ula-kmod"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d, err := newDaemon(DaemonConfig{RunDir: filepath.Join(dir, "run"), StateDir: filepath.Join(dir, "state"),
+		LogDir: filepath.Join(dir, "log"), LibexecDir: lib, EtcRoot: filepath.Join(dir, "etc"), Backend: "demo", DisableWebAuth: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &scriptedBrain{steps: []brain.Decision{
+		{Tool: "ula-kmod", Args: []string{"unload", "ahci"}},
+		{Tool: "ula-kmod", Args: []string{"load", "there"}},
+		{Tool: "ula-kmod", Args: []string{"reload", "wifi", "power_save=0"}},
+	}}
+	d.brain = b
+	d.prefs["approval_policy"] = "auto"
+	d.prefs["backend"] = "scripted"
+	snap, err := d.SubmitGoal("reload the wifi driver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait := func(state string) string {
+		t.Helper()
+		for i := 0; i < 500; i++ {
+			tr := d.tasks[snap.ID]
+			tr.mu.Lock()
+			s := tr.snap
+			tr.mu.Unlock()
+			if s.State == state {
+				return s.PendingCommand
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("task did not reach state %s", state)
+		return ""
+	}
+	if cmd := wait("awaiting_approval"); !strings.HasPrefix(cmd, "ula-kmod reload wifi power_save=0") || !strings.Contains(cmd, "WARN wlan0") {
+		t.Fatalf("approval request: %q", cmd)
+	}
+	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	if want := "unload --dry-run ahci\nload --dry-run there\nreload --dry-run wifi power_save=0\n"; string(calls) != want {
+		t.Fatalf("before the approval: %q", calls)
+	}
+	if err := d.ApproveTask(snap.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	wait("done")
+	waitSaved(t, d, snap.ID)
+	if len(b.saw) != 4 || !strings.Contains(b.saw[1], "SECURITY_DENY") || !strings.Contains(b.saw[2], "already_loaded") ||
+		!strings.Contains(b.saw[3], "KMOD_OK action=reload") {
+		t.Fatalf("the AI saw %q", b.saw)
+	}
+}
+
 // waitSaved waits until ulad has written the finished task. The state is set to
 // "done" before that, and t.TempDir() cannot be removed during the writes.
 func waitSaved(t *testing.T, d *Daemon, id string) {
