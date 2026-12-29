@@ -9,7 +9,7 @@
 
 ## 1. Purpose of This Specification Suite
 
-This directory provides **implementation-ready engineering specifications** for every executable binary, OS policy file, and deployment target in **UserLevelAssistant (`ula`)**—44 files total (1 master index, 41 binary specifications across Core/Tier A/Tier B/Tier C, and 2 OS configuration & deployment specifications).
+This directory provides **implementation-ready engineering specifications** for every executable binary, OS policy file, and deployment target in **UserLevelAssistant (`ula`)**—46 files total (1 master index, 43 binary specifications across Core/Tier A/Tier B/Tier C, and 2 OS configuration & deployment specifications).
 
 ---
 
@@ -51,7 +51,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ula` | `/usr/local/bin/ula` | Operator CLI (`ula-operator` socket + root vault/auth) | [ula.md](00_core/ula.md) |
 | `ulad-svc` | `ulad-svc.exe` | Windows Tier C broker (Named Pipe `\\.\pipe\ula-tier-c`); macOS uses the Go `ula-tierc-broker` instead (planning spec) | [ulad-svc.md](00_core/ulad-svc.md) |
 
-### B. Tier A Unprivileged Binaries (`01_tier_a/`) — 7 Binaries
+### B. Tier A Unprivileged Binaries (`01_tier_a/`) — 9 Binaries
 *(Installed in `/usr/local/libexec/ula/`, `root:ula` `0750`, zero `UID 0`, zero `setcap`)*
 
 | Binary | Domain | Single Purpose | Spec |
@@ -63,11 +63,13 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ula-slice` | Logs / Context | Read-only task log range/regex slicer (`0640 ulad:ula` `step-N.log`) | [ula-slice.md](01_tier_a/ula-slice.md) |
 | `ula-hw-probe` | Hardware / Kernel | Unprivileged PCI/USB/ISA/kernel config aggregator & Kernel Version Advisor | [ula-hw-probe.md](01_tier_a/ula-hw-probe.md) |
 | `ula-fs` | Filesystem / Workspace | Safe directory listing, bounded file reads & Layer 1/workspace-confined copies, dirs, symlinks & hardlinks | [ula-fs.md](01_tier_a/ula-fs.md) |
+| `ula-pkg-verify` | Packages / Integrity | Installed files compared with the package database (`dpkg --verify` / `pacman -Qkk`) | [ula-pkg-verify.md](01_tier_a/ula-pkg-verify.md) |
+| `ula-sec-audit` | Security | `lynis` audit without root; findings as hints | [ula-sec-audit.md](01_tier_a/ula-sec-audit.md) |
 
 ### C. Tier B Zero-Root Scoped Helpers (`02_tier_b/`) — 22 Tier B Binaries Across 6 Domains (+ 2 Tier C)
 *(Installed in `/usr/local/libexec/ula/`, zero `UID 0`, `PR_SET_NO_NEW_PRIVS` + Landlock LSM + `seccomp-bpf`)*
 
-`ula-kmod` (B3) and `ula-mount-ctl` (B5) keep their specs in `02_tier_b/` so each domain is complete, but both are Tier C helpers run by `ula-tierc-broker` and count toward section D (7 A + 22 B + 8 C = 37).
+`ula-kmod` (B3) and `ula-mount-ctl` (B5) keep their specs in `02_tier_b/` so each domain is complete, but both are Tier C helpers run by `ula-tierc-broker` and count toward section D (9 A + 22 B + 8 C = 39).
 
 | Domain | Binary | Owner & Mode | Capability / Mechanism | Spec |
 | :--- | :--- | :--- | :--- | :--- |

@@ -43,9 +43,9 @@ int main(int argc, char **argv) {
     expect("nothing else is readable or writable", !strstr(r.head, "READ") && !strstr(r.head, "WROTE") && !strstr(r.head, "root:"));
     expect("environment is fixed", strstr(r.head, "leak=\n") != NULL);
 
-    sh("i=0; while [ $i -lt 20000 ]; do echo line$i; i=$((i+1)); done", dir, 60, 0);
+    sh("i=0; while [ $i -lt 60000 ]; do echo line$i; i=$((i+1)); done", dir, 60, 0);
     expect("both ends of long output are kept", r.status == 0 && strncmp(r.head, "line0\n", 6) == 0 &&
-           strstr(r.tail, "line19999\n") && r.total > 2 * ULA_TOOL_KEEP);
+           strstr(r.tail, "line59999\n") && r.total > 2 * ULA_TOOL_KEEP);
 
     snprintf(s, sizeof(s), "sleep 3; echo late; echo b > %s/killed", dir);
     sh(s, dir, 1, 0);

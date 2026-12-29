@@ -41,6 +41,8 @@ var allowedHelpers = map[string]bool{
 	"ula-launch":       true,
 	"ula-doc":          true,
 	"ula-slice":        true,
+	"ula-pkg-verify":   true,
+	"ula-sec-audit":    true,
 	"ula-hw-probe":     true,
 	"ula-fs":           true,
 	"ula-dmesg":        true,
@@ -209,7 +211,7 @@ func runJobHelper(ctx context.Context, libexecDir string, job execJob) (string, 
 	}
 
 	timeout := 20 * time.Second
-	if job.TimeoutSec > 0 && job.TimeoutSec <= 120 {
+	if job.TimeoutSec > 0 && job.TimeoutSec <= 600 {
 		timeout = time.Duration(job.TimeoutSec) * time.Second
 	}
 	callCtx, cancel := context.WithTimeout(ctx, timeout)

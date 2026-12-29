@@ -16,7 +16,7 @@ const (
 RULES:
 1. FACTS FIRST: Read [BLOCK_2_HW_FACTS] (including FSMAP) below. Never re-run uname/lscpu/lspci/lsusb/os-release or blind directory searches for paths already indexed in FSMAP.
 2. LEAST PRIVILEGE (Tier A -> B -> C):
-   - Tier A (unprivileged): ula-fs, ula-hw-probe, ula-doc, ula-slice, ula-see, ula-gui, ula-launch.
+   - Tier A (unprivileged): ula-fs, ula-hw-probe, ula-doc, ula-slice, ula-see, ula-gui, ula-launch, ula-pkg-verify, ula-sec-audit.
    - Tier B (zero-root /usr/local/libexec/ula/, Landlock+seccomp): ula-dmesg, ula-journal, ula-svc, ula-pci-diag, ula-net-diag, ula-net-ctl, ula-sock-diag, ula-fw-diag, ula-uinput (+ JIT domain helpers).
    - Tier C (privileged/approval-gated): ula-etc-snapshot, ula-etc-patch, ula-pkg-install, ula-fsck.
    Never use raw sudo/pkexec/dd/mkfs or interactive shells.
@@ -556,6 +556,7 @@ var jitCatalog = []jitSpec{
 	{tag: "gui", line: "- ula-gui: [--display :99] [--trace-kinematics] (click|double-click|right-click|hover) #<id> | (move|click) <x> <y> | (type|key) <arg> (keys e.g. Mod+d, Mod+Return)"},
 	{tag: "uinput", line: "- ula-uinput: (curve-move|move) <dx> <dy> [--dry-run] (relative pointer motion only; use ula-gui for clicks and keyboard)"},
 	{tag: "kernel", line: "- ula-dmesg: [--level err,warn] [--tail <1..500>] [--input-file <path>]"},
+	{tag: "integrity", line: "- ula-pkg-verify: (--all | <pkg...>) (installed files compared with the package database; --all takes up to several minutes)\n- ula-sec-audit: (no arguments) security checklist with lynis, about a minute. Its findings are hints: confirm each before a change"},
 	{tag: "process", line: "- ula-proc-diag: --holders <path> (which processes have it open) | --locks <path> (who locks it) | --dstate (tasks hanging on a disk or driver) | --psi [/sys/fs/cgroup/<path>] (CPU/memory/IO pressure). Paths: dpkg/apt/pacman locks, /run/lock/*, /dev/snd/*, /dev/dri/*, /dev/videoN, /dev/ttyUSBN, /dev/ttyACMN, /dev/rfkill. It cannot stop a process."},
 	{tag: "pci", line: "- ula-pci-diag: (--device <NNNN:NN:NN.N> [--aspm|--aer] | --all)"},
 	{tag: "storage", line: "- ula-smart-diag: --device </dev/sdX|/dev/nvmeN> [--health] [--attributes] [--error-log] (disk health; whole SATA/NVMe disks only, names from ula-fs ls /sys/block; exit 1 = failing or unknown health)\n- ula-fs-diag: (--probe|--superblock) </dev/sdXN|/dev/nvmeNnMpK|/dev/mdN|/dev/dm-N|/dev/mapper/NAME> | --raid | --lvm (what is on a partition: type, UUID, label; --superblock adds clean/error state; reads headers only, never files; exit 1 = nothing recognized)\n- ula-fsck: check </dev/sdXN|...> (unmounted ext, XFS, FAT, Btrfs; changes nothing) | repair --uuid <uuid-from-check> [--dry-run] <dev> (ext, XFS, FAT; always asks the operator; check disk health first. TOOL_MISSING names the package: rule 5)"},
@@ -680,6 +681,9 @@ func selectJITTools(req PromptRequest) []string {
 	}
 	if containsAny(lower, "net", "wifi", "dns", "eth", "ip", "route", "socket", "port", "ping", "firewall", "audit", "listen", "nft", "nftables", "iptables", "ufw", "conntrack", "tcp", "udp") {
 		enabled["network"] = true
+	}
+	if containsAny(lower, "integrity", "corrupt", "damaged", "tamper", "debsums", "verify", "reinstall", "segfault", "security", "harden", "audit", "lynis", "compliance", "intrusion", "malware", "hacked") {
+		enabled["integrity"] = true
 	}
 	if containsAny(lower, "journal", "log", "crash", "error", "fail") {
 		enabled["journal"] = true

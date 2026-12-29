@@ -70,6 +70,8 @@ var allowedHelpers = map[string]bool{
 	"ula-launch":       true,
 	"ula-doc":          true,
 	"ula-slice":        true,
+	"ula-pkg-verify":   true,
+	"ula-sec-audit":    true,
 	"ula-hw-probe":     true,
 	"ula-fs":           true,
 	"ula-dmesg":        true,
@@ -2916,6 +2918,12 @@ func helperTimeoutSec(toolBase string, args []string) int {
 	}
 	if toolBase == "ula-net-diag" && len(args) > 0 && args[0] == "pmtud" {
 		return 30
+	}
+	switch toolBase { // they read the whole system and stop 20 s earlier themselves
+	case "ula-pkg-verify":
+		return 600
+	case "ula-sec-audit":
+		return 300
 	}
 	return 20
 }

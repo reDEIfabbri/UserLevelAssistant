@@ -65,6 +65,9 @@ var promptExamples = map[string]struct {
 	// No such disk: exit 4 before anything is opened.
 	"ula-smart-diag": {true, [][]string{{"--device", "/dev/nvme9999", "--health", "--attributes", "--error-log"}}},
 	"ula-proc-diag":  {true, [][]string{{"--holders", "/run/lock/ula-none"}, {"--locks", "/run/lock/ula-none"}, {"--dstate"}, {"--psi"}}},
+	// Slow (they read the whole system); run in tests/milestone1_helpers_test.sh.
+	"ula-pkg-verify": {false, [][]string{{"--all"}, {"bash"}}},
+	"ula-sec-audit":  {false, [][]string{{}}},
 	"ula-fs-diag":    {true, [][]string{{"--probe", "/dev/sdzz99"}, {"--superblock", "/dev/mapper/nonexistent-lv"}, {"--raid"}, {"--lvm"}}},
 	"ula-sock-diag":  {true, [][]string{{"--listen", "--tcp"}, {"--all", "--udp"}, {"--unix"}}},
 	"ula-fw-diag":    {true, [][]string{{"--nft"}, {"--iptables", "--table", "filter"}, {"--conntrack-summary"}}},

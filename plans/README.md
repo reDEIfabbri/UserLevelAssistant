@@ -76,7 +76,7 @@ Implementation-ready engineering specifications for all **40 executables** plus 
 
 ### Phase 2 Linux + BSD MVP Implementation Plan
 - **[plans/CROSS_PLATFORM_PLAN.md](CROSS_PLATFORM_PLAN.md)** — BSD, macOS and Windows plans derived from the hardened Linux design: invariants, per-platform mechanisms and gaps, contradictions in older platform rows, Linux groundwork, readiness gates.
-- **[plans/MVP_PLAN.md](MVP_PLAN.md)** — Production hardening roadmap: persistent task recovery, quota pause/resume, Web UI auth & approval/rollback, RFC 8628 `oauth_device`, all 37 Tier A/B/C helpers, FreeBSD/OpenBSD PAL (`doas`/`pf`/`rc.d`), `ula doctor`, `.pkg.tar.zst`/`.deb` packaging, and `archiso`/`debian-live` ISO profiles across 5 milestones.
+- **[plans/MVP_PLAN.md](MVP_PLAN.md)** — Production hardening roadmap: persistent task recovery, quota pause/resume, Web UI auth & approval/rollback, RFC 8628 `oauth_device`, all 39 Tier A/B/C helpers, FreeBSD/OpenBSD PAL (`doas`/`pf`/`rc.d`), `ula doctor`, `.pkg.tar.zst`/`.deb` packaging, and `archiso`/`debian-live` ISO profiles across 5 milestones.
 
 ### Presentation & 5-Minute Live Demo (`plans/presentation/`)
 - **[presentation/README.md](presentation/README.md)** — Open Linux presentation & demo quickstart ([`slides.html`](presentation/slides.html) offline 10-min deck with dual-screen Presenter Console `P`, [`slides.md`](presentation/slides.md) Markdown companion, [`SPEAKER_NOTES.md`](presentation/SPEAKER_NOTES.md) cheat sheet, [`diagrams/`](presentation/diagrams) 5 standalone SVG diagrams, [`DEMO_GUIDE.md`](presentation/DEMO_GUIDE.md) 5-min runbook, and [`run-demo.sh`](presentation/run-demo.sh) interactive driver).
