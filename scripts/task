@@ -124,10 +124,26 @@ def change(what, edit):
         r = subprocess.run(["git", "push", "-q", REMOTE, "%s:refs/heads/%s" % (commit, BRANCH)], capture_output=True, text=True)
         if r.returncode == 0:
             print("%s (%s)" % (what, commit[:7]))
+            show_in_project()
             return
         if not re.search(r"fetch first|non-fast-forward|cannot lock ref|failed to update ref|incorrect old value", r.stderr):
             raise Refused("push: " + r.stderr.strip())
     raise Refused("the board kept changing; try again")
+
+
+def show_in_project():
+    """Copies the board to the GitHub Project, if this machine names one. The
+    change itself is made: a problem here is only reported."""
+    if not config("ula.project"):
+        return
+    sync = os.path.join(os.path.dirname(os.path.abspath(__file__)), "project_sync.py")
+    try:
+        r = subprocess.run([sys.executable, sync], capture_output=True, text=True, timeout=120)
+        problem = r.stderr.strip() if r.returncode else ""
+    except (OSError, subprocess.TimeoutExpired) as e:
+        problem = str(e)
+    if problem:
+        print("warning: the GitHub Project was not updated: %s" % problem, file=sys.stderr)
 
 
 def session():

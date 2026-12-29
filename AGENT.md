@@ -173,6 +173,8 @@ Development runs in more than one session, on different machines. They share onl
 
 **Once per machine**: `scripts/task init <name> [--has vm,arch-vm,hw]`
 
+**GitHub Project (optional)**: [ULA roadmap](https://github.com/users/reDEIfabbri/projects/2) shows the board as a Kanban. It is a copy: `scripts/task` updates it after every change on a machine set up with `gh auth refresh -h github.com -s project` (the operator does this) and `git config ula.project reDEIfabbri/2`. Cards changed by hand are overwritten. After a change from a machine without this setup, or after a warning, run `python3 scripts/project_sync.py`.
+
 **Every task**:
 1. `scripts/task next`, then `scripts/task claim <id>`. If the claim is refused, take another task. Work on nothing that is not claimed; add missing work with `scripts/task add`.
 2. `git fetch && git switch -c task/<id>-<slug> origin/main`. One task per branch.
