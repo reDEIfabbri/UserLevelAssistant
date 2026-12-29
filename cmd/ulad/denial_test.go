@@ -239,3 +239,67 @@ func waitSaved(t *testing.T, d *Daemon, id string) {
 		t.Fatal("the finished task was not saved")
 	}
 }
+
+// ula-mount-ctl: a refused source is never asked, the approval request shows
+// the plan, and unmounting runs at once.
+func TestMountAsksWithPlan(t *testing.T) {
+	dir := t.TempDir()
+	lib := filepath.Join(dir, "libexec")
+	if err := os.MkdirAll(lib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := "#!/bin/sh\necho \"$*\" >> " + dir + "/calls\n" +
+		"case \"$*\" in *vda*) echo 'SECURITY_DENY: not a removable disk'; exit 3;;" +
+		" *--dry-run*) echo 'MOUNT_PLAN src=/dev/sdb1 type=vfat';; *) echo \"MOUNT_OK $1\";; esac\n"
+	if err := os.WriteFile(filepath.Join(lib, "ula-mount-ctl"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d, err := newDaemon(DaemonConfig{RunDir: filepath.Join(dir, "run"), StateDir: filepath.Join(dir, "state"),
+		LogDir: filepath.Join(dir, "log"), LibexecDir: lib, EtcRoot: filepath.Join(dir, "etc"), Backend: "demo", DisableWebAuth: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &scriptedBrain{steps: []brain.Decision{
+		{Tool: "ula-mount-ctl", Args: []string{"mount", "/dev/vda1", "root"}},
+		{Tool: "ula-mount-ctl", Args: []string{"mount", "/dev/sdb1", "stick"}},
+		{Tool: "ula-mount-ctl", Args: []string{"umount", "stick"}},
+	}}
+	d.brain = b
+	d.prefs["approval_policy"] = "tier_c_all"
+	d.prefs["backend"] = "scripted"
+	snap, err := d.SubmitGoal("look at the usb stick")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait := func(state string) string {
+		t.Helper()
+		for i := 0; i < 500; i++ {
+			tr := d.tasks[snap.ID]
+			tr.mu.Lock()
+			s := tr.snap
+			tr.mu.Unlock()
+			if s.State == state {
+				return s.PendingCommand
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("task did not reach state %s", state)
+		return ""
+	}
+	if cmd := wait("awaiting_approval"); !strings.HasPrefix(cmd, "ula-mount-ctl mount /dev/sdb1 stick") || !strings.Contains(cmd, "MOUNT_PLAN src=/dev/sdb1 type=vfat") {
+		t.Fatalf("approval request: %q", cmd)
+	}
+	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	if want := "mount --dry-run /dev/vda1 root\nmount --dry-run /dev/sdb1 stick\n"; string(calls) != want {
+		t.Fatalf("before the approval: %q", calls)
+	}
+	if err := d.ApproveTask(snap.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	wait("done")
+	waitSaved(t, d, snap.ID)
+	if len(b.saw) != 4 || !strings.Contains(b.saw[1], "SECURITY_DENY") || !strings.Contains(b.saw[2], "MOUNT_OK mount") ||
+		!strings.Contains(b.saw[3], "MOUNT_OK umount") {
+		t.Fatalf("the AI saw %q", b.saw)
+	}
+}

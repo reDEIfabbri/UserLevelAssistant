@@ -13,38 +13,49 @@
 
 ## 2. Purpose & Single Responsibility
 
-Temporarily mounts vendor driver `.iso` images, rescue USB media, or read-only diagnostic disk images under `/run/ula/mounts/<name>` with strict `ro,nosuid,nodev,noexec` flags so `ula` can extract firmware blobs or driver files without becoming `root`.
+Temporarily mounts vendor driver `.iso` images, disk images or rescue USB media under `/run/ula/mounts/<name>` with strict `ro,nosuid,nodev,noexec` flags so `ula` can extract firmware blobs or driver files without becoming `root`.
 
 ## 3. Privilege & Kernel Self-Confinement Contract
 
-- **Privilege Mechanism**: A Tier C helper. `ulad` sends `ula-mount-ctl` jobs to `ula-tierc-broker`, which runs it as root inside `ula-worker.slice`; the approval policy applies as for every Tier C helper (`tier_c_all` asks the operator, `tier_c_pkg` and `auto` do not). The helper itself performs `mount(2)` with `MS_RDONLY|MS_NOSUID|MS_NODEV|MS_NOEXEC` and attaches images to a loop device with `LO_FLAGS_READ_ONLY`, so the flags do not depend on the caller.
+- **Privilege Mechanism**: A Tier C helper. `ulad` sends `ula-mount-ctl` jobs to `ula-tierc-broker`, which runs it as root inside `ula-worker.slice`. `mount` follows the approval policy (`tier_c_all` asks the operator, `tier_c_pkg` and `auto` do not); `ulad` runs `mount --dry-run` first, so the operator sees the plan and a refused source is never asked. `list`, `umount` and `--dry-run` expose nothing new and do not ask.
+- **Two processes.** Measured on Linux 6.12: a process under Landlock may create a mount (`fsopen`, `fsconfig`, `fsmount`) but gets `EPERM` for `mount(2)` and `move_mount(2)`; the Landlock documentation lists `umount2(2)` as refused as well. So:
+
+| | Worker | Attacher |
+| :--- | :--- | :--- |
+| Does | checks the source, reads its type, creates the detached mount | attaches the mount it is handed to `/run/ula/mounts/<name>`, detaches from there |
+| Capabilities | `CAP_SYS_ADMIN`, `CAP_CHOWN`, `CAP_FOWNER`, `CAP_DAC_READ_SEARCH` (dropped once the source is open); only the last for `list` and `--dry-run` | `CAP_SYS_ADMIN` |
+| Landlock | yes | **no** (the kernel forbids its job under Landlock) |
+| `seccomp-bpf` | no `execve`, no sockets, no `move_mount` | allowlist: `recvmsg`, `write`, `close`, `move_mount`, `umount2`, `wait4`, `exit_group`, `rt_sigreturn`, `restart_syscall` |
+
+  The attacher checks the name again, holds a handle to `/run/ula/mounts` from before the start, and has no system call that opens a file. The mount's flags are set by the worker and read back from `/proc/self/mountinfo` before success is reported.
+- **`PR_SET_NO_NEW_PRIVS`** in both. If the broker stops the helper, the worker finishes in its own session, so that no image stays locked and no mount half done.
 - **Why not udisks2 + polkit**: polkit authorizes the user, not the helper, so a `filesystem-mount`/`loop-setup` grant would let `UID ula` run `udisksctl mount` directly (read-write by default, outside `/run/ula/mounts/`); polkit cannot force `ro`. `90-ula.rules` therefore denies all `udisks2.*` actions for `ula`.
-- **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: RO on `/proc/mounts`, `/sys/block`, `/dev/loop-control`, `/dev/loop*` and the validated source; create/remove directories only under `/run/ula/mounts/`.
-- **`seccomp-bpf` Policy**: No sockets at all; blocks `execve`. `mount(2)` is only reached after the checks below.
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
 ```text
-ula-mount-ctl mount <block-dev-or-iso> <mount-name>
+ula-mount-ctl mount [--dry-run] <image|/dev/disk> <mount-name>
 ula-mount-ctl umount <mount-name>
 ula-mount-ctl list
 ```
 
-- `<mount-name>` matches `^[a-zA-Z0-9_-]{1,32}$` and resolves strictly to `/run/ula/mounts/<mount-name>`.
+- `<mount-name>` matches `^[a-zA-Z0-9_-]{1,32}$` (not starting with `-`) and resolves strictly to `/run/ula/mounts/<mount-name>`. There are no mount options.
 
 ## 5. Hardcoded Safety Denylists & Boundaries
 
-- **Mandatory Mount Flags**: Every mount passes `options=["ro", "nosuid", "nodev", "noexec"]`—rejecting `rw`, `suid`, `exec`, `dev`, or `bind` flags.
-- **Target Mountpoint Confinement**: Never mounts over `/etc`, `/usr`, `/bin`, `/var`, `/home`, or outside `/run/ula/mounts/<name>`.
-- **Accepted Sources**: a regular file (`.iso`/`.img`) under `/var/lib/ula/workspace/` that `ula` owns, opened with `O_NOFOLLOW` and checked by file descriptor; or a whole removable block device (`/sys/block/<dev>/removable` = `1`, USB/MMC bus). Fixed disks, device-mapper and LVM volumes are refused (exit `3`).
-- **Not Already in Use**: refuses a source that is mounted anywhere, is a swap device, or backs `/`.
-- **Zero Human Partition Inspection**: Refuses mounting partitions belonging to another user's `/home` or root OS backup volumes if flagged sensitive, and refuses formatting/modifying devices.
+- **Mandatory Mount Flags**: always `ro,nosuid,nodev,noexec`; ext4 also `noload`, so that not even the journal is replayed.
+- **Target Mountpoint Confinement**: only `/run/ula/mounts/<name>` (`0750 root:ula`), at most 8 at a time.
+- **Images**: a regular file (`.iso`/`.img`) with one name, below `/var/lib/ula/workspace/`, owned by `ula` or (downloads) `ulad`, opened without following symbolic links and checked by file descriptor. ISO 9660, UDF and FAT only.
+- **An image cannot change while the kernel reads it**: the file becomes `root:ula 0440` until `umount`, and a file that somebody still has open for writing is refused. The loop device is read-only and disappears with the mount.
+- **Disks**: a whole removable disk (`/sys/block/<dev>/removable` = `1`, USB/MMC bus) **or one of its partitions**, because most sticks have a partition table. ISO 9660, UDF, FAT, exFAT, NTFS and ext4. Fixed disks, loop, device-mapper and LVM devices are refused (exit `3`).
+- **Not Already in Use**: the whole disk is claimed with `O_EXCL`, which also finds mounts in other namespaces, swap, RAID and device-mapper.
+- **Private files stay private**: the permissions on the medium apply to `ula`. FAT, exFAT and NTFS have none, so everything on them is readable; the approval request is the protection there.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
-- **Output**: `MOUNT_OK src=/tmp/driver.iso target=/run/ula/mounts/drv flags=ro,nosuid,nodev,noexec`
-- **Exit Codes**: `0` OK, `1` mount/umount failed, `2` invalid name/source path, `3` attempted `rw`/system-path mount blocked, `4` mount backend unavailable.
+- **Output**: `MOUNT_PLAN src=… target=… type=… label="…" size_kib=… flags=…` (dry run), `MOUNT_OK …`, `MOUNT target=… src=… type=… flags=…` and `MOUNTS count=… max=8` (list).
+- **Exit Codes**: `0` OK, `1` mount/umount failed, `2` invalid name/source path, `3` source refused, `4` mount backend unavailable.
+- **`reproduce.sh`**: not replayed. A look at a disk changes nothing, and the disk is not there on another machine.
 
 ## 7. Cross-Platform PAL Mapping
 
@@ -57,6 +68,6 @@ ula-mount-ctl list
 
 ## 8. Verification & Security Test Cases
 
-1. **Read-Write & Over-Mount Block Test**: Verify `ula-mount-ctl mount /dev/loop0 /etc` fails with exit `2`/`3`, that a fixed disk partition and a symlink to `/dev/sda` are refused with exit `3`, and verify `/proc/mounts` confirms `ro,nosuid,nodev,noexec` on valid mounts.
+1. **Read-Write & Over-Mount Block Test**: Verify `ula-mount-ctl mount /dev/loop0 /etc` fails with exit `2`, that a fixed disk partition and a symbolic link in the workspace are refused with exit `3`, and verify `/proc/mounts` confirms `ro,nosuid,nodev,noexec` on valid mounts.
 2. **Direct-Call Denial Test**: As `UID ula`, executing `/usr/local/libexec/ula/ula-mount-ctl` fails with `EACCES`; through `ulad` the job waits for `ula approve` under `tier_c_all`.
 3. **udisks Denial Test**: Confirm `udisksctl mount`, `udisksctl loop-setup` and `udisks2.format-volume` over System D-Bus as `UID ula` are all denied by `/etc/polkit-1/rules.d/90-ula.rules`.

@@ -18,7 +18,7 @@ RULES:
 2. LEAST PRIVILEGE (Tier A -> B -> C):
    - Tier A (unprivileged): ula-fs, ula-hw-probe, ula-doc, ula-slice, ula-see, ula-gui, ula-launch, ula-pkg-verify, ula-sec-audit.
    - Tier B (zero-root /usr/local/libexec/ula/, Landlock+seccomp): ula-dmesg, ula-journal, ula-svc, ula-pci-diag, ula-net-diag, ula-net-ctl, ula-sock-diag, ula-fw-diag, ula-uinput (+ JIT domain helpers).
-   - Tier C (privileged/approval-gated): ula-etc-snapshot, ula-etc-patch, ula-pkg-install, ula-fsck, ula-kmod.
+   - Tier C (privileged/approval-gated): ula-etc-snapshot, ula-etc-patch, ula-pkg-install, ula-fsck, ula-kmod, ula-mount-ctl.
    Never use raw sudo/pkexec/dd/mkfs or interactive shells.
 3. TOOL DISCIPLINE: Follow exact synopses in [BASE_TOOLS] and [JIT_TIER_B_TOOLS]. Use ula-launch run <app> (or Mod+d for dmenu) to open GUI apps/terminals on :99; pass integer #<id> from ula-see --widgets (never hex window IDs) to ula-gui click; exit code 4 (UNAVAILABLE) means the tool cannot provide that here, so do not retry it, pick another approach; inspect socket PIDs with ula-sock-diag and firewalls read-only with ula-fw-diag (never query protected units via ula-svc).
 4. SECRETS: Never read/echo plaintext secrets or keys; reference opaque handles from SECRETS=[...] strictly as {{ULA_SECRET:<name>}} via ula-etc-patch.
@@ -556,6 +556,7 @@ var jitCatalog = []jitSpec{
 	{tag: "gui", line: "- ula-gui: [--display :99] [--trace-kinematics] (click|double-click|right-click|hover) #<id> | (move|click) <x> <y> | (type|key) <arg> (keys e.g. Mod+d, Mod+Return)"},
 	{tag: "uinput", line: "- ula-uinput: (curve-move|move) <dx> <dy> [--dry-run] (relative pointer motion only; use ula-gui for clicks and keyboard)"},
 	{tag: "module", line: "- ula-kmod: load <module> [param=value ...] | reload <module> [param=value ...] | unload <module> (installed kernel modules, until the next boot; always asks the operator, who sees the plan. Refused for drivers of disks, keyboards and mice in use. To keep it: ula-etc-patch /etc/modprobe.d/<name>.conf)"},
+	{tag: "mount", line: "- ula-mount-ctl: mount <image|/dev/disk> <name> | umount <name> | list (read-only, on /run/ula/mounts/<name>; read it with ula-fs. .iso/.img files in /var/lib/ula/workspace, and removable USB/SD disks or their partitions. Never fixed disks. Unmount when finished)"},
 	{tag: "kernel", line: "- ula-dmesg: [--level err,warn] [--tail <1..500>] [--input-file <path>]"},
 	{tag: "integrity", line: "- ula-pkg-verify: (--all | <pkg...>) (installed files compared with the package database; --all takes up to several minutes)\n- ula-sec-audit: (no arguments) security checklist with lynis, about a minute. Its findings are hints: confirm each before a change"},
 	{tag: "process", line: "- ula-proc-diag: --holders <path> (which processes have it open) | --locks <path> (who locks it) | --dstate (tasks hanging on a disk or driver) | --psi [/sys/fs/cgroup/<path>] (CPU/memory/IO pressure). Paths: dpkg/apt/pacman locks, /run/lock/*, /dev/snd/*, /dev/dri/*, /dev/videoN, /dev/ttyUSBN, /dev/ttyACMN, /dev/rfkill. It cannot stop a process."},
@@ -674,6 +675,9 @@ func selectJITTools(req PromptRequest) []string {
 	}
 	if containsAny(lower, "module", "modprobe", "insmod", "rmmod", "kmod", "driver", "iwlwifi", "blacklist") {
 		enabled["module"] = true
+	}
+	if containsAny(lower, "mount", ".iso", "iso image", "iso file", "disk image", ".img", "usb stick", "usb drive", "flash drive", "thumb drive", "sd card", "memory card", "removable") {
+		enabled["mount"] = true
 	}
 	if containsAny(lower, "dmesg", "kernel", "boot", "audio", "alsa", "sound", "pulse", "pipewire", "driver", "firmware", "panic") {
 		enabled["kernel"] = true

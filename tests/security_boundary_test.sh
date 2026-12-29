@@ -90,9 +90,9 @@ else
 fi
 
 # Uninstalling: processes stop first, then the firewall rules go, then accounts.
-UN_ORDER="$(sh "$ROOT_DIR/scripts/install.sh" --uninstall --purge --dry-run 2>&1 | grep -nE 'stop ula-worker|pkill -KILL -u ula|nft delete table inet|nft delete table netdev|userdel ula$' | sed 's/^[0-9]*:\[DRY-RUN\] //' | tr '\n' '|')"
-if [[ "$UN_ORDER" == "systemctl stop ula-worker.service|systemctl stop ula-worker.slice|pkill -KILL -u ula|nft delete table inet ula_egress|nft delete table netdev ula_l2_egress|userdel ula|" ]]; then
-    pass "install.sh --uninstall stops the assistant before it removes the firewall rules"
+UN_ORDER="$(sh "$ROOT_DIR/scripts/install.sh" --uninstall --purge --dry-run 2>&1 | grep -nE 'stop ula-worker|pkill -KILL -u ula|unmount /run/ula/mounts|nft delete table inet|nft delete table netdev|userdel ula$' | sed 's/^[0-9]*:\[DRY-RUN\] //' | tr '\n' '|')"
+if [[ "$UN_ORDER" == "systemctl stop ula-worker.service|systemctl stop ula-worker.slice|pkill -KILL -u ula|unmount /run/ula/mounts/*|nft delete table inet ula_egress|nft delete table netdev ula_l2_egress|userdel ula|" ]]; then
+    pass "install.sh --uninstall stops the assistant before it unmounts and removes the firewall rules"
 else
     fail "uninstall order" "$UN_ORDER"
 fi
@@ -608,6 +608,14 @@ if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/
     pass "ula-kmod: only trusted files, no forced load or removal, drivers of disks and keyboards stay, reload puts the driver back"
 else
     fail "ula-kmod" "${KM_OUT:-could not compile tests/c/kmod.c}"
+fi
+MC_BIN="$WORK_DIR/mount_ctl"
+mkdir -p "$WORK_DIR/mount_ws"
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/mount_ctl.c" \
+        "$ROOT_DIR/helpers/common/ula_sandbox.c" -o "$MC_BIN" -lm -ldl && MC_OUT="$("$MC_BIN" "$WORK_DIR/mount_ws" 2>&1)"; then
+    pass "ula-mount-ctl: no links, foreign or open images, or fixed disks; the process outside Landlock can only attach and detach"
+else
+    fail "ula-mount-ctl" "${MC_OUT:-could not compile tests/c/mount_ctl.c}"
 fi
 PV_BIN="$WORK_DIR/pkg_verify"
 if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_verify.c" \

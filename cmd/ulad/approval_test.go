@@ -35,6 +35,18 @@ func TestRequiresApproval(t *testing.T) {
 			t.Errorf("policy=%q: ula-fsck repair does not ask", policy)
 		}
 	}
+	// Only mounting follows the policy; looking and unmounting never ask.
+	for policy, want := range map[string]bool{"auto": false, "tier_c_pkg": false, "tier_c_all": true, "bogus": true} {
+		d := &Daemon{prefs: map[string]string{"approval_policy": policy}}
+		if got := d.requiresApproval("ula-mount-ctl", []string{"mount", "/dev/sdb1", "stick"}); got != want {
+			t.Errorf("policy=%q: ula-mount-ctl mount asks=%v, want %v", policy, got, want)
+		}
+		for _, args := range [][]string{{"list"}, {"umount", "stick"}, {"mount", "--dry-run", "/dev/sdb1", "stick"}} {
+			if d.requiresApproval("ula-mount-ctl", args) {
+				t.Errorf("policy=%q: ula-mount-ctl %v asks", policy, args)
+			}
+		}
+	}
 	// ula-cert-op pubinfo is read-only; key generation follows the policy.
 	for _, c := range []struct {
 		policy string

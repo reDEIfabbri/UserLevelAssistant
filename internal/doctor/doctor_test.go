@@ -105,6 +105,7 @@ func healthy(t *testing.T) *fakeHost {
 	put('f', 0o644, "root:root", configFile, "/etc/ula/i3.conf")
 	put('d', 0o755, "root:root", "/etc/ula")
 	put('d', 0o755, "ulad:ula-net", "/var/lib/ula", "/run/ula")
+	put('d', 0o750, "root:ula", "/run/ula/mounts")
 	put('f', 0o600, "ulad:ula-net", vault)
 	put('d', 0o700, "root:root", "/var/lib/ula/config-history.git")
 	put('d', 0o770, "ula:ula-net", "/var/lib/ula/workspace")
