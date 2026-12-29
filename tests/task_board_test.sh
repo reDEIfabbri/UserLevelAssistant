@@ -54,7 +54,18 @@ ok "an added task gets the next ID" A list; says "  (T06)" '^T06 open.*from desk
 cd "$W/b"; echo x > code; git add code; git commit -qm code
 no "done: the commit is not on main yet" B "done" T03 HEAD
 git -C "$W/b" pull -q --rebase origin main; git -C "$W/b" push -q origin main
+git -C "$W/b" fetch -q origin
+no "done: a board commit is not the work" B "done" T03 "$(git -C "$W/b" log -1 --format=%H origin/main -- TODO.md)"; says "  (says why)" 'changes only the board'
 ok "done after the merge" B "done" T03 HEAD
+# Work in another repository: a stand-in for gh answers how its default branch compares to the commit.
+mkdir "$W/ghcmp"; printf '#!/bin/sh\n[ "$2" = repos/me/other/compare/abc1234...HEAD ] && [ -n "$GH_SAYS" ] && echo "$GH_SAYS"\n' >"$W/ghcmp/gh"; chmod +x "$W/ghcmp/gh"
+other() { PATH="$W/ghcmp:$PATH" GH_SAYS="$1" B "done" T06 "$2"; }
+B claim T06 >/dev/null
+no "done elsewhere: not merged there yet" other diverged me/other@abc1234
+no "done elsewhere: GitHub does not know it" other "" me/other@abc1234
+no "done elsewhere: not a commit" other ahead me/other@main
+ok "done elsewhere: merged there" other ahead me/other@abc1234
+ok "  (listed)" B list --all; says "  (repository and commit)" '^T06 done.*laptop other@abc1234'
 ok "the next task becomes free" B claim T04
 ok "block with a reason" B block T04 "no answer"; ok "  (shown)" bash -c "cd '$W/a' && scripts/task list | grep -q '^T04 blocked laptop.*no answer'"
 printf '| ID | State | Owner | Area | Needs | After | Task |\n|-|-|-|-|-|-|-|\n| T01 | doing | - | x | - | - | y |\n' > "$W/bad"

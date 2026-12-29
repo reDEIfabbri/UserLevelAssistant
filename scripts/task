@@ -13,7 +13,7 @@ tool never touches the working tree.
   scripts/task claim <id>            reserve it
   scripts/task release <id>          give it back
   scripts/task review <id>           finished, waiting for merge
-  scripts/task done <id> <commit>    merged
+  scripts/task done <id> <commit>    merged; <owner>/<repo>@<commit> for work in another repository
   scripts/task block <id> <reason>   cannot go on; reason for the others
   scripts/task add <area> <text> [--needs a,b] [--after T01,T02]
   scripts/task check [file]          is the format valid?
@@ -185,6 +185,33 @@ def next_task(b, me, has):
     return free[:1], "free; claim it with: scripts/task claim %s" % free[0]["id"] if free else "nothing here fits this machine"
 
 
+def merged(ref):
+    """The short name of a commit that holds finished work, or Refused."""
+    if "@" in ref:
+        m = re.fullmatch(r"([\w-]+/([\w.-]+))@([0-9a-f]{7,40})", ref)
+        if not m:
+            raise Refused("%s: expected <owner>/<repo>@<commit>" % ref)
+        try:
+            # Seen from the commit, the default branch is the same or ahead.
+            r = subprocess.run(["gh", "api", "repos/%s/compare/%s...HEAD" % (m[1], m[3]), "-q", ".status"],
+                               capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise Refused("cannot check %s: %s" % (ref, e))
+        if r.returncode:
+            raise Refused("cannot check %s: %s" % (ref, r.stderr.strip()))
+        if r.stdout.strip() not in ("ahead", "identical"):
+            raise Refused("%s is not on the default branch of %s yet" % (m[3], m[1]))
+        return "%s@%s" % (m[2], m[3][:7])
+    sha = git("rev-parse", "--verify", "--quiet", ref + "^{commit}", ok=(0, 1)).strip()
+    if not sha or subprocess.run(["git", "merge-base", "--is-ancestor", sha, "FETCH_HEAD"]).returncode:
+        raise Refused("%s is not on %s/%s yet" % (ref, REMOTE, BRANCH))
+    files = git("show", "-m", "--first-parent", "--name-only", "--format=", sha).split()
+    if not set(files) - {"TODO.md"}:
+        raise Refused("%s changes only the board; name the commit with the work "
+                      "(<owner>/<repo>@<commit> if it is in another repository)" % sha[:7])
+    return sha[:7]
+
+
 def main(a):
     if not a or a[0] in ("-h", "--help", "help"):
         print(__doc__)
@@ -250,10 +277,7 @@ def main(a):
                 t["state"], t["owner"] = "blocked", me
                 t["text"] += " **Blocked:** " + re.sub(r"[|\s]+", " ", a[1]).strip()
             else:
-                sha = git("rev-parse", "--verify", "--quiet", a[1] + "^{commit}", ok=(0, 1)).strip()
-                if not sha or subprocess.run(["git", "merge-base", "--is-ancestor", sha, "FETCH_HEAD"]).returncode:
-                    raise Refused("%s is not on %s/%s yet" % (a[1], REMOTE, BRANCH))
-                t["state"], t["owner"] = "done", "%s %s" % (me, sha[:7])
+                t["state"], t["owner"] = "done", "%s %s" % (me, merged(a[1]))
             b.set(t)
         change("%s: %s %s" % (me, cmd, a[0]), finish)
     elif cmd == "add":
