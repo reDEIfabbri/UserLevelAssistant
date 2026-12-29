@@ -10,13 +10,13 @@ Shared by all development sessions. The board that counts is this file on `origi
 
 | ID | State | Owner | Area | Needs | After | Task |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| T01 | doing | desk 2026-12-29 | helper | vm | - | `ula-lynis` and `debsums` / `pacman -Qkk` as confined read-only tools (`ula_tool.c`); write the spec first |
+| T01 | doing | laptop 2026-12-29 | helper | vm | - | `ula-lynis` and `debsums` / `pacman -Qkk` as confined read-only tools (`ula_tool.c`); write the spec first |
 | T02 | open | - | helper | vm | - | `ula-dmi-acpi` (spec in `plans/specs/02_tier_b/`) |
 | T03 | open | - | install | vm | - | `install.sh --uninstall` |
 | T04 | open | - | helper | vm | - | `ula-crash-irq-diag` |
 | T05 | open | - | core | - | - | Fetch ledger: cap or prune it (it grows by one line per download and is loaded into memory) |
 | T06 | open | - | helper | vm | - | `ula-power-thermal` |
-| T07 | done | desk 54f679b | test | - | - | `make test-mvp`: run all suites; and a local build check with the CI compiler settings (`_FORTIFY_SOURCE=3`, kernel headers before 6.10) |
+| T07 | done | laptop 54f679b | test | - | - | `make test-mvp`: run all suites; and a local build check with the CI compiler settings (`_FORTIFY_SOURCE=3`, kernel headers before 6.10) |
 | T08 | open | - | helper | vm | - | `ula-usb-ctl` |
 | T09 | open | - | core | - | - | `ula fetch-log` command (data and Web API exist); optional approval per download for `mode = "any"` |
 | T10 | open | - | helper | vm | - | `ula-kmod` (Tier C, always asks) |
