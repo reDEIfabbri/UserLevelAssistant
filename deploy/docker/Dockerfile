@@ -78,6 +78,7 @@ RUN chmod 0755 /usr/local/sbin/ulad /usr/local/sbin/ula-worker /usr/local/sbin/u
     && { setcap cap_dac_read_search=p /usr/local/libexec/ula/ula-dmi-acpi || true; } \
     && { setcap cap_dac_read_search=p /usr/local/libexec/ula/ula-crash-irq-diag || true; } \
     && { setcap cap_dac_read_search=p /usr/local/libexec/ula/ula-gpu-diag || true; } \
+    && { setcap cap_sys_nice=p /usr/local/libexec/ula/ula-rt-test || true; } \
     && { setcap cap_dac_override=p /usr/local/libexec/ula/ula-power-thermal || true; } \
     && { setcap cap_dac_override=p /usr/local/libexec/ula/ula-usb-ctl || true; } \
     && chown -R ulad:ula-net /var/lib/ula /var/log/ula /run/ula \

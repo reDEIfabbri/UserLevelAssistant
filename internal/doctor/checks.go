@@ -321,6 +321,7 @@ var helperSetup = map[string]helper{
 	"ula-uinput":         {group: "ula-uinput"},
 	"ula-input-diag":     {group: "input"},
 	"ula-gpu-diag":       {caps: "cap_dac_read_search=p"},
+	"ula-rt-test":        {caps: "cap_sys_nice=p"},
 	"ula-etc-snapshot":   {root: true}, "ula-etc-patch": {root: true}, "ula-pkg-install": {root: true},
 	"ula-pkg-local": {root: true}, "ula-fw-install": {root: true}, "ula-cert-op": {root: true}, "ula-fsck": {root: true}, "ula-kmod": {root: true}, "ula-mount-ctl": {root: true},
 }

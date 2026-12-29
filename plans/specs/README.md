@@ -94,7 +94,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | **B5: Storage, FS & Mounts** | `ula-mount-ctl` | `root:root` `0700` | Tier C via `ula-tierc-broker`; RO loop/removable mounts, two confined processes (no udisks polkit grant) | [ula-mount-ctl.md](02_tier_b/ula-mount-ctl.md) |
 | **B6: Input, RT & RTC Clock** | `ula-uinput` | `root:ula-uinput` `2750` + ACL `u:ula:rx` | `setgid ula-uinput` (`ID_SEAT=seat-ula`) | [ula-uinput.md](02_tier_b/ula-uinput.md) |
 | **B6: Input, RT & RTC Clock** | `ula-input-diag` | `root:input` `2750` + ACL `u:ula:rx` | `setgid input`; one open, only for `--abs`, then ID and axis ranges only (no read-type syscalls) | [ula-input-diag.md](02_tier_b/ula-input-diag.md) |
-| **B6: Input, RT & RTC Clock** | `ula-rt-test` | `root:ula` `0750` | *(not implemented)* `cap_sys_nice=ep` (`rtprio <= 80`) | [ula-rt-test.md](02_tier_b/ula-rt-test.md) |
+| **B6: Input, RT & RTC Clock** | `ula-rt-test` | `root:ula` `0750` | `cap_sys_nice=p` (`rtprio <= 80`), dropped before anything is measured | [ula-rt-test.md](02_tier_b/ula-rt-test.md) |
 | **B6: Input, RT & RTC Clock** | `ula-av-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep`; control/camera nodes only, phase-2 ioctl-only (no capture) | [ula-av-diag.md](02_tier_b/ula-av-diag.md) |
 | **B6: Input, RT & RTC Clock** | `ula-time-ctl` | `root:ula` `0750` | *(not implemented)* `cap_sys_time=ep` (forward-only step) | [ula-time-ctl.md](02_tier_b/ula-time-ctl.md) |
 

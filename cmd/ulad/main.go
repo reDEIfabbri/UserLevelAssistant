@@ -89,6 +89,7 @@ var allowedHelpers = map[string]bool{
 	"ula-usb-ctl":        true,
 	"ula-input-diag":     true,
 	"ula-gpu-diag":       true,
+	"ula-rt-test":        true,
 	"ula-fw-diag":        true,
 	"ula-journal":        true,
 	"ula-svc":            true,
