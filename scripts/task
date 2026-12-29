@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Shared task board (TODO.md) for several development sessions.
+
+The board is the TODO.md on origin/main. Every change is one commit on top of
+the newest origin/main, pushed at once. If another session was faster, git
+refuses the push; the change is then checked and made again on the new board.
+So a task has one owner, whatever branch or uncommitted work is here: this
+tool never touches the working tree.
+
+  scripts/task init <session> [--has vm,arch-vm]   name this machine's session
+  scripts/task list [--all]          tasks (--all: with finished ones)
+  scripts/task next                  the task to take now
+  scripts/task claim <id>            reserve it
+  scripts/task release <id>          give it back
+  scripts/task review <id>           finished, waiting for merge
+  scripts/task done <id> <commit>    merged
+  scripts/task block <id> <reason>   cannot go on; reason for the others
+  scripts/task add <area> <text> [--needs a,b] [--after T01,T02]
+  scripts/task check [file]          is the format valid?
+"""
+import datetime
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+FILE, REMOTE, BRANCH = "TODO.md", "origin", "main"
+STATES = ("open", "doing", "review", "blocked", "done")
+STALE_DAYS = 3
+HEAD = "| ID | State | Owner | Area | Needs | After | Task |"
+
+
+class Refused(Exception):
+    pass
+
+
+def git(*args, inp=None, env=None, ok=(0,)):
+    r = subprocess.run(["git", *args], input=inp, capture_output=True, text=True, env={**os.environ, **(env or {})})
+    if r.returncode not in ok:
+        raise Refused("git %s: %s" % (args[0], r.stderr.strip() or r.stdout.strip()))
+    return r.stdout
+
+
+def config(key):
+    return git("config", "--get", key, ok=(0, 1)).strip()
+
+
+def words(cell):
+    return [w for w in re.split(r"[ ,]+", cell) if w not in ("", "-")]
+
+
+class Board:
+    def __init__(self, text):
+        self.lines = text.split("\n")
+        self.tasks = {}
+        if self.lines.count(HEAD) != 1:
+            raise Refused("%s: the task table header is missing" % FILE)
+        for n in range(self.lines.index(HEAD) + 2, len(self.lines)):
+            line = self.lines[n]
+            if not line.startswith("|"):
+                break
+            c = [x.strip() for x in line.strip().strip("|").split("|")]
+            if len(c) != 7:
+                raise Refused("line %d: expected 7 columns, found %d" % (n + 1, len(c)))
+            t = dict(zip(("id", "state", "owner", "area", "needs", "after", "text"), c), line=n)
+            if t["id"] in self.tasks:
+                raise Refused("line %d: %s exists twice" % (n + 1, t["id"]))
+            self.tasks[t["id"]] = t
+            self.end = n + 1
+
+    def check(self):
+        for i, t in self.tasks.items():
+            if not re.fullmatch(r"T\d{2,}", i):
+                raise Refused("%s: not a task ID" % i)
+            if t["state"] not in STATES:
+                raise Refused("%s: unknown state %r" % (i, t["state"]))
+            if (t["state"] in ("doing", "review")) != bool(re.fullmatch(r"[\w-]+ \d{4}-\d\d-\d\d", t["owner"])):
+                if t["state"] in ("doing", "review") or t["owner"] != "-" and t["state"] == "open":
+                    raise Refused("%s: state %s does not fit owner %r" % (i, t["state"], t["owner"]))
+            for a in words(t["after"]):
+                if a not in self.tasks:
+                    raise Refused("%s: comes after unknown task %s" % (i, a))
+            if not t["area"] or not t["text"]:
+                raise Refused("%s: area or text is empty" % i)
+
+    def set(self, t):
+        self.lines[t["line"]] = "| " + " | ".join(t[k] for k in ("id", "state", "owner", "area", "needs", "after", "text")) + " |"
+
+    def get(self, i):
+        if i not in self.tasks:
+            raise Refused("no task %s" % i)
+        return self.tasks[i]
+
+    def waits_for(self, t):
+        return [a for a in words(t["after"]) if self.tasks[a]["state"] != "done"]
+
+
+def load():
+    git("fetch", "-q", REMOTE, BRANCH)
+    base = git("rev-parse", "FETCH_HEAD").strip()
+    b = Board(git("show", "%s:%s" % (base, FILE)))
+    b.check()
+    return base, b
+
+
+def change(what, edit):
+    """Applies edit(board) to the newest board and publishes it."""
+    for _ in range(8):
+        base, b = load()
+        edit(b)
+        b = Board("\n".join(b.lines))
+        b.check()
+        with tempfile.TemporaryDirectory() as d:
+            env = {"GIT_INDEX_FILE": os.path.join(d, "index")}
+            git("read-tree", base, env=env)
+            blob = git("hash-object", "-w", "--stdin", inp="\n".join(b.lines)).strip()
+            git("update-index", "--cacheinfo", "100644,%s,%s" % (blob, FILE), env=env)
+            tree = git("write-tree", env=env).strip()
+        msg = "board: " + what
+        if os.environ.get("CLAUDECODE"):
+            msg += "\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>"
+        commit = git("commit-tree", tree, "-p", base, inp=msg).strip()
+        r = subprocess.run(["git", "push", "-q", REMOTE, "%s:refs/heads/%s" % (commit, BRANCH)], capture_output=True, text=True)
+        if r.returncode == 0:
+            print("%s (%s)" % (what, commit[:7]))
+            return
+        if not re.search(r"fetch first|non-fast-forward|cannot lock ref|failed to update ref|incorrect old value", r.stderr):
+            raise Refused("push: " + r.stderr.strip())
+    raise Refused("the board kept changing; try again")
+
+
+def session():
+    s = config("ula.session")
+    if not s:
+        raise Refused("this machine has no session name yet: scripts/task init <name> [--has vm]")
+    return s
+
+
+def owner_is(t, me):
+    return t["owner"].split(" ")[0] == me
+
+
+def today():
+    return datetime.date.today().isoformat()
+
+
+def show(t, b, me):
+    note = ""
+    w = b.waits_for(t)
+    if t["state"] == "open" and w:
+        note = " [after %s]" % ", ".join(w)
+    if t["state"] == "doing":
+        age = (datetime.date.today() - datetime.date.fromisoformat(t["owner"].split(" ")[1])).days
+        if age >= STALE_DAYS:
+            note = " [claimed %d days ago%s]" % (age, "" if owner_is(t, me) else ": ask the operator before taking it over")
+    needs = " (needs %s)" % t["needs"] if words(t["needs"]) else ""
+    owner = " " + t["owner"] if t["owner"] != "-" else ""
+    print("%s %-7s%s %s: %s%s%s" % (t["id"], t["state"], owner, t["area"], t["text"], needs, note))
+
+
+def next_task(b, me, has):
+    mine = [t for t in b.tasks.values() if t["state"] in ("doing", "review") and owner_is(t, me)]
+    if mine:
+        return mine, "yours already"
+    busy = {t["area"] for t in b.tasks.values() if t["state"] in ("doing", "review")}
+    free = [t for t in b.tasks.values() if t["state"] == "open" and not b.waits_for(t) and set(words(t["needs"])) <= has]
+    free.sort(key=lambda t: t["area"] in busy)  # stable: board order is the priority
+    return free[:1], "free; claim it with: scripts/task claim %s" % free[0]["id"] if free else "nothing here fits this machine"
+
+
+def main(a):
+    if not a or a[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return
+    cmd, a = a[0], a[1:]
+    opt = {}
+    while len(a) > 1 and a[-2] in ("--has", "--needs", "--after"):
+        opt[a[-2]] = " ".join(words(a[-1]))
+        a = a[:-2]
+    want = {"init": 1, "next": 0, "claim": 1, "release": 1, "review": 1, "done": 2, "block": 2, "add": 2}
+    if cmd in want and len(a) != want[cmd]:
+        raise Refused("wrong arguments; see scripts/task --help")
+    if cmd == "check":
+        with open(a[0] if a else FILE, encoding="utf-8") as f:
+            b = Board(f.read())
+        b.check()
+        print("%s: %d tasks, valid" % (FILE, len(b.tasks)))
+    elif cmd == "init":
+        if not re.fullmatch(r"[a-z][a-z0-9-]{1,20}", a[0]):
+            raise Refused("a session name is lower case letters, digits and '-'")
+        git("config", "ula.session", a[0])
+        git("config", "ula.has", opt.get("--has", ""))
+        print("session %s, has: %s" % (a[0], opt.get("--has") or "nothing special"))
+    elif cmd == "list":
+        _, b = load()
+        for t in b.tasks.values():
+            if t["state"] != "done" or "--all" in a:
+                show(t, b, config("ula.session"))
+    elif cmd == "next":
+        me = session()
+        _, b = load()
+        found, why = next_task(b, me, set(words(config("ula.has"))))
+        for t in found:
+            show(t, b, me)
+        print(why)
+    elif cmd == "claim":
+        me = session()
+
+        def claim(b):
+            t = b.get(a[0])
+            if t["state"] != "open":
+                raise Refused("%s is %s (%s)" % (a[0], t["state"], t["owner"]))
+            if b.waits_for(t):
+                raise Refused("%s comes after %s" % (a[0], ", ".join(b.waits_for(t))))
+            missing = set(words(t["needs"])) - set(words(config("ula.has")))
+            if missing:
+                raise Refused("%s needs %s, which this machine does not have" % (a[0], ", ".join(sorted(missing))))
+            t["state"], t["owner"] = "doing", "%s %s" % (me, today())
+            b.set(t)
+        change("%s claims %s" % (me, a[0]), claim)
+    elif cmd in ("release", "review", "done", "block"):
+        me = session()
+
+        def finish(b):
+            t = b.get(a[0])
+            if t["state"] not in ("doing", "review") or not owner_is(t, me):
+                raise Refused("%s is not yours (%s, %s)" % (a[0], t["state"], t["owner"]))
+            if cmd == "release":
+                t["state"], t["owner"] = "open", "-"
+            elif cmd == "review":
+                t["state"] = "review"
+            elif cmd == "block":
+                t["state"], t["owner"] = "blocked", me
+                t["text"] += " **Blocked:** " + re.sub(r"[|\s]+", " ", a[1]).strip()
+            else:
+                sha = git("rev-parse", "--verify", "--quiet", a[1] + "^{commit}", ok=(0, 1)).strip()
+                if not sha or subprocess.run(["git", "merge-base", "--is-ancestor", sha, "FETCH_HEAD"]).returncode:
+                    raise Refused("%s is not on %s/%s yet" % (a[1], REMOTE, BRANCH))
+                t["state"], t["owner"] = "done", "%s %s" % (me, sha[:7])
+            b.set(t)
+        change("%s: %s %s" % (me, cmd, a[0]), finish)
+    elif cmd == "add":
+        me = session()
+
+        def add(b):
+            i = "T%02d" % (max([int(x[1:]) for x in b.tasks] or [0]) + 1)
+            cells = (i, "open", "-", a[0], opt.get("--needs") or "-", opt.get("--after") or "-", re.sub(r"[|\s]+", " ", a[1]).strip())
+            b.lines.insert(b.end, "| " + " | ".join(cells) + " |")
+        change("%s adds a task" % me, add)
+    else:
+        raise Refused("unknown command %s; see scripts/task --help" % cmd)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (Refused, OSError) as e:
+        sys.exit("task: %s" % e)

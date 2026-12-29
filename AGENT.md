@@ -159,3 +159,24 @@ UserLevelAssistant/
 - **Retrieving the Web UI operator token**: Run `ula token` (or `docker exec ula-poc-sandbox ula token` in Docker; local runs store `<run-dir>/webui.token`). Never hardcode or print tokens in logs or docs.
 - **Headless hosts without `Xvfb`**: When `Xvfb` is absent, `/stream.mjpeg` returns `HTTP 503` and the dashboard's live view shows "no signal"; task logs and the step list still work. Use `--docker` (or install `xorg-server-xvfb`) for live X11 video + VLC `/stream.ts`.
 - **Documentation lockstep**: Never claim a feature or helper is implemented unless it exists in code and passes its build/test checks; keep specs and `plans/MVP_PLAN.md` aligned with every code change.
+
+---
+
+## 8. Several Sessions, One Board
+
+Development runs in more than one session, on different machines. They share only GitHub, so whatever another session must know belongs in the repository, not in a session's memory. [`TODO.md`](TODO.md) is the task board; `scripts/task` changes it on `origin/main` at once and never touches the working tree.
+
+**Once per machine**: `scripts/task init <name> [--has vm,arch-vm,hw]`
+
+**Every task**:
+1. `scripts/task next`, then `scripts/task claim <id>`. If the claim is refused, take another task. Work on nothing that is not claimed; add missing work with `scripts/task add`.
+2. `git fetch && git switch -c task/<id>-<slug> origin/main`. One task per branch.
+3. Build, test and document it (§5, §6). Rebase on `origin/main` before the last test run.
+4. Push the branch and open a pull request once the operator has approved that; then `scripts/task review <id>`. CI must be green before a merge. If CI fails, fix that before anything else.
+5. After the merge: `scripts/task done <id> <commit>`. Give up a task with `release`, or `block` it with the reason.
+
+**Rules**:
+- Only board changes are pushed to `main` directly, and without asking. Code goes through a branch.
+- Never push to, rebase or delete another session's branch, and never take over its task without the operator's word.
+- New helpers all add lines to the same lists (`Makefile`, `install.sh`, `tierc.go`, `checks.go`, helper counts in the documents). In a conflict keep both sides, then correct the counts and run the tests again.
+- The Web UI has its own repository and board: `docs/SYNC_PLAN.md` in ula-dashboard. From here, edit only that file there.

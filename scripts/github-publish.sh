@@ -113,10 +113,10 @@ do_check() {
         echo "  [OK] No local pre-public-backup branch"
     fi
 
-    if git check-ignore -q TODO.md; then
-        echo "  [OK] TODO.md is gitignored"
+    if git check-ignore -q TODO.private.md; then
+        echo "  [OK] TODO.private.md is gitignored"
     else
-        echo "  [WARN] TODO.md is NOT gitignored"
+        echo "  [WARN] TODO.private.md is NOT gitignored"
         issues=$((issues + 1))
     fi
 
@@ -141,10 +141,10 @@ do_check() {
     fi
 
     if grep -rnE 'file:///home/|@gmail\.com|\.gemini/antigravity/brain' . \
-        --exclude-dir=.git --exclude-dir=build --exclude='TODO.md' --exclude='github-publish.sh' >/dev/null 2>&1; then
+        --exclude-dir=.git --exclude-dir=build --exclude='TODO.private.md' --exclude='github-publish.sh' >/dev/null 2>&1; then
         echo "  [FAIL] Private path or personal email found in repository files:"
         grep -rnE 'file:///home/|@gmail\.com|\.gemini/antigravity/brain' . \
-            --exclude-dir=.git --exclude-dir=build --exclude='TODO.md' --exclude='github-publish.sh' || true
+            --exclude-dir=.git --exclude-dir=build --exclude='TODO.private.md' --exclude='github-publish.sh' || true
         issues=$((issues + 1))
     else
         echo "  [OK] Zero private paths or personal emails in repository files"

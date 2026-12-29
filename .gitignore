@@ -11,7 +11,7 @@
 # Local test and debugging outputs
 /FailedTasks/
 /deploy/docker/errors
-/TODO.md
+/TODO.private.md
 coverage.out
 *.test
 

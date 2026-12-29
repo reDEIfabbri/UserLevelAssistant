@@ -1,0 +1,53 @@
+# Task board
+
+Shared by all development sessions. The board that counts is this file on `origin/main`. **Do not edit the table by hand**: `scripts/task` makes every change, so that two machines never take the same task. How to work with it: [AGENT.md §8](AGENT.md#8-several-sessions-one-board).
+
+- **State**: `open` → `doing` → `review` → `done`, or `blocked`.
+- **Owner**: session and date of the claim; for `done`, session and commit.
+- **Needs**: what the machine must have (`vm` = Debian test VM, `hw` = physical hardware to test on). `operator` = a person decides or helps, so no session takes it alone.
+- **After**: tasks that must be done first.
+- The order is the priority. This file is public: no private data, and no unfixed security holes.
+
+| ID | State | Owner | Area | Needs | After | Task |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| T01 | open | - | helper | vm | - | `ula-lynis` and `debsums` / `pacman -Qkk` as confined read-only tools (`ula_tool.c`); write the spec first |
+| T02 | open | - | helper | vm | - | `ula-dmi-acpi` (spec in `plans/specs/02_tier_b/`) |
+| T03 | open | - | install | vm | - | `install.sh --uninstall` |
+| T04 | open | - | helper | vm | - | `ula-crash-irq-diag` |
+| T05 | open | - | core | - | - | Fetch ledger: cap or prune it (it grows by one line per download and is loaded into memory) |
+| T06 | open | - | helper | vm | - | `ula-power-thermal` |
+| T07 | open | - | test | - | - | `make test-mvp`: run all suites; and a local build check with the CI compiler settings (`_FORTIFY_SOURCE=3`, kernel headers before 6.10) |
+| T08 | open | - | helper | vm | - | `ula-usb-ctl` |
+| T09 | open | - | core | - | - | `ula fetch-log` command (data and Web API exist); optional approval per download for `mode = "any"` |
+| T10 | open | - | helper | vm | - | `ula-kmod` (Tier C, always asks) |
+| T11 | open | - | helper | vm | - | `ula-mount-ctl` (Tier C) |
+| T12 | open | - | helper | vm | - | `ula-input-diag` |
+| T13 | open | - | helper | vm | - | `ula-gpu-diag` |
+| T14 | open | - | helper | vm hw | - | `ula-bt-ctl` |
+| T15 | open | - | helper | vm hw | - | `ula-av-diag` |
+| T16 | open | - | helper | vm | - | `ula-rt-test` |
+| T17 | open | - | core | - | - | `ulad` writes `/run/ula/time-hint` from the `Date` header of verified LLM responses |
+| T18 | open | - | helper | vm | T17 | `ula-time-ctl`; access to the RTC node differs between distributions, so measure first |
+| T19 | open | - | test | vm | - | `ula-fs-diag`: test NTFS, F2FS, ZFS, squashfs, ISO and BitLocker images |
+| T20 | open | - | helper | vm | - | `ula-fsck`: try ext backup superblocks; clean up old undo files; test a repair longer than 14 minutes |
+| T21 | open | - | helper | vm | - | Data recovery with `ddrescue` / `testdisk`: spec first |
+| T22 | open | - | helper | vm | - | Memory, load and network tests (`memtester`, `stress-ng`, `iperf3`): spec first |
+| T23 | open | - | test | hw operator | - | `ula-smart-diag`, `ula-fs-diag` and `ula-fsck check` on physical disks |
+| T24 | open | - | core | vm | - | `ula-etc-patch`: validators for deb822 `.sources`, `systemd/network/*.network`, `iwd/*.psk` |
+| T25 | open | - | packaging | arch-vm | - | `pacman -Sy` through the broker and the download proxy |
+| T26 | open | - | install | manjaro-vm | - | Install on Manjaro; `ula doctor` must pass, including the display access check |
+| T27 | open | - | packaging | arch-vm | - | AUR: fetch PKGBUILD sources with `ula-fetch`, build offline as `ula`, hand over to `ula-pkg-local` |
+| T28 | open | - | packaging | vm | T03 | Debian `.deb` |
+| T29 | open | - | packaging | arch-vm | T03 | Arch `PKGBUILD` |
+| T30 | open | - | packaging | vm | T28 T29 | Bootable rescue images |
+| T31 | open | - | dashboard | - | - | Text field for the denial reason (`reason` in `POST /api/approve`, feature `deny_reason`): post the contract in the ula-dashboard `docs/SYNC_PLAN.md` |
+| T32 | open | - | docs | - | - | Shorter `ARCHITECTURE.md`; it repeats the specs |
+| T33 | open | - | docs | - | - | Replace Material for MkDocs before its end of life (2027-05-05), e.g. with Zensical |
+| T34 | open | - | bsd | - | - | Capsicum and `pledge` / `unveil` in `helpers/common/ula_sandbox.c`, so that helpers compile outside Linux |
+| T35 | open | - | bsd | bsd-vm | T34 | `internal/pal/`, `doas`, `pf` and `rc.d` for FreeBSD and OpenBSD (`MVP_PLAN.md` Milestone 4) |
+| T36 | open | - | windows | windows-vm | T35 | IPC with caller checks, and a test of the screen options (`CROSS_PLATFORM_PLAN.md`) |
+| T37 | open | - | core | operator | - | Decide: should `ula-worker` enforce the access list of `:99`, or is the `ula doctor` check enough? |
+| T38 | open | - | later | operator | - | Dashboard remote operation (`CROSS_PLATFORM_PLAN.md` §4.7.2) |
+| T39 | open | - | later | operator | - | macOS Network Extension egress filter (§4.12) |
+| T40 | open | - | later | operator | - | Local models; Tailscale access to remote models and the dashboard |
+| T41 | open | - | later | operator | - | Compatibility: cloud VMs, Proxmox VE, Kubernetes pods, LXC |

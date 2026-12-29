@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    # scripts/task pushes a commit for every board change, already checked.
+    paths-ignore: [TODO.md]
   pull_request:
 
 permissions:
@@ -41,6 +43,11 @@ jobs:
             echo "ERROR: machine-local file URI found"
             exit 1
           fi
+
+      - name: Task board
+        run: |
+          scripts/task check
+          bash ./tests/task_board_test.sh
 
       - name: Build C helpers and static Go binaries
         run: make build-helpers build-go
