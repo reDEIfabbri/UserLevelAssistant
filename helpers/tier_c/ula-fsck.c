@@ -25,7 +25,6 @@
 #include <inttypes.h>
 #include <limits.h>
 #include <linux/fs.h>
-#include <linux/landlock.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -247,7 +246,7 @@ static int seconds_left(void) {
 
 static int run(const struct target *t, char *const argv[], int write, const char *undo) {
     struct ula_landlock_rule rules[] = {
-        { t->node, write ? ula_ll_rw_mask() : ula_ll_ro_mask() | LANDLOCK_ACCESS_FS_IOCTL_DEV, 0 },
+        { t->node, write ? ula_ll_rw_mask() : ula_ll_ro_dev_mask(), 0 },
         { "/sys/dev/block", ula_ll_ro_mask(), 1 },
         { "/sys/devices", ula_ll_ro_mask(), 1 },
         { undo, ula_ll_rw_mask(), 0 },

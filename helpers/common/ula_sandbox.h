@@ -61,6 +61,7 @@ int  ula_sandbox_install_seccomp_prog(const struct sock_filter *body, size_t n);
 
 /* Landlock convenience access masks */
 uint64_t ula_ll_ro_mask(void);
+uint64_t ula_ll_ro_dev_mask(void); /* a device: read, and ioctl() */
 uint64_t ula_ll_rw_mask(void);
 uint64_t ula_ll_exec_ro_mask(void);
 

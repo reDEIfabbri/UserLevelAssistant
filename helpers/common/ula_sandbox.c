@@ -134,6 +134,10 @@ uint64_t ula_ll_ro_mask(void) {
            LANDLOCK_ACCESS_FS_READ_DIR;
 }
 
+uint64_t ula_ll_ro_dev_mask(void) {
+    return ula_ll_ro_mask() | LANDLOCK_ACCESS_FS_IOCTL_DEV;
+}
+
 uint64_t ula_ll_rw_mask(void) {
     return LANDLOCK_ACCESS_FS_READ_FILE |
            LANDLOCK_ACCESS_FS_READ_DIR |
