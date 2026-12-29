@@ -22,7 +22,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T10 | done | laptop 8cae9c2 | helper | vm | - | `ula-kmod` (Tier C, always asks) |
 | T11 | done | laptop b374240 | helper | vm | - | `ula-mount-ctl` (Tier C) |
 | T12 | done | laptop f4a9d96 | helper | vm | - | `ula-input-diag` |
-| T13 | doing | laptop 2026-12-30 | helper | vm | - | `ula-gpu-diag` |
+| T13 | review | laptop 2026-12-30 | helper | vm | - | `ula-gpu-diag` |
 | T14 | open | - | helper | vm hw | - | `ula-bt-ctl` |
 | T15 | open | - | helper | vm hw | - | `ula-av-diag` |
 | T16 | open | - | helper | vm | - | `ula-rt-test` |
