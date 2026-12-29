@@ -51,4 +51,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T39 | open | - | later | operator | - | macOS Network Extension egress filter (§4.12) |
 | T40 | open | - | later | operator | - | Local models; Tailscale access to remote models and the dashboard |
 | T41 | open | - | later | operator | - | Compatibility: cloud VMs, Proxmox VE, Kubernetes pods, LXC |
-| T42 | open | - | test | - | - | Flaky `cmd/ulad` task tests: the temporary directory is deleted while `ulad` still saves the finished task |
+| T42 | doing | laptop 2026-12-29 | test | - | - | Flaky `cmd/ulad` task tests: the temporary directory is deleted while `ulad` still saves the finished task |
