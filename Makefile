@@ -48,7 +48,7 @@ TIER_C_BINS := \
 
 ALL_HELPERS := $(TIER_A_BINS) $(TIER_B_BINS) $(TIER_C_BINS)
 
-.PHONY: all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 sync watch watch-test docker-up docker-watch clean man man-check docs docs-serve dashboard dashboard-check
+.PHONY: all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 test-mvp check-portable sync watch watch-test docker-up docker-watch clean man man-check docs docs-serve dashboard dashboard-check
 
 all: build-helpers build-go
 
@@ -99,6 +99,27 @@ test-poc: test-milestone1 test-milestone2 test-security
 test-mvp-m1: build-helpers build-go
 	CGO_ENABLED=0 $(GO) test -v ./internal/store/... ./internal/auth/... ./internal/webui/...
 	bash ./tests/mvp_milestone1_controlplane_test.sh
+
+# Every suite, as in CI. Run it before a pull request.
+test-mvp: check-portable build-helpers build-go
+	CGO_ENABLED=0 $(GO) vet ./...
+	CGO_ENABLED=0 $(GO) test ./internal/... ./cmd/...
+	bash ./tests/task_board_test.sh
+	bash ./tests/milestone1_helpers_test.sh
+	bash ./tests/milestone2_daemon_test.sh
+	bash ./tests/mvp_milestone1_controlplane_test.sh
+	bash ./tests/security_boundary_test.sh
+	bash ./tests/poc_e2e_test.sh
+
+# Builds the helpers the way Ubuntu's compiler does (buffer checks on) and with
+# kernel headers that lack the newest Landlock names. Both broke CI after a
+# clean build on a newer system. The result is not installed.
+PORTABLE_DIR := build/portable
+check-portable:
+	mkdir -p $(PORTABLE_DIR)/include/linux
+	grep -Ev 'LANDLOCK_ACCESS_FS_IOCTL_DEV|LANDLOCK_ACCESS_NET|LANDLOCK_SCOPE' /usr/include/linux/landlock.h > $(PORTABLE_DIR)/include/linux/landlock.h
+	$(MAKE) --no-print-directory -B build-helpers BUILD_DIR=$(PORTABLE_DIR)/bin \
+		CFLAGS="$(CFLAGS) -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -isystem $(PORTABLE_DIR)/include"
 
 sync:
 	sh ./scripts/watch-poc.sh --once
