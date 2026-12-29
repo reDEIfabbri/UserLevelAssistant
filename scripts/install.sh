@@ -376,6 +376,7 @@ if [ -z "$DESTDIR" ]; then
         run_cmd setcap cap_dac_read_search=p "$LIBEXEC/ula-dmi-acpi"
         run_cmd setcap cap_dac_read_search=p "$LIBEXEC/ula-crash-irq-diag"
         run_cmd setcap cap_dac_override=p "$LIBEXEC/ula-power-thermal"
+        run_cmd setcap cap_dac_override=p "$LIBEXEC/ula-usb-ctl"
         run_cmd chmod 2750 "$LIBEXEC/ula-journal" "$LIBEXEC/ula-uinput"
         run_cmd setfacl -m u:ula:rx "$LIBEXEC/ula-journal" "$LIBEXEC/ula-uinput"
     else
@@ -391,6 +392,7 @@ if [ -z "$DESTDIR" ]; then
         [ ! -x "$LIBEXEC/ula-dmi-acpi" ] || setcap cap_dac_read_search=p "$LIBEXEC/ula-dmi-acpi" || true
         [ ! -x "$LIBEXEC/ula-crash-irq-diag" ] || setcap cap_dac_read_search=p "$LIBEXEC/ula-crash-irq-diag" || true
         [ ! -x "$LIBEXEC/ula-power-thermal" ] || setcap cap_dac_override=p "$LIBEXEC/ula-power-thermal" || true
+        [ ! -x "$LIBEXEC/ula-usb-ctl" ] || setcap cap_dac_override=p "$LIBEXEC/ula-usb-ctl" || true
         [ ! -x "$LIBEXEC/ula-uinput" ] || { chgrp ula-uinput "$LIBEXEC/ula-uinput"; chmod 2750 "$LIBEXEC/ula-uinput"; setfacl -m u:ula:rx "$LIBEXEC/ula-uinput" || true; }
         [ ! -x "$LIBEXEC/ula-journal" ] || { ! getent group systemd-journal >/dev/null 2>&1 || chgrp systemd-journal "$LIBEXEC/ula-journal"; chmod 2750 "$LIBEXEC/ula-journal"; setfacl -m u:ula:rx "$LIBEXEC/ula-journal" || true; }
     fi

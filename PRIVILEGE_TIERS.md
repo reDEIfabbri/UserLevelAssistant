@@ -145,7 +145,7 @@ These commands run natively without `sudo` or capabilities:
 | **B2: Services & Journal** | `ula-svc` | `/usr/local/libexec/ula/ula-svc` | `root:ula` `0750` | System D-Bus `org.freedesktop.systemd1` + deny-by-default Polkit rule | Service lifecycle (`status`/`start`/`stop`/`restart`/`reload`) on polkit-allowlisted units only |
 | **B3: Board, ACPI, USB & Power** | `ula-pci-diag` | `/usr/local/libexec/ula/ula-pci-diag` | `root:ula` `0750` | `cap_sys_admin=ep`, effective only while opening `config` files (the kernel checks the opener), then dropped + Landlock RO (`/sys/bus/pci/devices`) | Read PCIe extended 4096B config space (ASPM/AER/BARs) |
 | **B3: Board, ACPI, USB & Power** | `ula-dmi-acpi` | `/usr/local/libexec/ula/ula-dmi-acpi` | `root:ula` `0750` | `cap_dac_read_search=p`, effective only while the DMI/ACPI tables are copied into memory; other modes capability-free; Landlock RO | Inspect SMBIOS/DMI, ACPI tables/GPE storms, RO EFI vars |
-| **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `/usr/local/libexec/ula/ula-usb-ctl` | `root:ula` `0750` | `cap_dac_override=ep` + Landlock single-file write rules for the checked device only | Reset USB devices, toggle autosuspend, unbind/bind drivers |
+| **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `/usr/local/libexec/ula/ula-usb-ctl` | `root:ula` `0750` | `cap_dac_override=p`, effective only while the files of one action on one checked device are opened; Landlock single-file rules; one ioctl | List and reset USB devices, switch autosuspend, unbind/bind drivers |
 | **B3: Board, ACPI, USB & Power** | `ula-power-thermal` | `/usr/local/libexec/ula/ula-power-thermal` | `root:ula` `0750` | `cap_dac_override=p`, effective only while the files of one setting are opened; Landlock (sysfs read-only, plus those files); no CPU register access | Temperatures, throttling, power limits, battery; governor, turbo, ASPM policy until reboot |
 | **B3: Board, ACPI, USB & Power** | `ula-gpu-diag` | `/usr/local/libexec/ula/ula-gpu-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock RO (`/sys/class/drm`, single-file rules for allowlisted debugfs text files; never `amdgpu_vram`) | Inspect GPU ring hangs, KMS clocks, debugfs & EDID state |
 | **B3: Board, ACPI, USB & Power** | `ula-kmod` | `/usr/local/libexec/ula/ula-kmod` | `root:root` `0700` | *(not implemented)* **Tier C** via `ula-tierc-broker`, always asks the operator; keeps only `CAP_SYS_MODULE` + Landlock RO (`/lib/modules`) | Load/reload installed `root:root` kernel modules with params |
@@ -236,11 +236,15 @@ These commands run natively without `sudo` or capabilities:
   - Strictly `O_RDONLY`; never writes EFI boot variables (`efivarfs` writes blocked) or ACPI overrides.
 
 ##### 8. `/usr/local/libexec/ula/ula-usb-ctl`
-- **Capability & Confinement**: `cap_dac_override=ep` + Landlock (read-only `/sys/bus/usb`; write rules added only for the one checked device node, its `power/control`, or a validated non-HID, non-hub driver's `bind`/`unbind`) + `seccomp-bpf`.
-- **Purpose**: Issues `USBDEVFS_RESET` ioctls on flaky USB Wi-Fi/BT dongles, audio DACs, serial adapters, or tuners (`<bus>:<dev>`), toggles `/sys/bus/usb/devices/*/power/control` (`on` vs `auto` USB autosuspend), and triggers sysfs driver `unbind`/`bind`.
-- **Allowed Arguments**: `reset <bus:dev>`, `autosuspend <bus-port> <on|auto>`, `rebind <bus-port> <driver>`.
-- **Hardcoded Restrictions & What It Cannot Do**:
-  - Queries sysfs device/interface descriptors before acting and **hard-blocks** `bInterfaceClass == 0x03` (USB HID keyboards/mice on `seat0`), `0x09` hubs (a hub reset cuts off every downstream keyboard), the `usbhid`/`hid-generic`/`hub`/`usb` drivers, and any USB mass-storage device backing a mounted filesystem.
+- **Capability & Confinement**: File capability `cap_dac_override=p` (permitted, not effective). `list` drops it first. An action checks the device without it, then Landlock leaves only the files of that action writable (the device node, its `power/control`, or the driver's `bind`/`unbind`), the capability is effective while they are opened, and is dropped for good. The checks then run again before anything happens. `seccomp-bpf` allows no ioctl but `USBDEVFS_RESET`.
+- **Purpose**: Lists USB devices; restarts a hung Wi-Fi or Bluetooth dongle, sound card, serial adapter or tuner; switches autosuspend; unbinds and binds a driver.
+- **Allowed Arguments**: `list`, `reset <bus:dev|bus-port>`, `autosuspend <bus-port> <on|auto>`, `rebind <bus-port> <driver>`.
+- **Hardcoded Restrictions & What It Cannot Do** (each refused with exit 3):
+  - Hubs, and devices with an input interface (class `0x03`) or an input device behind them. A Bluetooth adapter is refused while any Bluetooth keyboard, mouse or controller is connected.
+  - Devices without interfaces: the system (e.g. USBGuard) has blocked them, so they could be a keyboard.
+  - Devices another program drives through `usbfs`.
+  - Disks in use: they are opened with `O_EXCL`, which sees mounts in every mount namespace, LVM, RAID, encryption and swap, and keeps new ones out until the action is done. A disk that cannot be checked counts as in use.
+  - The drivers `usbhid`, `hid-generic`, `usbkbd`, `usbmouse`, `hub`, `usb` and `usbfs`. No raw USB transfers, no `authorized`, no new device IDs.
 
 ##### 9. `/usr/local/libexec/ula/ula-power-thermal`
 - **Capability & Confinement**: File capability `cap_dac_override=p` (permitted, not effective). `--thermal` and `--battery` drop it first: everything they read is world-readable. A setting raises it after Landlock (sysfs read-only, write access only to the files of that one setting) while it opens them, and drops it for good before it writes. `seccomp-bpf` blocks `execve`, sockets, `ptrace`, and mount/module calls.
