@@ -54,4 +54,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T42 | done | laptop 827da35 | test | - | - | Flaky `cmd/ulad` task tests: the temporary directory is deleted while `ulad` still saves the finished task |
 | T43 | done | laptop 6c215a5 | ci | - | - | CI review: race detector, memory checks for the C helpers, script lint, time limits, clearer failures |
 | T44 | done | desk e5643e9 | docs | - | - | Show the board as a GitHub Project: `scripts/project_sync.py` copies `TODO.md` to it (one way) after every `scripts/task` change |
-| T45 | review | desk 2026-12-29 | dashboard | - | - | Pin ula-dashboard `4411518` (D15): Policy page, approval card and helper catalog follow the current approval rules |
+| T45 | done | desk dd3d049 | dashboard | - | - | Pin ula-dashboard `4411518` (D15): Policy page, approval card and helper catalog follow the current approval rules |
