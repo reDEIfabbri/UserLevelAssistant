@@ -10,17 +10,27 @@
 | **Mode & POSIX ACL** | `0750` |
 | **Cgroup Slice** | `ula-worker.slice` |
 | **Network Egress Policy** | Zero network access (`ula-worker.slice`, no `GID ula-net`) |
+| **Status** | Implemented (Milestone 3). Changed 2026-12-30 after measurements; see §3. |
 
 ## 2. Purpose & Single Responsibility
 
-Reads `0700 root:root` DRM/KMS debugfs diagnostics (`/sys/kernel/debug/dri/<N>/*`) and `/sys/class/drm` connector states to diagnose GPU ring hangs, KMS framebuffer planes, active clock frequencies (`i915_frequency_info`, `radeon_pm_info`, `amdgpu_pm_info`, `nouveau`), and raw monitor EDID failures on older GPUs without granting `UID 0`.
+Shows graphics cards, their connectors, monitor EDID (and whether it is damaged), clocks and throttling, stuck rings, and which planes and modes are active, without `UID 0` and without ever showing what is on the screen.
 
 ## 3. Privilege & Kernel Self-Confinement Contract
 
-- **Capability**: `cap_dac_read_search=ep` (drops all other capabilities).
-- **Startup Self-Confinement**: Calls `prctl(PR_SET_NO_NEW_PRIVS, 1)` on entry.
-- **Landlock LSM**: Read-only `/sys/class/drm`, plus **single-file rules** for an allowlist of debugfs text files per card (e.g. `i915_frequency_info`, `i915_hangcheck_info`, `amdgpu_pm_info`, `state`, `framebuffer` metadata), added at runtime. Never a rule for `/sys/kernel/debug/dri` as a whole: with `CAP_DAC_READ_SEARCH` that would expose `amdgpu_vram`/`amdgpu_gtt` (raw video memory, i.e. the operator's screen contents) and register dumps. Under kernel lockdown (confidentiality) debugfs is unavailable and the helper reports exit `4`.
-- **`seccomp-bpf` Policy**: Permits read-only opens (`O_RDONLY`); blocks `O_WRONLY`/`O_RDWR` (blocks writing debugfs fault-injection or GPU reset triggers), `execve`, and all network sockets.
+- **Capability**: `cap_dac_read_search=p` (permitted, not effective). `--list`, `--card N` and `--edid` drop it before they read anything. The other modes make it effective only while the Landlock rules are made and one debugfs file is opened; then it is gone for good.
+- **sysfs first**: connectors, EDID, Intel clocks (`gt/gtN/rps_*`, `gt_*_freq_mhz`, xe `tileN/gtN/freq0`) and AMD clocks (`pp_dpm_sclk`, `pp_dpm_mclk`, `gpu_busy_percent`) are world-readable. debugfs is asked only for what sysfs does not have.
+- **Landlock LSM**: read-only `/sys/class/drm` and `/sys/devices`, plus **single-file rules**, one per name in this allowlist:
+
+  | Mode | debugfs files (first that exists) |
+  | :--- | :--- |
+  | `--clocks`, if sysfs has none | `radeon_pm_info`, `pstate` (nouveau) |
+  | `--hangcheck` | `amdgpu_fence_info`, `radeon_fence_info`, `virtio-gpu-irq-fence`, `i915_hangcheck_info` |
+  | `--framebuffer` | `state` |
+
+  Never a rule for `/sys/kernel/debug/dri` as a whole: with the capability that would expose `amdgpu_vram`/`amdgpu_gtt` (raw video memory, i.e. the operator's screen contents) and register dumps.
+- **`seccomp-bpf` Policy**: no `execve`, `ptrace` or sockets; files can only be opened read-only.
+- **Left out on purpose**: `i915_error_state` and the sysfs `error` file (they contain GPU buffers), `clients`, `gem_names` and `framebuffer` (names of programs), `i915_frequency_info` (sysfs has the same).
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
@@ -29,26 +39,45 @@ ula-gpu-diag --list
 ula-gpu-diag --card <0..7> [--clocks | --edid | --hangcheck | --framebuffer]
 ```
 
+One mode per run. No path is ever taken from the arguments. `--hangcheck` reads the ring counters twice, one second apart: a ring with unfinished work that made no progress is `stuck`. That is a sign, not proof: a single long job looks the same.
+
 ## 5. Hardcoded Safety Denylists & Boundaries
 
-- **Debugfs Write / Fault-Injection Block**: Rejects opening `i915_wedged`, `amdgpu_gpu_recover`, `force_hang`, or any writable debugfs trigger.
-- **Zero Human Framebuffer Snooping**: Reads KMS plane metadata and state text only; raw video-memory files are outside the Landlock rules, so the helper cannot dump `seat0`'s scanout pixels.
+- **No reset by reading**: `amdgpu_gpu_recover` resets the card when it is *read*, so read-only access is not enough protection; it has no Landlock rule. The same holds for `i915_wedged`.
+- **Zero Human Framebuffer Snooping**: plane, mode and connector text only; video memory is outside the Landlock rules.
+- **Private details**: monitor serial numbers (both places in an EDID), names of programs that allocated a framebuffer, and kernel addresses are not printed. Text from a monitor is reduced to printable characters without quotes.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
-- **Output**: `GPU card0 drv=nouveau clocks="core=705MHz mem=1500MHz" connectors=[HDMI-A-1:connected(1920x1080)] hang_cnt=0`
-- **Exit Codes**: `0` OK, `1` card not present, `2` invalid flags, `3` blocked debugfs write/reset attempt, `4` `debugfs` not mounted at `/sys/kernel/debug`.
+```text
+GPU card=0 drv=i915 pci=0000:00:02.0 id=8086:9a49 … connectors=[HDMI-A-1:connected(1920x1080)]
+CLOCK name=gt0 now_mhz=300 requested_mhz=350 … throttled=pl1,thermal
+EDID connector=HDMI-A-1 bytes=128 status=ok|damaged|missing|too_short … vendor=DEL model="…" preferred=1920x1080@60.0Hz
+RING name=gfx_0.0.0 state=idle|busy|stuck|unknown done=16 sent=18
+RINGS count=2 stuck=1
+PLANE name=plane-0 crtc=crtc-0 format=XR24 size=1280x800 crtc_pos=1280x800+0+0
+```
+
+- `drv` is the driver bound to the device; on a virtual machine that is `virtio-pci`.
+- Files whose format depends on the driver are passed on as `TABLE source=<file>` with at most 24 lines.
+- **Exit Codes**: `0` OK, `1` no such card, `2` invalid arguments, `4` this driver or kernel does not offer the information, or debugfs is closed (kernel lockdown, not mounted). There is no exit `3`: a forbidden file cannot be named.
+- Read-only, so not part of `reproduce.sh`.
 
 ## 7. Cross-Platform PAL Mapping
 
 | OS | Equivalent Mechanism |
 | :--- | :--- |
-| **Linux** | `/usr/local/libexec/ula/ula-gpu-diag` (`cap_dac_read_search=ep` + Landlock RO `/sys/kernel/debug/dri`) |
+| **Linux** | `/usr/local/libexec/ula/ula-gpu-diag` (sysfs; `cap_dac_read_search=p` for single debugfs files) |
 | **FreeBSD / OpenBSD** | `drm` sysctls (`dev.drm.*`, `hw.dri.*`) and `/sys/class/drm` equivalents |
 | **macOS** | As `ula`, no privilege: `ioreg -r -c IOPCIDevice` / `system_profiler SPDisplaysDataType` |
 | **Windows** | As `ula`, no privilege: DXGI / `Win32_VideoController` / WDDM TDR events from the `System` channel |
 
 ## 8. Verification & Security Test Cases
 
-1. **Debugfs Access Test**: Verify `ls /sys/kernel/debug/dri/0` fails as `UID ula`, while `ula-gpu-diag --card 0 --clocks` succeeds with exit `0`.
-2. **Fault-Injection Block Test**: Attempt to access `i915_wedged` or open any file under `/sys/kernel/debug/dri` with `O_WRONLY`; verify exit `3` / `EACCES`.
+`tests/c/gpu_diag.c` (run by `tests/security_boundary_test.sh`) uses made-up sysfs, debugfs and EDID data:
+
+1. **Only the one file**: after the privileged step, `amdgpu_vram`, `amdgpu_gpu_recover`, the directory, and writing to the allowed file are all refused.
+2. **Private details**: serial numbers, program names and addresses do not appear; 3,000 damaged EDIDs cause no crash and no control characters.
+3. **Reports**: clocks of i915, xe, amdgpu and nouveau, idle, busy and stuck rings, planes and modes.
+
+Checked on real kernels: every mode with virtio-gpu in the VM (as `ula`, which cannot list `/sys/kernel/debug` itself); connectors, clocks and EDID on an Intel laptop. Not checked on real hardware: debugfs of amdgpu, radeon and nouveau, xe clocks, and a real GPU hang.

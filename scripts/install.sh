@@ -396,6 +396,7 @@ if [ -z "$DESTDIR" ]; then
         run_cmd setcap cap_sys_ptrace,cap_dac_read_search=p "$LIBEXEC/ula-proc-diag"
         run_cmd setcap cap_dac_read_search=p "$LIBEXEC/ula-dmi-acpi"
         run_cmd setcap cap_dac_read_search=p "$LIBEXEC/ula-crash-irq-diag"
+        run_cmd setcap cap_dac_read_search=p "$LIBEXEC/ula-gpu-diag"
         run_cmd setcap cap_dac_override=p "$LIBEXEC/ula-power-thermal"
         run_cmd setcap cap_dac_override=p "$LIBEXEC/ula-usb-ctl"
         run_cmd chgrp input "$LIBEXEC/ula-input-diag"
@@ -413,6 +414,7 @@ if [ -z "$DESTDIR" ]; then
         [ ! -x "$LIBEXEC/ula-proc-diag" ] || setcap cap_sys_ptrace,cap_dac_read_search=p "$LIBEXEC/ula-proc-diag" || true
         [ ! -x "$LIBEXEC/ula-dmi-acpi" ] || setcap cap_dac_read_search=p "$LIBEXEC/ula-dmi-acpi" || true
         [ ! -x "$LIBEXEC/ula-crash-irq-diag" ] || setcap cap_dac_read_search=p "$LIBEXEC/ula-crash-irq-diag" || true
+        [ ! -x "$LIBEXEC/ula-gpu-diag" ] || setcap cap_dac_read_search=p "$LIBEXEC/ula-gpu-diag" || true
         [ ! -x "$LIBEXEC/ula-power-thermal" ] || setcap cap_dac_override=p "$LIBEXEC/ula-power-thermal" || true
         [ ! -x "$LIBEXEC/ula-usb-ctl" ] || setcap cap_dac_override=p "$LIBEXEC/ula-usb-ctl" || true
         [ ! -x "$LIBEXEC/ula-uinput" ] || { chgrp ula-uinput "$LIBEXEC/ula-uinput"; chmod 2750 "$LIBEXEC/ula-uinput"; setfacl -m u:ula:rx "$LIBEXEC/ula-uinput" || true; }

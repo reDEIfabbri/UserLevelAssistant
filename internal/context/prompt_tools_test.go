@@ -71,6 +71,7 @@ var promptExamples = map[string]struct {
 	"ula-crash-irq-diag": {true, [][]string{{"--pstore", "--latest"}, {"--pstore", "--id", "dmesg-none-0"}, {"--edac"}, {"--irq", "0"}, {"--irq", "--storms"}}},
 	"ula-power-thermal":  {true, [][]string{{"--thermal"}, {"--battery"}}},
 	"ula-input-diag":     {true, [][]string{{"--list"}, {"--device", "/dev/input/event999", "--bits", "--props", "--abs"}}},
+	"ula-gpu-diag":       {true, [][]string{{"--list"}, {"--card", "7", "--clocks"}, {"--card", "7", "--edid"}, {"--card", "7", "--hangcheck"}, {"--card", "7", "--framebuffer"}}},
 	"ula-usb-ctl":        {true, [][]string{{"list"}, {"reset", "250-9"}, {"autosuspend", "250-9", "on"}, {"rebind", "250-9", "btusb"}}},
 	// Slow (they read the whole system); run in tests/milestone1_helpers_test.sh.
 	"ula-pkg-verify": {false, [][]string{{"--all"}, {"bash"}}},
