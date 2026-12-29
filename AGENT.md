@@ -146,6 +146,8 @@ UserLevelAssistant/
 | Daemon & Go suite (Milestone 2) | `make test-milestone2` |
 | Security boundary suite | `make test-security` |
 | MVP Milestone 1 suite | `make test-mvp-m1` |
+| **Everything, before a pull request** | `make test-mvp` |
+| Helpers with CI's compiler checks and older kernel headers | `make check-portable` |
 | Full POC E2E suite | `make test-poc` |
 | Interactive presentation demo (offline) | `bash plans/presentation/run-demo.sh --local --auto` |
 | Check Tier C broker & no-sudo invariants | `bash tests/security_boundary_test.sh` |
@@ -171,8 +173,8 @@ Development runs in more than one session, on different machines. They share onl
 **Every task**:
 1. `scripts/task next`, then `scripts/task claim <id>`. If the claim is refused, take another task. Work on nothing that is not claimed; add missing work with `scripts/task add`.
 2. `git fetch && git switch -c task/<id>-<slug> origin/main`. One task per branch.
-3. Build, test and document it (§5, §6). Rebase on `origin/main` before the last test run.
-4. Push the branch, open a pull request that names the task, and run `scripts/task review <id>`. When CI is green on the last commit and the branch contains the newest `origin/main`, merge it (squash). If CI fails, fix that before anything else.
+3. Build, test and document it (§5, §6). Rebase on `origin/main`, then run `make test-mvp`.
+4. Push the branch, open a pull request that names the task, and run `scripts/task review <id>`. When CI is green on the last commit and `git diff --stat HEAD...origin/main` shows nothing but `TODO.md`, merge it (squash); otherwise rebase and let CI run again. If CI fails, fix that before anything else.
 5. After the merge: `scripts/task done <id> <commit>`. Give up a task with `release`, or `block` it with the reason.
 
 **Ask the operator first** (the pull request stays open until they answer):
