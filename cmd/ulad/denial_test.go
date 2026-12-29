@@ -82,6 +82,7 @@ func TestPackageInstallAsksWithReportAndReasonedDenialContinues(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("done")
+	waitSaved(t, d, snap.ID)
 
 	if len(b.saw) != 4 || !strings.Contains(b.saw[1], "PKG_UNAVAILABLE") {
 		t.Fatalf("the AI saw %q", b.saw)
@@ -152,7 +153,25 @@ func TestFsckRepairAsksWithPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("done")
+	waitSaved(t, d, snap.ID)
 	if len(b.saw) != 3 || !strings.Contains(b.saw[1], "FSCK_IN_USE") || !strings.Contains(b.saw[2], "state=clean") {
 		t.Fatalf("the AI saw %q", b.saw)
+	}
+}
+
+// waitSaved waits until ulad has written the finished task. The state is set to
+// "done" before that, and t.TempDir() cannot be removed during the writes.
+func waitSaved(t *testing.T, d *Daemon, id string) {
+	t.Helper()
+	d.mu.RLock()
+	tr := d.tasks[id]
+	d.mu.RUnlock()
+	tr.mu.Lock()
+	saved := tr.doneCh
+	tr.mu.Unlock()
+	select {
+	case <-saved:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the finished task was not saved")
 	}
 }
