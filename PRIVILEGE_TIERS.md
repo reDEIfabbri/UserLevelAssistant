@@ -146,7 +146,7 @@ These commands run natively without `sudo` or capabilities:
 | **B3: Board, ACPI, USB & Power** | `ula-pci-diag` | `/usr/local/libexec/ula/ula-pci-diag` | `root:ula` `0750` | `cap_sys_admin=ep`, effective only while opening `config` files (the kernel checks the opener), then dropped + Landlock RO (`/sys/bus/pci/devices`) | Read PCIe extended 4096B config space (ASPM/AER/BARs) |
 | **B3: Board, ACPI, USB & Power** | `ula-dmi-acpi` | `/usr/local/libexec/ula/ula-dmi-acpi` | `root:ula` `0750` | `cap_dac_read_search=p`, effective only while the DMI/ACPI tables are copied into memory; other modes capability-free; Landlock RO | Inspect SMBIOS/DMI, ACPI tables/GPE storms, RO EFI vars |
 | **B3: Board, ACPI, USB & Power** | `ula-usb-ctl` | `/usr/local/libexec/ula/ula-usb-ctl` | `root:ula` `0750` | `cap_dac_override=ep` + Landlock single-file write rules for the checked device only | Reset USB devices, toggle autosuspend, unbind/bind drivers |
-| **B3: Board, ACPI, USB & Power** | `ula-power-thermal` | `/usr/local/libexec/ula/ula-power-thermal` | `root:ula` `0750` | `cap_dac_override=ep,cap_sys_rawio=ep` + Landlock (`/sys/devices/system/cpu`, `pcie_aspm`, RO `msr`) | Read thermal/PROCHOT/RAPL MSRs; tune runtime governor/ASPM |
+| **B3: Board, ACPI, USB & Power** | `ula-power-thermal` | `/usr/local/libexec/ula/ula-power-thermal` | `root:ula` `0750` | `cap_dac_override=p`, effective only while the files of one setting are opened; Landlock (sysfs read-only, plus those files); no CPU register access | Temperatures, throttling, power limits, battery; governor, turbo, ASPM policy until reboot |
 | **B3: Board, ACPI, USB & Power** | `ula-gpu-diag` | `/usr/local/libexec/ula/ula-gpu-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` + Landlock RO (`/sys/class/drm`, single-file rules for allowlisted debugfs text files; never `amdgpu_vram`) | Inspect GPU ring hangs, KMS clocks, debugfs & EDID state |
 | **B3: Board, ACPI, USB & Power** | `ula-kmod` | `/usr/local/libexec/ula/ula-kmod` | `root:root` `0700` | *(not implemented)* **Tier C** via `ula-tierc-broker`, always asks the operator; keeps only `CAP_SYS_MODULE` + Landlock RO (`/lib/modules`) | Load/reload installed `root:root` kernel modules with params |
 | **B4: Net, Sockets, FW & BT** | `ula-net-diag` | `/usr/local/libexec/ula/ula-net-diag` | `root:ula` `0750` | `cap_net_raw=ep,cap_net_bind_service=ep` | ICMP echo, ARP, Path-MTU blackhole probe, DHCP dry-run, LLDP/CDP |
@@ -243,11 +243,12 @@ These commands run natively without `sudo` or capabilities:
   - Queries sysfs device/interface descriptors before acting and **hard-blocks** `bInterfaceClass == 0x03` (USB HID keyboards/mice on `seat0`), `0x09` hubs (a hub reset cuts off every downstream keyboard), the `usbhid`/`hid-generic`/`hub`/`usb` drivers, and any USB mass-storage device backing a mounted filesystem.
 
 ##### 9. `/usr/local/libexec/ula/ula-power-thermal`
-- **Capability & Confinement**: `cap_dac_override=ep,cap_sys_rawio=ep` + Landlock (`/sys/devices/system/cpu`, `/sys/module/pcie_aspm`, `/sys/class/powercap`, RO per-CPU `/dev/cpu/<n>/msr` rules, so MSR fds are never writable) + `seccomp-bpf`.
-- **Purpose**: Reads CPU thermal throttling MSRs (`IA32_THERM_STATUS` / `PROCHOT`, package C-states, RAPL watts) and tests runtime CPU scaling governors (`performance`, `schedutil`, `powersave`), turbo boost, or PCIe ASPM policy (`/sys/module/pcie_aspm/parameters/policy`).
-- **Allowed Arguments**: `--thermal`, `--governor <gov>`, `--turbo <0|1>`, `--aspm <default|performance|powersave|powersupersave>`.
+- **Capability & Confinement**: File capability `cap_dac_override=p` (permitted, not effective). `--thermal` and `--battery` drop it first: everything they read is world-readable. A setting raises it after Landlock (sysfs read-only, write access only to the files of that one setting) while it opens them, and drops it for good before it writes. `seccomp-bpf` blocks `execve`, sockets, `ptrace`, and mount/module calls.
+- **Purpose**: Shows temperatures, fans, CPU throttling, frequency, power limits and battery wear; tests a CPU governor, turbo or PCIe ASPM policy until the next reboot.
+- **Allowed Arguments**: `--thermal`, `--battery`, `--governor <performance|schedutil|powersave|ondemand|conservative>`, `--turbo <0|1>`, `--aspm <default|performance|powersave|powersupersave>`.
 - **Hardcoded Restrictions & What It Cannot Do**:
-  - Opens `/dev/cpu/*/msr` strictly `O_RDONLY` (never writes MSRs, voltage, or overclock registers); sysfs writes are restricted solely to whitelisted governor, turbo, and ASPM policy files.
+  - No access to CPU registers (`/dev/cpu/*/msr`), and no `cap_sys_rawio`: the kernel's own counters show throttling. Voltage, power limits, frequency limits and fan speeds cannot be changed.
+  - If one CPU refuses a setting, the others get their old value back. Never prints battery serial numbers.
 
 ##### 10. `/usr/local/libexec/ula/ula-gpu-diag`
 - **Capability & Confinement**: `cap_dac_read_search=ep` + Landlock RO (`/sys/class/drm` and single-file rules for allowlisted debugfs text files; a rule for all of `/sys/kernel/debug/dri` would expose raw video memory) + `seccomp-bpf`.

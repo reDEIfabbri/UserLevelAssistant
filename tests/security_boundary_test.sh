@@ -585,6 +585,14 @@ if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/
 else
     fail "ula-crash-irq-diag" "${CI_OUT:-could not compile tests/c/crash_irq_diag.c}"
 fi
+PT_BIN="$WORK_DIR/power_thermal"
+mkdir -p "$WORK_DIR/power_sys"
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/power_thermal.c" \
+        "$ROOT_DIR/helpers/common/ula_sandbox.c" -o "$PT_BIN" -lm -ldl && PT_OUT="$("$PT_BIN" "$WORK_DIR/power_sys" 2>&1)"; then
+    pass "ula-power-thermal: sensors and battery read, no serial number; a refused setting is undone; only its own files writable"
+else
+    fail "ula-power-thermal" "${PT_OUT:-could not compile tests/c/power_thermal.c}"
+fi
 PV_BIN="$WORK_DIR/pkg_verify"
 if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_verify.c" \
         "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_tool}.c -o "$PV_BIN" -lm -ldl && PV_OUT="$("$PV_BIN" 2>&1)"; then

@@ -36,6 +36,7 @@ TIER_B_BINS := \
 	$(BUILD_DIR)/ula-proc-diag \
 	$(BUILD_DIR)/ula-dmi-acpi \
 	$(BUILD_DIR)/ula-crash-irq-diag \
+	$(BUILD_DIR)/ula-power-thermal \
 	$(BUILD_DIR)/ula-fw-diag \
 	$(BUILD_DIR)/ula-journal \
 	$(BUILD_DIR)/ula-svc \
