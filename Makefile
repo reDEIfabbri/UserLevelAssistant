@@ -41,6 +41,7 @@ TIER_B_BINS := \
 	$(BUILD_DIR)/ula-input-diag \
 	$(BUILD_DIR)/ula-gpu-diag \
 	$(BUILD_DIR)/ula-rt-test \
+	$(BUILD_DIR)/ula-time-ctl \
 	$(BUILD_DIR)/ula-fw-diag \
 	$(BUILD_DIR)/ula-journal \
 	$(BUILD_DIR)/ula-svc \

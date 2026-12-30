@@ -558,6 +558,7 @@ var jitCatalog = []jitSpec{
 	{tag: "input", line: "- ula-input-diag: --list (keyboards, mice, touchpads, tablets, switches with their IDs and drivers) | --device /dev/input/eventN [--bits] [--props] [--abs] (supported buttons and axes, properties, axis ranges for quirks). It cannot see what is typed or touched."},
 	{tag: "gpu", line: "- ula-gpu-diag: --list | --card <0..7> [--clocks (frequency, load, throttling) | --edid (what the monitor reports, and whether it is damaged) | --hangcheck (stuck rings) | --framebuffer (which plane, mode and connector is active)]. Text only, never what is on the screen"},
 	{tag: "latency", line: "- ula-rt-test: latency-probe [--duration <1..10>] [--prio <1..80>] [--interval-us <200..2000>] (how late a real-time thread wakes up on each CPU; long delays cause audio dropouts) | renice <pid> <-10..19> | ioprio <pid> <be:0..7|idle> (your own processes only; the output names the undo command)"},
+	{tag: "clock", line: "- ula-time-ctl: --rtc-status (system and hardware clock, network time; names the next step) | --step-forward <epoch|RFC3339> (to the trusted time that --rtc-status shows) | --step-to-floor (a clock years behind: far enough for certificates to work). Never backward. Network time: ula-svc restart systemd-timesyncd.service"},
 	{tag: "module", line: "- ula-kmod: load <module> [param=value ...] | reload <module> [param=value ...] | unload <module> (installed kernel modules, until the next boot; always asks the operator, who sees the plan. Refused for drivers of disks, keyboards and mice in use. To keep it: ula-etc-patch /etc/modprobe.d/<name>.conf)"},
 	{tag: "mount", line: "- ula-mount-ctl: mount <image|/dev/disk> <name> | umount <name> | list (read-only, on /run/ula/mounts/<name>; read it with ula-fs. .iso/.img files in /var/lib/ula/workspace, and removable USB/SD disks or their partitions. Never fixed disks. Unmount when finished)"},
 	{tag: "kernel", line: "- ula-dmesg: [--level err,warn] [--tail <1..500>] [--input-file <path>]"},
@@ -684,6 +685,9 @@ func selectJITTools(req PromptRequest) []string {
 	}
 	if containsAny(lower, "latency", "jitter", "xrun", "underrun", "dropout", "crackl", "stutter", "real-time", "realtime", "rtprio", "low-latency", "pipewire", "jack", "renice", "nice value", "ionice", "ioprio") {
 		enabled["latency"] = true
+	}
+	if containsAny(lower, "clock", "ntp", "timesync", "rtc", "cmos", "wrong time", "wrong date", "system time", "time sync", "not yet valid", "certificate", "x509", "timedatectl", "1970") {
+		enabled["clock"] = true
 	}
 	if containsAny(lower, "module", "modprobe", "insmod", "rmmod", "kmod", "driver", "iwlwifi", "blacklist") {
 		enabled["module"] = true

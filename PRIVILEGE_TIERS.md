@@ -161,7 +161,7 @@ These commands run natively without `sudo` or capabilities:
 | **B6: Input, RT & RTC Clock** | `ula-input-diag` | `/usr/local/libexec/ula/ula-input-diag` | `root:input` `2750` + ACL `u:ula:rx` | `setgid input`; one open (only for `--abs`), drop the group, then a `seccomp-bpf` allowlist of `EVIOCGID`, `EVIOCGABS`, `write`, `exit_group` | Physical input capability/quirk `ioctl` inspection (zero keylogging) |
 | **B6: Input, RT & RTC Clock** | `ula-rt-test` | `/usr/local/libexec/ula/ula-rt-test` | `root:ula` `0750` | `cap_sys_nice=p` (dropped after setup; `ioprio` and higher nice values never use it) + `seccomp-bpf` pinning `setpriority` to the validated PID and value | Real-time `SCHED_FIFO`/`SCHED_RR` audio latency test & `UID ula` nice |
 | **B6: Input, RT & RTC Clock** | `ula-av-diag` | `/usr/local/libexec/ula/ula-av-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep` + Landlock per-file (`/dev/snd/controlC*`, `/dev/video*`; never PCM/framebuffer) + phase-2 ioctl-only `seccomp-bpf` | Sound card, mixer, jack and camera metadata; cannot capture audio or images |
-| **B6: Input, RT & RTC Clock** | `ula-time-ctl` | `/usr/local/libexec/ula/ula-time-ctl` | `root:ula` `0750` | `cap_sys_time=ep` + Landlock (`/dev/rtc0`) | Read `/dev/rtc0`, trigger NTP sync, forward-only clock step |
+| **B6: Input, RT & RTC Clock** | `ula-time-ctl` | `/usr/local/libexec/ula/ula-time-ctl` | `root:ula` `0750` | `cap_sys_time=p` + Landlock RO (`/sys/class/rtc` and single files) + a filter for one `clock_settime` | Clock and RTC status, forward-only clock step |
 
 ---
 
@@ -376,12 +376,13 @@ These commands run natively without `sudo` or capabilities:
   - Only processes of `UID ula`. The capability is used only to lower a nice value, behind a filter that allows that one `setpriority` call; otherwise it is dropped first and the kernel refuses other users' processes.
 
 ##### 23. `/usr/local/libexec/ula/ula-time-ctl`
-- **Capability & Confinement**: `cap_sys_time=ep` + Landlock (`/dev/rtc0`, `/sys/class/rtc`) + `seccomp-bpf`.
-- **Purpose**: Reads hardware RTC clock (`/dev/rtc0`) on older machines with dead CMOS CR2032 batteries (which boot at `1970-01-01` or `2009-01-01` and fail `apt`/`pacman` GPG signatures and HTTPS TLS checks), triggers NTP sync (`timedatectl` / SNTP query via `ulad`), or steps system time forward to current network time.
-- **Allowed Arguments**: `--rtc-status`, `--sync-ntp`, `--step-forward <rfc3339-or-epoch>`, `--step-to-floor`.
+- **Capability & Confinement**: `cap_sys_time=p`, dropped at once by `--rtc-status`. Landlock RO: `/sys/class/rtc`, `/sys/devices`, the hint, the boot ID, `systemd-timesyncd`'s clock file and `/etc/adjtime`. No sockets. The last `seccomp-bpf` filter leaves `clock_settime(CLOCK_REALTIME)`, `clock_gettime`, `write` and `exit_group`.
+- **Purpose**: Shows system clock, hardware clock and network time, and recovers machines with an empty CMOS battery (they boot in 1970 or 2009 and fail every TLS and package signature check).
+- **Allowed Arguments**: `--rtc-status`, `--step-forward <rfc3339-or-epoch>`, `--step-to-floor`. Network time is started with `ula-svc restart systemd-timesyncd.service`.
 - **Hardcoded Restrictions & What It Cannot Do**:
-  - Forward steps are bounded: only to within ±300 s of the `ulad`-written `/run/ula/time-hint` (this boot), or, without a hint, only up to the known-good floor (compile time / `systemd-timesyncd` clock file). It cannot jump to an arbitrary future date, which would be irreversible.
-  - Strictly **refuses backward time jumps** (`target_epoch <= current_epoch` is rejected) so `ula` can never roll back the system clock to bypass expired TLS/GPG certificates or forge audit timestamps.
+  - The new time is never the argument. It is the time `ulad` learned in this boot (`/run/ula/time-hint`; the argument must agree within 300 s), or the floor (build day or the last synchronisation of `systemd-timesyncd`), and only if the clock is behind it. An arbitrary future date would be irreversible.
+  - **Never backward**, so expired certificates cannot be made valid again and audit timestamps stay in order.
+  - Never the hardware clock (it follows network time), and no step while network time keeps the clock.
 
 ##### 24. `/usr/local/libexec/ula/ula-av-diag`
 - **Capability & Confinement**: *(Not implemented yet.)* `cap_dac_read_search=ep` + Landlock with one rule per device file (`/dev/snd/controlC<N>`, `/dev/video<N>`) and RO `/proc/asound`, `/sys/class/sound`, `/sys/class/video4linux`. Before opening any device it stacks a second `seccomp-bpf` filter: no `read`/`readv`/`pread*`/`mmap`, `write` only to fd 1/2, `openat` only `O_RDONLY`, and an `ioctl` request-number allowlist (ALSA control `CARD_INFO`/`ELEM_LIST`/`ELEM_INFO`/`ELEM_READ`/`TLV_READ`, V4L2 `QUERYCAP`/`ENUM_FMT`/`ENUM_FRAMESIZES`/`ENUMINPUT`/`G_FMT`).

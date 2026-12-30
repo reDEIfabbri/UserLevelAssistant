@@ -629,6 +629,14 @@ if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/
 else
     fail "ula-rt-test" "${RT_OUT:-could not compile tests/c/rt_test.c}"
 fi
+TC_BIN="$WORK_DIR/time_ctl"
+mkdir -p "$WORK_DIR/time_sys"
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/time_ctl.c" \
+        "$ROOT_DIR/helpers/common/ula_sandbox.c" -o "$TC_BIN" -lm -ldl && TC_OUT="$("$TC_BIN" "$WORK_DIR/time_sys" 2>&1)"; then
+    pass "ula-time-ctl: only forward, only to a time that ula cannot forge, and no other clock"
+else
+    fail "ula-time-ctl" "${TC_OUT:-could not compile tests/c/time_ctl.c}"
+fi
 KM_BIN="$WORK_DIR/kmod"
 mkdir -p "$WORK_DIR/kmod_sys"
 if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/kmod.c" \
