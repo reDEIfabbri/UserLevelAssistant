@@ -49,7 +49,7 @@ If you already have `~/.ssh/id_ed25519.pub`, skip this step. Otherwise, generate
 ssh-keygen -t ed25519 -C "arch-vm-testing"
 ```
 
-**Verification:** `cat ~/.ssh/id_ed25519.pub` prints one line starting with `ssh-ed25519 ...`; you paste it into the `cloud-init` file in Step 4.
+**Verification:** `cat ~/.ssh/id_ed25519.pub` prints one line starting with `ssh-ed25519 ...`. Step 4 puts it into the `cloud-init` file for you.
 
 ---
 
@@ -68,9 +68,10 @@ sudo curl -L -o /var/lib/libvirt/images/debian-13-generic-amd64.qcow2 \
 
 ## 4. Create Your `cloud-init` Config (`~/user-data.yaml`)
 
-Save the following as `~/user-data.yaml`, replacing the `ssh-ed25519 ...` line with your public key from Step 2. The package list is what building ULA needs:
+Run this whole block in a terminal. It writes `~/user-data.yaml` (replacing an existing one) and fills in your public key from Step 2. If your key has another name, change `id_ed25519.pub` in the block. The package list is what building ULA needs:
 
-```yaml
+```bash
+cat > ~/user-data.yaml <<EOF
 #cloud-config
 hostname: debian-test
 users:
@@ -79,7 +80,7 @@ users:
     groups: sudo
     shell: /bin/bash
     ssh_authorized_keys:
-      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... your-key-here
+      - $(cat ~/.ssh/id_ed25519.pub)
 package_update: true
 packages:
   - qemu-guest-agent
@@ -91,9 +92,10 @@ packages:
   - x11-utils
 runcmd:
   - systemctl enable --now qemu-guest-agent
+EOF
 ```
 
-**Verification:** `head -n 1 ~/user-data.yaml` prints `#cloud-config`.
+**Verification:** `head -n 1 ~/user-data.yaml` prints `#cloud-config`, and `grep -A1 ssh_authorized_keys ~/user-data.yaml` shows your own key. The VM reads this file only on its first boot.
 
 ---
 
@@ -132,6 +134,12 @@ SSH into the VM (no password prompt):
 
 ```bash
 ssh dev@<vm-ip>
+```
+
+If it says `Permission denied (publickey)`, check that you log in as `dev`. If you do, the VM has a different key than yours. Add yours from the host, without recreating the VM (this needs the guest agent, which cloud-init installs on first boot):
+
+```bash
+virsh set-user-sshkeys debian-cloud dev --file ~/.ssh/id_ed25519.pub
 ```
 
 Once inside, wait for cloud-init to finish, then check the environment:
