@@ -113,6 +113,28 @@ static uint32_t le16(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8;
 }
 
+/* Is this 128-byte inode the root directory? Its first block has to start with
+ * the entries "." and "..", both inode 2. The mode alone proves nothing: one
+ * in 16 random blocks looks like a directory. */
+static int is_root_dir(int fd, const uint8_t *inode, uint32_t bs, uint64_t blocks) {
+    static const uint8_t dot[] = { 2, 0, 0, 0, 12, 0, 1 }, dotdot[] = { 2, 0, 0, 0 };
+    uint8_t b[60];
+    uint64_t at = le32(inode + 40);
+    if ((le16(inode) & 0xF000) != 0x4000 || le16(inode + 0x1A) == 0) return 0;
+    if (le32(inode + 32) & 0x80000) { /* extents: follow the first one down the tree */
+        memcpy(b, inode + 40, sizeof(b));
+        for (int level = 0;; level++) {
+            if (level > 5 || b[0] != 0x0a || b[1] != 0xf3 || le16(b + 2) == 0 || le32(b + 12) != 0) return 0;
+            const int leaf = le16(b + 6) == 0;
+            at = leaf ? le32(b + 20) | (uint64_t)le16(b + 18) << 32 : le32(b + 16) | (uint64_t)le16(b + 20) << 32;
+            if (leaf) break;
+            if (at == 0 || at >= blocks || get(fd, at * bs, b, sizeof(b)) != 0) return 0;
+        }
+    }
+    if (at == 0 || at >= blocks || get(fd, at * bs, b, 24) != 0) return 0;
+    return memcmp(b, dot, sizeof(dot)) == 0 && b[8] == '.' && memcmp(b + 12, dotdot, sizeof(dotdot)) == 0 && b[18] == 2 && b[20] == '.' && b[21] == '.';
+}
+
 /* The main ext superblock is gone: look for a backup copy where mkfs.ext4 puts
  * it. A copy can also be left over from an earlier format, below data that has
  * no signature (plain dm-crypt, a database). So it counts only if the root
@@ -137,7 +159,7 @@ static int find_backup(struct target *t) {
             if (get(t->fd, ((uint64_t)block + 1) * bs, d, sizeof(d)) != 0) continue;
             const uint64_t table = le32(d + 8) | (desc >= 64 ? (uint64_t)le32(d + 0x28) << 32 : 0);
             if (table == 0 || table >= blocks || get(t->fd, table * bs + isize, inode, sizeof(inode)) != 0) continue; /* inode 2 */
-            if ((le16(inode) & 0xF000) != 0x4000 || le16(inode + 0x1A) == 0) continue;
+            if (!is_root_dir(t->fd, inode, bs, blocks)) continue;
             t->type = FS_EXT;
             t->backup = block;
             t->block_size = bs;
