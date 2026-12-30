@@ -541,6 +541,9 @@ c = UnixConn(sys.argv[6]); c.request("GET", "/v1/fetch-log"); oplog = json.loads
 assert oplog == flog, f"operator fetch-log differs from the Web API: {oplog}"
 c = UnixConn(worker_sock); c.request("GET", "/v1/fetch-log"); rr = c.getresponse(); rr.read(); c.close()
 assert rr.status == 403, f"fetch-log on the worker socket: {rr.status}"
+cat = web_get("/api/helpers")
+assert "helpers_inventory" in caps["features"] and any(h["name"] == "ula-dmesg" and h["tier"] == "B" for h in cat["helpers"]), f"helpers: {cat}"
+assert "ula-pkg-install install" in cat["approval"]["always"], f"helpers: {cat}"
 fpol = web_get("/api/fetch-policy")
 assert fpol["mode"] == "sources" and isinstance(fpol["source_hosts"], list) and fpol["max_bytes"] > 0, f"fetch-policy: {fpol}"
 

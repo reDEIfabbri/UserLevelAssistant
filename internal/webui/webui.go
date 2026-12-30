@@ -15,6 +15,7 @@ import (
 
 	"ula/internal/auth"
 	"ula/internal/dlp"
+	"ula/internal/helpers"
 	"ula/internal/replay"
 	"ula/internal/stream"
 )
@@ -84,6 +85,7 @@ type StateProvider interface {
 	UnbindSecret(name, target string) (int, error)
 	FetchLog() []FetchLogEntry
 	FetchPolicy() FetchPolicyView
+	Helpers() helpers.Catalog
 	SetPref(key, value string) error
 	ExportTaskBytes(taskID string) ([]byte, error)
 	DirectGUIAction(tool string, args []string) (string, int, error)
@@ -231,6 +233,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/secret/unbind", s.handleSecretUnbind)
 	s.mux.HandleFunc("/api/fetch-log", s.handleFetchLog)
 	s.mux.HandleFunc("/api/fetch-policy", s.handleFetchPolicy)
+	s.mux.HandleFunc("/api/helpers", s.handleHelpers)
 	s.mux.HandleFunc("/api/pref", s.handlePref)
 	s.mux.HandleFunc("/api/gui", s.handleGUI)
 	if s.streamer != nil {
@@ -595,6 +598,19 @@ func (s *Server) handleFetchLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeScrubbedJSON(w, http.StatusOK, s.provider.FetchLog(), s.scrubber)
+}
+
+// handleHelpers serves GET /api/helpers (feature helpers_inventory): every
+// helper and what waits for the operator, from the table that ulad itself uses.
+func (s *Server) handleHelpers(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.requireOperatorAuth(w, r) {
+		return
+	}
+	writeScrubbedJSON(w, http.StatusOK, s.provider.Helpers(), s.scrubber)
 }
 
 // handleFetchPolicy serves GET /api/fetch-policy (feature fetch_policy):

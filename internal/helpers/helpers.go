@@ -46,6 +46,8 @@ type Replay struct {
 type Helper struct {
 	Name  string
 	Tier  Tier
+	Area  string // heading in the dashboard
+	Title string // what it is for, in a few words
 	Caps  string // file capabilities as install.sh sets them, sorted
 	Group string // setgid group, with an ACL entry for ula
 
@@ -59,65 +61,79 @@ type Helper struct {
 	WorkerDev bool
 }
 
+// Areas, as shown to the operator.
+const (
+	work     = "Workspace and virtual desktop"
+	kernel   = "Kernel, crashes and processes"
+	services = "Services and logs"
+	board    = "Board, buses, graphics and power"
+	network  = "Network, sockets and firewall"
+	storage  = "Disks and file systems"
+	input    = "Input and real time"
+	root     = "Changes as root"
+)
+
+// The operator reads Rules too (Describe): name every action that asks, even
+// where Ask alone would give the same answer.
 var table = []Helper{
-	{Name: "ula-see", Tier: A},
-	{Name: "ula-gui", Tier: A, Replay: &Replay{}},
-	{Name: "ula-launch", Tier: A},
-	{Name: "ula-doc", Tier: A},
-	{Name: "ula-slice", Tier: A},
-	{Name: "ula-pkg-verify", Tier: A},
-	{Name: "ula-sec-audit", Tier: A},
-	{Name: "ula-hw-probe", Tier: A},
-	{Name: "ula-fs", Tier: A,
+	{Name: "ula-see", Tier: A, Area: work, Title: "Sees the virtual desktop: text, windows, screenshots"},
+	{Name: "ula-gui", Tier: A, Area: work, Title: "Mouse and keyboard on the virtual desktop", Replay: &Replay{}},
+	{Name: "ula-launch", Tier: A, Area: work, Title: "Starts programs on the virtual desktop"},
+	{Name: "ula-doc", Tier: A, Area: work, Title: "Reads man pages, package docs and wikis"},
+	{Name: "ula-slice", Tier: A, Area: work, Title: "Shows parts of long task logs"},
+	{Name: "ula-pkg-verify", Tier: A, Area: work, Title: "Installed files compared with the package database"},
+	{Name: "ula-sec-audit", Tier: A, Area: work, Title: "lynis security audit without root"},
+	{Name: "ula-hw-probe", Tier: A, Area: work, Title: "Hardware and kernel overview"},
+	{Name: "ula-fs", Tier: A, Area: work, Title: "Files in the workspace",
 		Replay: &Replay{Subs: []string{"mkdir", "write", "append", "cp", "mv", "rm", "symlink", "hardlink"}}},
 
-	{Name: "ula-dmesg", Tier: B, Caps: "cap_syslog=ep"},
-	{Name: "ula-pci-diag", Tier: B, Caps: "cap_sys_admin=ep"},
-	{Name: "ula-net-diag", Tier: B, Caps: "cap_net_bind_service,cap_net_raw=ep"},
-	{Name: "ula-net-ctl", Tier: B, Caps: "cap_net_admin=ep", Replay: &Replay{}},
-	{Name: "ula-sock-diag", Tier: B, Caps: "cap_dac_read_search,cap_sys_ptrace=ep"},
-	{Name: "ula-smart-diag", Tier: B, Caps: "cap_dac_read_search,cap_sys_admin,cap_sys_rawio=ep"},
-	{Name: "ula-fs-diag", Tier: B, Caps: "cap_dac_read_search=ep"},
-	{Name: "ula-proc-diag", Tier: B, Caps: "cap_dac_read_search,cap_sys_ptrace=p"},
-	{Name: "ula-dmi-acpi", Tier: B, Caps: "cap_dac_read_search=p"},
-	{Name: "ula-crash-irq-diag", Tier: B, Caps: "cap_dac_read_search=p"},
-	{Name: "ula-power-thermal", Tier: B, Caps: "cap_dac_override=p"},
-	{Name: "ula-usb-ctl", Tier: B, Caps: "cap_dac_override=p"},
-	{Name: "ula-rt-test", Tier: B, Caps: "cap_sys_nice=p"},
-	{Name: "ula-gpu-diag", Tier: B, Caps: "cap_dac_read_search=p"},
-	{Name: "ula-input-diag", Tier: B, Group: "input"},
-	{Name: "ula-fw-diag", Tier: B, Caps: "cap_net_admin=ep"},
-	{Name: "ula-journal", Tier: B, Group: "systemd-journal"},
-	{Name: "ula-svc", Tier: B, Replay: &Replay{}}, // polkit
-	{Name: "ula-uinput", Tier: B, Group: "ula-uinput"},
+	{Name: "ula-dmesg", Tier: B, Area: kernel, Title: "Kernel messages", Caps: "cap_syslog=ep"},
+	{Name: "ula-pci-diag", Tier: B, Area: board, Title: "PCIe devices and links", Caps: "cap_sys_admin=ep"},
+	{Name: "ula-net-diag", Tier: B, Area: network, Title: "Ping, ARP, path MTU, DHCP test and LLDP", Caps: "cap_net_bind_service,cap_net_raw=ep"},
+	{Name: "ula-net-ctl", Tier: B, Area: network, Title: "Links, Wi-Fi scan and network settings", Caps: "cap_net_admin=ep", Replay: &Replay{}},
+	{Name: "ula-sock-diag", Tier: B, Area: network, Title: "Which program owns a socket", Caps: "cap_dac_read_search,cap_sys_ptrace=ep"},
+	{Name: "ula-smart-diag", Tier: B, Area: storage, Title: "Disk health, read-only", Caps: "cap_dac_read_search,cap_sys_admin,cap_sys_rawio=ep"},
+	{Name: "ula-fs-diag", Tier: B, Area: storage, Title: "File system, RAID and LVM headers", Caps: "cap_dac_read_search=ep"},
+	{Name: "ula-proc-diag", Tier: B, Area: kernel, Title: "Processes: locks, hangs and pressure", Caps: "cap_dac_read_search,cap_sys_ptrace=p"},
+	{Name: "ula-dmi-acpi", Tier: B, Area: board, Title: "Board data, ACPI tables and events", Caps: "cap_dac_read_search=p"},
+	{Name: "ula-crash-irq-diag", Tier: B, Area: kernel, Title: "Kernel crashes, memory errors and interrupt storms", Caps: "cap_dac_read_search=p"},
+	{Name: "ula-power-thermal", Tier: B, Area: board, Title: "Temperatures, throttling and battery; governor, turbo and ASPM until reboot", Caps: "cap_dac_override=p"},
+	{Name: "ula-usb-ctl", Tier: B, Area: board, Title: "USB: reset, autosuspend and driver rebind", Caps: "cap_dac_override=p"},
+	{Name: "ula-rt-test", Tier: B, Area: input, Title: "How late real-time threads wake up; nice and ioprio", Caps: "cap_sys_nice=p"},
+	{Name: "ula-gpu-diag", Tier: B, Area: board, Title: "Graphics cards, monitors and stuck rings, never the screen", Caps: "cap_dac_read_search=p"},
+	{Name: "ula-input-diag", Tier: B, Area: input, Title: "What input devices can do, without seeing input", Group: "input"},
+	{Name: "ula-fw-diag", Tier: B, Area: network, Title: "Firewall rules and connections, read-only", Caps: "cap_net_admin=ep"},
+	{Name: "ula-journal", Tier: B, Area: services, Title: "System journal, filtered", Group: "systemd-journal"},
+	{Name: "ula-svc", Tier: B, Area: services, Title: "Starts, stops and restarts services", Replay: &Replay{}}, // polkit
+	{Name: "ula-uinput", Tier: B, Area: input, Title: "Virtual input device for the virtual desktop", Group: "ula-uinput"},
 
 	// A rollback names a snapshot that exists only on the original machine.
-	{Name: "ula-etc-snapshot", Tier: C, Ask: Never, Replay: &Replay{Subs: []string{"commit"}}, WorkerDev: true},
-	{Name: "ula-etc-patch", Tier: C, Ask: AllPolicy, Replay: &Replay{Except: "--diff"}, WorkerDev: true},
+	{Name: "ula-etc-snapshot", Tier: C, Area: root, Title: "Git history of /etc", Ask: Never, Replay: &Replay{Subs: []string{"commit"}}, WorkerDev: true},
+	{Name: "ula-etc-patch", Tier: C, Area: root, Title: "Changes files in /etc, with a preview", Ask: AllPolicy, Replay: &Replay{Except: "--diff"}, WorkerDev: true},
 	// Installing software always asks: only the operator knows about disk
 	// quotas, licences or rules of the machine's owner.
-	{Name: "ula-pkg-install", Tier: C, Ask: PkgPolicy,
-		Rules:  []Rule{{Flag: "--dry-run", Ask: Never}, {Sub: "check", Ask: Never}, {Sub: "install", Ask: Always}},
+	{Name: "ula-pkg-install", Tier: C, Area: root, Title: "Installs packages from the configured sources", Ask: PkgPolicy,
+		Rules:  []Rule{{Flag: "--dry-run", Ask: Never}, {Sub: "check", Ask: Never}, {Sub: "install", Ask: Always}, {Sub: "update", Ask: PkgPolicy}},
 		Replay: &Replay{}, WorkerDev: true},
 	// Package scripts run as root.
-	{Name: "ula-pkg-local", Tier: C, Ask: Always, Rules: []Rule{{Sub: "inspect", Ask: Never}},
+	{Name: "ula-pkg-local", Tier: C, Area: root, Title: "Installs a local package file after inspecting it", Ask: Always, Rules: []Rule{{Sub: "inspect", Ask: Never}},
 		Replay: &Replay{Subs: []string{"install"}}},
 	// Firmware runs on devices that usually have DMA.
-	{Name: "ula-fw-install", Tier: C, Ask: Always, Rules: []Rule{{Sub: "inspect", Ask: Never}},
+	{Name: "ula-fw-install", Tier: C, Area: root, Title: "Installs firmware files", Ask: Always, Rules: []Rule{{Sub: "inspect", Ask: Never}},
 		Replay: &Replay{Subs: []string{"install"}}},
 	// pubinfo reads public keys and fingerprints.
-	{Name: "ula-cert-op", Tier: C, Ask: AllPolicy, Rules: []Rule{{Sub: "pubinfo", Ask: Never}},
+	{Name: "ula-cert-op", Tier: C, Area: root, Title: "Creates TLS, SSH and WireGuard keys; returns only public parts", Ask: AllPolicy, Rules: []Rule{{Sub: "pubinfo", Ask: Never}},
 		Replay: &Replay{Subs: []string{"wireguard-gen", "tls-selfsigned", "tls-csr", "ssh-keygen"}}},
 	// A repair can destroy data.
-	{Name: "ula-fsck", Tier: C, Ask: Always, Rules: []Rule{{Flag: "--dry-run", Ask: Never}, {Sub: "check", Ask: Never}}},
+	{Name: "ula-fsck", Tier: C, Area: root, Title: "Checks and repairs ext, XFS and FAT", Ask: Always, Rules: []Rule{{Flag: "--dry-run", Ask: Never}, {Sub: "check", Ask: Never}, {Sub: "repair", Ask: Always}}},
 	// Kernel code. A dry run asks too.
-	{Name: "ula-kmod", Tier: C, Ask: Always, Replay: &Replay{Except: "--dry-run"}},
+	{Name: "ula-kmod", Tier: C, Area: root, Title: "Loads and unloads installed kernel modules", Ask: Always, Replay: &Replay{Except: "--dry-run"}},
 	// Read-only, only below /run/ula/mounts. Listing and unmounting expose nothing new.
-	{Name: "ula-mount-ctl", Tier: C, Ask: AllPolicy,
-		Rules: []Rule{{Sub: "list", Ask: Never}, {Sub: "umount", Ask: Never}, {Flag: "--dry-run", Ask: Never}}},
+	{Name: "ula-mount-ctl", Tier: C, Area: root, Title: "Mounts images and removable disks read-only", Ask: AllPolicy,
+		Rules: []Rule{{Sub: "list", Ask: Never}, {Sub: "umount", Ask: Never}, {Flag: "--dry-run", Ask: Never}, {Sub: "mount", Ask: AllPolicy}}},
 
 	// [fetch] decides what it may load; ask_unlisted can make it ask.
-	{Name: "ula-fetch", Tier: Daemon},
+	{Name: "ula-fetch", Tier: Daemon, Area: work, Title: "Downloads files, within the [fetch] policy"},
 }
 
 var byName = func() map[string]Helper {

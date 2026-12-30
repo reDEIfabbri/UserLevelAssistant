@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"ula/internal/dlp"
+	"ula/internal/helpers"
 	"ula/internal/replay"
 )
 
@@ -100,6 +101,8 @@ func (f *fakeProvider) SetPref(k, v string) error   { f.prefs[k] = v; return nil
 func (f *fakeProvider) FetchLog() []FetchLogEntry {
 	return []FetchLogEntry{{SHA256: strings.Repeat("ab", 32), URL: "https://example.org/fw.bin?k=TopSecretWifi42", Time: "2026-12-19T10:00:00Z", Task: "t-1"}}
 }
+func (f *fakeProvider) Helpers() helpers.Catalog { return helpers.Describe() }
+
 func (f *fakeProvider) FetchPolicy() FetchPolicyView {
 	return FetchPolicyView{Mode: "sources", AllowedHosts: []string{"mirror.example"}, AllowedPorts: []int{443}, MaxBytes: 1 << 20, SourceHosts: []string{"deb.debian.org"}}
 }
@@ -232,7 +235,7 @@ func TestWebUIOperatorAuthAndRollback(t *testing.T) {
 	srv.SetAuthToken(secretTok)
 
 	// Unauthenticated read routes are refused too (task logs, live view), GET /api/auth/status reports locked.
-	for _, path := range []string{"/api/tasks", "/api/task?id=t-1"} {
+	for _, path := range []string{"/api/tasks", "/api/task?id=t-1", "/api/helpers"} {
 		rTasks := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rTasks, newReq(http.MethodGet, path, nil))
 		if rTasks.Code != http.StatusUnauthorized {
@@ -485,5 +488,23 @@ func TestCrossOriginWritesRefused(t *testing.T) {
 		if rec.Code != tc.want {
 			t.Errorf("%s origin=%q: code=%d want %d (%s)", tc.method, tc.origin, rec.Code, tc.want, rec.Body.String())
 		}
+	}
+}
+
+func TestHelpersAPI(t *testing.T) {
+	h := NewServer(newFakeProvider(), nil, nil).Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newReq(http.MethodGet, "/api/helpers", nil))
+	var c helpers.Catalog
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &c) != nil || len(c.Helpers) == 0 || len(c.Approval.Always) == 0 {
+		t.Fatalf("helpers: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"auto":[]`) {
+		t.Fatalf("empty lists must be arrays: %s", rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newReq(http.MethodPost, "/api/helpers", strings.NewReader("{}")))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST helpers: %d", rec.Code)
 	}
 }

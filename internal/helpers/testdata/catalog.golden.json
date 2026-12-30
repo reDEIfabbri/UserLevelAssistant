@@ -1,0 +1,341 @@
+{
+  "helpers": [
+    {
+      "name": "ula-see",
+      "tier": "A",
+      "area": "Workspace and virtual desktop",
+      "title": "Sees the virtual desktop: text, windows, screenshots",
+      "privilege": "none",
+      "replay": false
+    },
+    {
+      "name": "ula-gui",
+      "tier": "A",
+      "area": "Workspace and virtual desktop",
+      "title": "Mouse and keyboard on the virtual desktop",
+      "privilege": "none",
+      "replay": true
+    },
+    {
+      "name": "ula-launch",
+      "tier": "A",
+      "area": "Workspace and virtual desktop",
+      "title": "Starts programs on the virtual desktop",
+      "privilege": "none",
+      "replay": false
+    },
+    {
+      "name": "ula-doc",
+      "tier": "A",
+      "area": "Workspace and virtual desktop",
+      "title": "Reads man pages, package docs and wikis",
+      "privilege": "none",
+      "replay": false
+    },
+    {
+      "name": "ula-slice",
+      "tier": "A",
+      "area": "Workspace and virtual desktop",
+      "title": "Shows parts of long task logs",
+      "privilege": "none",
+      "replay": false
+    },
+    {
+      "name": "ula-pkg-verify",
+      "tier": "A",
+      "area": "Workspace and virtual desktop",
+      "title": "Installed files compared with the package database",
+      "privilege": "none",
+      "replay": false
+    },
+    {
+      "name": "ula-sec-audit",
+      "tier": "A",
+      "area": "Workspace and virtual desktop",
+      "title": "lynis security audit without root",
+      "privilege": "none",
+      "replay": false
+    },
+    {
+      "name": "ula-hw-probe",
+      "tier": "A",
+      "area": "Workspace and virtual desktop",
+      "title": "Hardware and kernel overview",
+      "privilege": "none",
+      "replay": false
+    },
+    {
+      "name": "ula-fs",
+      "tier": "A",
+      "area": "Workspace and virtual desktop",
+      "title": "Files in the workspace",
+      "privilege": "none",
+      "replay": true
+    },
+    {
+      "name": "ula-dmesg",
+      "tier": "B",
+      "area": "Kernel, crashes and processes",
+      "title": "Kernel messages",
+      "privilege": "cap_syslog",
+      "replay": false
+    },
+    {
+      "name": "ula-pci-diag",
+      "tier": "B",
+      "area": "Board, buses, graphics and power",
+      "title": "PCIe devices and links",
+      "privilege": "cap_sys_admin",
+      "replay": false
+    },
+    {
+      "name": "ula-net-diag",
+      "tier": "B",
+      "area": "Network, sockets and firewall",
+      "title": "Ping, ARP, path MTU, DHCP test and LLDP",
+      "privilege": "cap_net_bind_service, cap_net_raw",
+      "replay": false
+    },
+    {
+      "name": "ula-net-ctl",
+      "tier": "B",
+      "area": "Network, sockets and firewall",
+      "title": "Links, Wi-Fi scan and network settings",
+      "privilege": "cap_net_admin",
+      "replay": true
+    },
+    {
+      "name": "ula-sock-diag",
+      "tier": "B",
+      "area": "Network, sockets and firewall",
+      "title": "Which program owns a socket",
+      "privilege": "cap_dac_read_search, cap_sys_ptrace",
+      "replay": false
+    },
+    {
+      "name": "ula-smart-diag",
+      "tier": "B",
+      "area": "Disks and file systems",
+      "title": "Disk health, read-only",
+      "privilege": "cap_dac_read_search, cap_sys_admin, cap_sys_rawio",
+      "replay": false
+    },
+    {
+      "name": "ula-fs-diag",
+      "tier": "B",
+      "area": "Disks and file systems",
+      "title": "File system, RAID and LVM headers",
+      "privilege": "cap_dac_read_search",
+      "replay": false
+    },
+    {
+      "name": "ula-proc-diag",
+      "tier": "B",
+      "area": "Kernel, crashes and processes",
+      "title": "Processes: locks, hangs and pressure",
+      "privilege": "cap_dac_read_search, cap_sys_ptrace (raised only when needed)",
+      "replay": false
+    },
+    {
+      "name": "ula-dmi-acpi",
+      "tier": "B",
+      "area": "Board, buses, graphics and power",
+      "title": "Board data, ACPI tables and events",
+      "privilege": "cap_dac_read_search (raised only when needed)",
+      "replay": false
+    },
+    {
+      "name": "ula-crash-irq-diag",
+      "tier": "B",
+      "area": "Kernel, crashes and processes",
+      "title": "Kernel crashes, memory errors and interrupt storms",
+      "privilege": "cap_dac_read_search (raised only when needed)",
+      "replay": false
+    },
+    {
+      "name": "ula-power-thermal",
+      "tier": "B",
+      "area": "Board, buses, graphics and power",
+      "title": "Temperatures, throttling and battery; governor, turbo and ASPM until reboot",
+      "privilege": "cap_dac_override (raised only when needed)",
+      "replay": false
+    },
+    {
+      "name": "ula-usb-ctl",
+      "tier": "B",
+      "area": "Board, buses, graphics and power",
+      "title": "USB: reset, autosuspend and driver rebind",
+      "privilege": "cap_dac_override (raised only when needed)",
+      "replay": false
+    },
+    {
+      "name": "ula-rt-test",
+      "tier": "B",
+      "area": "Input and real time",
+      "title": "How late real-time threads wake up; nice and ioprio",
+      "privilege": "cap_sys_nice (raised only when needed)",
+      "replay": false
+    },
+    {
+      "name": "ula-gpu-diag",
+      "tier": "B",
+      "area": "Board, buses, graphics and power",
+      "title": "Graphics cards, monitors and stuck rings, never the screen",
+      "privilege": "cap_dac_read_search (raised only when needed)",
+      "replay": false
+    },
+    {
+      "name": "ula-input-diag",
+      "tier": "B",
+      "area": "Input and real time",
+      "title": "What input devices can do, without seeing input",
+      "privilege": "group input",
+      "replay": false
+    },
+    {
+      "name": "ula-fw-diag",
+      "tier": "B",
+      "area": "Network, sockets and firewall",
+      "title": "Firewall rules and connections, read-only",
+      "privilege": "cap_net_admin",
+      "replay": false
+    },
+    {
+      "name": "ula-journal",
+      "tier": "B",
+      "area": "Services and logs",
+      "title": "System journal, filtered",
+      "privilege": "group systemd-journal",
+      "replay": false
+    },
+    {
+      "name": "ula-svc",
+      "tier": "B",
+      "area": "Services and logs",
+      "title": "Starts, stops and restarts services",
+      "privilege": "polkit rule",
+      "replay": true
+    },
+    {
+      "name": "ula-uinput",
+      "tier": "B",
+      "area": "Input and real time",
+      "title": "Virtual input device for the virtual desktop",
+      "privilege": "group ula-uinput",
+      "replay": false
+    },
+    {
+      "name": "ula-etc-snapshot",
+      "tier": "C",
+      "area": "Changes as root",
+      "title": "Git history of /etc",
+      "privilege": "root, through ula-tierc-broker",
+      "replay": true
+    },
+    {
+      "name": "ula-etc-patch",
+      "tier": "C",
+      "area": "Changes as root",
+      "title": "Changes files in /etc, with a preview",
+      "privilege": "root, through ula-tierc-broker",
+      "replay": true
+    },
+    {
+      "name": "ula-pkg-install",
+      "tier": "C",
+      "area": "Changes as root",
+      "title": "Installs packages from the configured sources",
+      "privilege": "root, through ula-tierc-broker",
+      "replay": true
+    },
+    {
+      "name": "ula-pkg-local",
+      "tier": "C",
+      "area": "Changes as root",
+      "title": "Installs a local package file after inspecting it",
+      "privilege": "root, through ula-tierc-broker",
+      "replay": true
+    },
+    {
+      "name": "ula-fw-install",
+      "tier": "C",
+      "area": "Changes as root",
+      "title": "Installs firmware files",
+      "privilege": "root, through ula-tierc-broker",
+      "replay": true
+    },
+    {
+      "name": "ula-cert-op",
+      "tier": "C",
+      "area": "Changes as root",
+      "title": "Creates TLS, SSH and WireGuard keys; returns only public parts",
+      "privilege": "root, through ula-tierc-broker",
+      "replay": true
+    },
+    {
+      "name": "ula-fsck",
+      "tier": "C",
+      "area": "Changes as root",
+      "title": "Checks and repairs ext, XFS and FAT",
+      "privilege": "root, through ula-tierc-broker",
+      "replay": false
+    },
+    {
+      "name": "ula-kmod",
+      "tier": "C",
+      "area": "Changes as root",
+      "title": "Loads and unloads installed kernel modules",
+      "privilege": "root, through ula-tierc-broker",
+      "replay": true
+    },
+    {
+      "name": "ula-mount-ctl",
+      "tier": "C",
+      "area": "Changes as root",
+      "title": "Mounts images and removable disks read-only",
+      "privilege": "root, through ula-tierc-broker",
+      "replay": false
+    },
+    {
+      "name": "ula-fetch",
+      "tier": "ulad",
+      "area": "Workspace and virtual desktop",
+      "title": "Downloads files, within the [fetch] policy",
+      "privilege": "run by ulad",
+      "replay": false
+    }
+  ],
+  "approval": {
+    "always": [
+      "ula-pkg-install install",
+      "ula-pkg-local",
+      "ula-fw-install",
+      "ula-fsck repair",
+      "ula-kmod"
+    ],
+    "policies": {
+      "auto": [],
+      "tier_c_all": [
+        "ula-etc-patch",
+        "ula-pkg-install update",
+        "ula-cert-op",
+        "ula-mount-ctl mount"
+      ],
+      "tier_c_pkg": [
+        "ula-pkg-install update"
+      ]
+    },
+    "never": [
+      "ula-pkg-install --dry-run",
+      "ula-pkg-install check",
+      "ula-pkg-local inspect",
+      "ula-fw-install inspect",
+      "ula-cert-op pubinfo",
+      "ula-fsck --dry-run",
+      "ula-fsck check",
+      "ula-mount-ctl list",
+      "ula-mount-ctl umount",
+      "ula-mount-ctl --dry-run"
+    ]
+  }
+}
