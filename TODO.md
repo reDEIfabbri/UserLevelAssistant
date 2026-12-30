@@ -60,6 +60,6 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T48 | done | desk 0f87b58 | ci | - | - | `scripts/task done` refuses a commit that changes only `TODO.md` (T31 was closed with its claim commit) |
 | T49 | done | desk 52fca72 | daemon | - | - | One Go table for the facts of each helper (tier, capabilities, approval rule, replay); `ulad`, `ula doctor` and the replay code read it. Tests show that approvals do not change. Changes approval code: the operator reviews it |
 | T50 | done | desk 7416e79 | dashboard | - | T49 | Serve the helper table and the approval rules (`GET /api/helpers`), and remove the copies in ula-dashboard; before D16 |
-| T51 | doing | desk 2026-12-30 | ci | - | T49 | CI compares the helper table with `install.sh`, the Dockerfile, the spec index and the helper counts in the documents |
+| T51 | review | desk 2026-12-30 | ci | - | T49 | CI compares the helper table with `install.sh`, the Dockerfile, the spec index and the helper counts in the documents |
 | T52 | done | desk 365bd3f | helper | - | - | `ula-pkg-install` and `ulad` read `--dry-run` the same way; more than 64 packages are refused |
 | T53 | open | - | ai | - | - | Describe `ula-pkg-local`, `ula-fw-install` and `ula-cert-op` in the prompt (JIT tool lines): the AI is never told that they exist. Then remove them from `notInPrompt` in `internal/helpers/copies_test.go` |
