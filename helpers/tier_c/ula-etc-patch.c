@@ -28,7 +28,8 @@ static void print_usage(void) {
         "Writable targets (relative to /etc, each with a content validator):\n"
         "  NetworkManager/system-connections/*.nmconnection  wpa_supplicant.conf\n"
         "  wpa_supplicant/*.conf  modprobe.d/*.conf  sysctl.d/*.conf  resolv.conf\n"
-        "  apt/sources.list  apt/sources.list.d/*.list  pacman.d/mirrorlist  default/grub\n");
+        "  apt/sources.list  apt/sources.list.d/*.list  apt/sources.list.d/*.sources\n"
+        "  systemd/network/*.network  pacman.d/mirrorlist  default/grub\n");
 }
 
 /* ------------------------------------------------------------------------
@@ -212,6 +213,22 @@ static int v_resolv(const char *line, char *why, size_t why_sz) {
     return 0;
 }
 
+/* One keyring file directly in a root-owned keyring directory. apt follows
+ * ".." and takes lists of paths (measured with apt 3.0), so a prefix check
+ * alone would let a source name a key that the AI wrote. */
+static int apt_keyring_ok(const char *p, size_t n) {
+    static const char *const dirs[] = {
+        "/usr/share/keyrings/", "/etc/apt/keyrings/", "/etc/apt/trusted.gpg.d/", NULL
+    };
+    for (size_t i = 0; dirs[i]; i++) {
+        size_t dl = strlen(dirs[i]);
+        if (n > dl && strncmp(p, dirs[i], dl) == 0) {
+            return p[dl] != '.' && valid_ident(p + dl, n - dl, "_-.+");
+        }
+    }
+    return 0;
+}
+
 /* apt one-line sources: deb/deb-src over http(s) only, no trust overrides,
  * Signed-By only from system keyring directories. */
 static int v_apt(const char *line, char *why, size_t why_sz) {
@@ -238,11 +255,14 @@ static int v_apt(const char *line, char *why, size_t why_sz) {
         char *save = NULL;
         for (char *t = strtok_r(opts, " \t", &save); t; t = strtok_r(NULL, " \t", &save)) {
             if (strncmp(t, "arch=", 5) == 0) continue;
-            if (strncmp(t, "signed-by=", 10) == 0 &&
-                (strncmp(t + 10, "/usr/share/keyrings/", 20) == 0 ||
-                 strncmp(t + 10, "/etc/apt/keyrings/", 18) == 0 ||
-                 strncmp(t + 10, "/etc/apt/trusted.gpg.d/", 23) == 0)) {
-                continue;
+            if (strncmp(t, "signed-by=", 10) == 0) {
+                const char *k = t + 10;
+                size_t kn = strcspn(k, ",");
+                while (apt_keyring_ok(k, kn) && k[kn] == ',') {
+                    k += kn + 1;
+                    kn = strcspn(k, ",");
+                }
+                if (apt_keyring_ok(k, kn)) continue;
             }
             snprintf(why, why_sz, "apt option '%s' is not allowed", t);
             return 0;
@@ -254,6 +274,193 @@ static int v_apt(const char *line, char *why, size_t why_sz) {
         return 0;
     }
     return 1;
+}
+
+/* What a multi-line format needs to remember between lines. Reset by
+ * validate_content() for each file. */
+static struct {
+    int field;    /* deb822: index into deb822_fields, -1 = none (blank line) */
+    unsigned have;/* deb822: fields with a value in this stanza */
+    int stanzas;
+    int section;  /* networkd: index into net_sections, -1 = none yet */
+    int matches;  /* networkd: settings in [Match] */
+} doc;
+
+/* apt deb822 sources (*.sources): the same rules as for the one-line format.
+ * Trusted, Allow-Insecure, Allow-Weak, Check-Valid-Until and every other
+ * field that is not listed is refused, and so is a key block in Signed-By. */
+enum { F_TYPES, F_URIS, F_SUITES, F_COMPONENTS, F_SIGNED, F_ENABLED, F_WORDS };
+static const struct { const char *name; int kind; } deb822_fields[] = {
+    { "Types", F_TYPES }, { "URIs", F_URIS }, { "Suites", F_SUITES },
+    { "Components", F_COMPONENTS }, { "Signed-By", F_SIGNED }, { "Enabled", F_ENABLED },
+    { "Architectures", F_WORDS }, { "Languages", F_WORDS }, { NULL, 0 }
+};
+
+static int apt_uri_ok(const char *w) {
+    /* Debian's cloud images: a mirror list that only root can write. */
+    static const char mirrors[] = "mirror+file:///etc/apt/mirrors/";
+    size_t n = sizeof(mirrors) - 1;
+    if (strncmp(w, mirrors, n) == 0) {
+        return w[n] != '.' && valid_ident(w + n, strlen(w + n), "_-.");
+    }
+    if (strncmp(w, "http://", 7) != 0 && strncmp(w, "https://", 8) != 0) return 0;
+    return strpbrk(w, "\"'\\<>[]") == NULL;
+}
+
+static int deb822_stanza_end(char *why, size_t why_sz) {
+    const unsigned need = 1u << F_TYPES | 1u << F_URIS | 1u << F_SUITES;
+    if (doc.have && (doc.have & need) != need) {
+        snprintf(why, why_sz, "every entry needs Types, URIs and Suites");
+        return 0;
+    }
+    doc.have = 0;
+    doc.field = -1;
+    return 1;
+}
+
+static int v_deb822(const char *line, char *why, size_t why_sz) {
+    if (line[0] == '#') return 1;
+    if (line[0] == '\0') return deb822_stanza_end(why, why_sz);
+    const char *val = line;
+    if (line[0] == ' ' || line[0] == '\t') {
+        /* Continuation of the field above, also across comments. */
+        if (doc.field < 0 || *skip_ws(line) == '\0') {
+            snprintf(why, why_sz, "indented line without a field above it, or only spaces");
+            return 0;
+        }
+    } else {
+        const char *colon = strchr(line, ':');
+        size_t n = colon ? (size_t)(colon - line) : 0;
+        int f = -1;
+        for (int i = 0; n && deb822_fields[i].name; i++) {
+            if (strlen(deb822_fields[i].name) == n && strncasecmp(line, deb822_fields[i].name, n) == 0) f = i;
+        }
+        if (f < 0) {
+            snprintf(why, why_sz, "field '%.*s' is not allowed", n ? (int)(n > 60 ? 60 : n) : 20, line);
+            return 0;
+        }
+        if (doc.have == 0) doc.stanzas++;
+        doc.field = f;
+        val = colon + 1;
+    }
+    int kind = deb822_fields[doc.field].kind;
+    char buf[1024];
+    snprintf(buf, sizeof(buf), "%s", val);
+    char *save = NULL;
+    for (char *w = strtok_r(buf, " \t", &save); w; w = strtok_r(NULL, " \t", &save)) {
+        int ok;
+        switch (kind) {
+        case F_TYPES:   ok = strcmp(w, "deb") == 0 || strcmp(w, "deb-src") == 0; break;
+        case F_URIS:    ok = apt_uri_ok(w); break;
+        case F_SIGNED:  ok = apt_keyring_ok(w, strlen(w)); break;
+        case F_ENABLED: ok = strcmp(w, "yes") == 0 || strcmp(w, "no") == 0; break;
+        default:        ok = valid_ident(w, strlen(w), "_-./~+:$()"); break;
+        }
+        if (!ok) {
+            snprintf(why, why_sz, "'%.80s' is not allowed in %s", w, deb822_fields[doc.field].name);
+            return 0;
+        }
+        doc.have |= 1u << kind;
+    }
+    return 1;
+}
+
+static int end_deb822(char *why, size_t why_sz) {
+    if (!deb822_stanza_end(why, why_sz)) return 0;
+    if (doc.stanzas == 0) {
+        snprintf(why, why_sz, "no source in the file");
+        return 0;
+    }
+    return 1;
+}
+
+/* systemd-networkd *.network: addresses, routes, DNS and DHCP client settings
+ * of existing links. Left out on purpose: NFTSet= (would add to ULA's own
+ * firewall sets), DHCPServer/IPv6SendRA (serving other machines), IPForward,
+ * IPMasquerade, tunnels and everything not listed. */
+static const char *const net_match[] = {
+    "Name", "MACAddress", "PermanentMACAddress", "Path", "Driver", "Type", "Kind",
+    "WLANInterfaceType", "SSID", "BSSID", "Host", "Virtualization", "Architecture", NULL
+};
+static const char *const net_link[] = {
+    "MACAddress", "MTUBytes", "ARP", "Multicast", "AllMulticast", "Unmanaged",
+    "RequiredForOnline", "RequiredFamilyForOnline", "ActivationPolicy", NULL
+};
+static const char *const net_network[] = {
+    "Description", "DHCP", "Address", "Gateway", "DNS", "Domains", "DNSDefaultRoute", "NTP",
+    "LLMNR", "MulticastDNS", "DNSOverTLS", "DNSSEC", "LinkLocalAddressing", "IPv6AcceptRA",
+    "IPv6PrivacyExtensions", "IPv6LinkLocalAddressGenerationMode", "IPv6DuplicateAddressDetection",
+    "IPv6MTUBytes", "LLDP", "ConfigureWithoutCarrier", "IgnoreCarrierLoss", "KeepConfiguration",
+    "VLAN", "Bridge", "Bond", NULL
+};
+static const char *const net_address[] = {
+    "Address", "Peer", "Broadcast", "Label", "PreferredLifetime", "Scope", "RouteMetric",
+    "DuplicateAddressDetection", "AddPrefixRoute", NULL
+};
+static const char *const net_route[] = {
+    "Gateway", "GatewayOnLink", "Destination", "Source", "Metric", "PreferredSource", "Scope",
+    "Type", "MTUBytes", "IPv6Preference", NULL
+};
+static const char *const net_dhcp4[] = {
+    "UseDNS", "UseNTP", "UseDomains", "UseRoutes", "UseGateway", "UseMTU", "UseHostname",
+    "RouteMetric", "ClientIdentifier", "SendHostname", "Hostname", "Anonymize", "SendRelease", NULL
+};
+static const char *const net_dhcp6[] = {
+    "UseDNS", "UseNTP", "UseDomains", "UseAddress", "UseHostname", "UseDelegatedPrefix",
+    "WithoutRA", "RapidCommit", NULL
+};
+static const char *const net_ra[] = {
+    "UseDNS", "UseDomains", "UseGateway", "UseRoutePrefix", "UseAutonomousPrefix",
+    "UseOnLinkPrefix", "UseMTU", "DHCPv6Client", "RouteMetric", NULL
+};
+static const struct { const char *name; const char *const *keys; } net_sections[] = {
+    { "[Match]", net_match }, { "[Link]", net_link }, { "[Network]", net_network },
+    { "[Address]", net_address }, { "[Route]", net_route }, { "[DHCPv4]", net_dhcp4 },
+    { "[DHCPv6]", net_dhcp6 }, { "[IPv6AcceptRA]", net_ra }, { NULL, NULL }
+};
+
+static int v_network(const char *line, char *why, size_t why_sz) {
+    /* systemd joins lines at a trailing backslash; no listed setting needs one. */
+    if (strchr(line, '\\')) {
+        snprintf(why, why_sz, "backslashes are not allowed");
+        return 0;
+    }
+    const char *p = skip_ws(line);
+    if (*p == '\0' || *p == '#' || *p == ';') return 1;
+    size_t n = strlen(p);
+    while (n > 0 && (p[n - 1] == ' ' || p[n - 1] == '\t')) n--;
+    if (*p == '[') {
+        for (int i = 0; net_sections[i].name; i++) {
+            if (strlen(net_sections[i].name) == n && strncmp(p, net_sections[i].name, n) == 0) {
+                doc.section = i;
+                return 1;
+            }
+        }
+        snprintf(why, why_sz, "section '%.*s' is not allowed", (int)(n > 60 ? 60 : n), p);
+        return 0;
+    }
+    const char *eq = strchr(p, '=');
+    if (!eq || doc.section < 0) {
+        snprintf(why, why_sz, "expected a [Section], then Key=value");
+        return 0;
+    }
+    size_t k = (size_t)(eq - p);
+    while (k > 0 && (p[k - 1] == ' ' || p[k - 1] == '\t')) k--;
+    const char *const *keys = net_sections[doc.section].keys;
+    for (size_t i = 0; keys[i]; i++) {
+        if (strlen(keys[i]) == k && strncmp(p, keys[i], k) == 0) {
+            if (doc.section == 0 && *skip_ws(eq + 1) != '\0') doc.matches++;
+            return 1;
+        }
+    }
+    snprintf(why, why_sz, "'%.*s' is not allowed in %s", (int)(k > 60 ? 60 : k), p, net_sections[doc.section].name);
+    return 0;
+}
+
+static int end_network(char *why, size_t why_sz) {
+    if (doc.matches > 0) return 1;
+    snprintf(why, why_sz, "[Match] must name the links (for example Name=enp1s0)");
+    return 0;
 }
 
 /* pacman mirrorlist: Server = http(s)://... only. */
@@ -396,19 +603,23 @@ struct etc_target {
     line_validator validate;
     mode_t forced_mode;    /* 0 = caller's choice (0644/0600) */
     const char *const *secret_keys; /* NULL = no secrets allowed in this target */
+    int (*finish)(char *why, size_t why_sz); /* check after the last line, or NULL */
 };
 
 static const struct etc_target etc_targets[] = {
-    { "NetworkManager/system-connections/*.nmconnection", v_nmconnection, 0600, nm_secret_keys },
-    { "wpa_supplicant.conf",        v_wpa,        0600, wpa_secret_keys },
-    { "wpa_supplicant/*.conf",      v_wpa,        0600, wpa_secret_keys },
-    { "modprobe.d/*.conf",          v_modprobe,   0, NULL },
-    { "sysctl.d/*.conf",            v_sysctl,     0, NULL },
-    { "resolv.conf",                v_resolv,     0, NULL },
-    { "apt/sources.list",           v_apt,        0, NULL },
-    { "apt/sources.list.d/*.list",  v_apt,        0, NULL },
-    { "pacman.d/mirrorlist",        v_mirrorlist, 0, NULL },
-    { "default/grub",               v_grub,       0, NULL },
+    { "NetworkManager/system-connections/*.nmconnection", v_nmconnection, 0600, nm_secret_keys, NULL },
+    { "wpa_supplicant.conf",        v_wpa,        0600, wpa_secret_keys, NULL },
+    { "wpa_supplicant/*.conf",      v_wpa,        0600, wpa_secret_keys, NULL },
+    { "modprobe.d/*.conf",          v_modprobe,   0, NULL, NULL },
+    { "sysctl.d/*.conf",            v_sysctl,     0, NULL, NULL },
+    { "resolv.conf",                v_resolv,     0, NULL, NULL },
+    { "apt/sources.list",           v_apt,        0, NULL, NULL },
+    { "apt/sources.list.d/*.list",  v_apt,        0, NULL, NULL },
+    { "apt/sources.list.d/*.sources", v_deb822,   0, NULL, end_deb822 },
+    /* networkd reads its files as its own user: 0600 would hide them. */
+    { "systemd/network/*.network",  v_network,    0644, NULL, end_network },
+    { "pacman.d/mirrorlist",        v_mirrorlist, 0, NULL, NULL },
+    { "default/grub",               v_grub,       0, NULL, NULL },
 };
 
 /* A line containing a placeholder must be exactly `key=<placeholder>` or
@@ -473,11 +684,14 @@ static int validate_content(const struct etc_target *t, const char *buf, size_t 
     }
     const char *p = buf;
     int lineno = 0;
+    memset(&doc, 0, sizeof(doc));
+    doc.field = doc.section = -1;
     while (*p) {
         lineno++;
         const char *nl = strchr(p, '\n');
         size_t n = nl ? (size_t)(nl - p) : strlen(p);
-        if (n > 0 && p[n - 1] == '\r') n--;
+        /* Multi-line formats: a line of "\r" is blank to us but not to apt. */
+        if (n > 0 && p[n - 1] == '\r' && !t->finish) n--;
         if (n >= 1024) {
             snprintf(why, why_sz, "line %d longer than 1023 bytes", lineno);
             return 0;
@@ -500,7 +714,7 @@ static int validate_content(const struct etc_target *t, const char *buf, size_t 
         if (!nl) break;
         p = nl + 1;
     }
-    return 1;
+    return t->finish ? t->finish(why, why_sz) : 1;
 }
 
 /* Templates are read as root, so they must come from a location the worker

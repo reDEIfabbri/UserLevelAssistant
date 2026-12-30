@@ -483,7 +483,9 @@ int main(int argc, char **argv) {
                 if (unlink(full_path) != 0 && errno != ENOENT) {
                     return ULA_EXIT_ERR;
                 }
-                char *rm_args[] = { "rm", "-f", "--ignore-unmatch", "-q", "--", (char *)file, NULL };
+                /* --cached: without it git also deletes the folder when it is
+                 * empty now, e.g. the distribution's /etc/systemd/network. */
+                char *rm_args[] = { "rm", "--cached", "-f", "--ignore-unmatch", "-q", "--", (char *)file, NULL };
                 (void)run_git(git_dir, work_tree, rm_args);
             }
             printf("SNAPSHOT_OK action=rollback hash=%s file=%s\n", argv[2], file);
