@@ -454,7 +454,7 @@ etc_try 0 "accepts deb822 values on indented lines" $D "Types: deb\nURIs:\n http
 for bad in 'Trusted: yes' 'trusted: yes' 'Allow-Insecure: yes' 'Allow-Weak: yes' 'Check-Valid-Until: no' \
            'Signed-By: /home/ula/evil.gpg' "Signed-By: $KR/a.gpg /home/ula/evil.gpg" "Signed-By: $KR/a.gpg\n# c\n /home/ula/evil.gpg" \
            "Signed-By: $KR/../../../home/ula/evil.gpg" 'Signed-By:\n -----BEGIN PGP PUBLIC KEY BLOCK-----' 'Signed-By : /home/ula/evil.gpg' \
-           'URIs: file:///home/ula/repo' 'URIs: mirror+file:///home/ula/list' 'URIs: mirror+file:///etc/apt/mirrors/../../../home/ula/list' \
+           'URIs: file:///tmp/ula-work/repo' 'URIs: mirror+file:///tmp/ula-work/list' 'URIs: mirror+file:///etc/apt/mirrors/../../../home/ula/list' \
            '\nTypes: deb' ' \nSigned-By: /home/ula/evil.gpg' '\r\nTypes: deb' 'Suites: {{ULA_SECRET:demo_psk}}'; do
     etc_try 3 "rejects deb822 '$bad'" $D "$SRC$bad\n"
 done
