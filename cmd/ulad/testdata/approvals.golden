@@ -70,3 +70,14 @@ ula-mount-ctl list                                 -          -          -
 ula-mount-ctl mount /dev/sdb1 stick                policy     -          -
 ula-mount-ctl mount --dry-run /dev/sdb1 stick      -          -          -
 ula-mount-ctl umount stick                         -          -          -
+ula-recover                                        always     always     always
+ula-recover image /dev/sdb old                     always     always     always
+ula-recover image --dry-run /dev/sdb old           -          -          -
+ula-recover image /dev/sdb old --dry-run           -          -          -
+ula-recover retry /dev/sdb old                     always     always     always
+ula-recover partitions old                         -          -          -
+ula-recover files old                              always     always     always
+ula-recover files --types jpg old                  always     always     always
+ula-recover files --dry-run old                    -          -          -
+ula-recover status                                 -          -          -
+ula-recover stop old                               -          -          -

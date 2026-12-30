@@ -68,7 +68,7 @@ Implementation-ready engineering specifications for all executables plus OS poli
 - **[specs/00_core/](specs/00_core)** — Core daemon (`ulad`), Isolated Worker (`ula-worker`), Operator CLI (`ula`), and Windows/macOS elevated broker (`ulad-svc`)
 - **[specs/01_tier_a/](specs/01_tier_a)** — Unprivileged Tier A tools (`ula-see`, `ula-gui`, `ula-launch`, `ula-doc`, `ula-slice`, `ula-hw-probe`, `ula-fs`, `ula-pkg-verify`, `ula-sec-audit`)
 - **[specs/02_tier_b/](specs/02_tier_b)** — Landlock/`seccomp`-hardened zero-root Tier B helpers across 6 domains (the domain tables also list Tier C `ula-kmod` and `ula-mount-ctl`)
-- **[specs/03_tier_c/](specs/03_tier_c)** — Narrow `UID 0` Tier C helpers (`ula-etc-snapshot`, `ula-etc-patch`, `ula-pkg-install`, `ula-pkg-local`, `ula-fw-install`, `ula-cert-op`, `ula-fsck`, `ula-kmod`, `ula-mount-ctl`)
+- **[specs/03_tier_c/](specs/03_tier_c)** — Narrow `UID 0` Tier C helpers (`ula-etc-snapshot`, `ula-etc-patch`, `ula-pkg-install`, `ula-pkg-local`, `ula-fw-install`, `ula-cert-op`, `ula-fsck`, `ula-kmod`, `ula-mount-ctl`, `ula-recover`)
 - **[specs/04_system_and_deploy/](specs/04_system_and_deploy)** — OS configurations/policies (Tier C root broker, Polkit, `udev`, `nftables`, `systemd`, `:99` startup) and deployment targets (`install.sh`, ISOs, Docker)
 
 ### Phase 1 Vertical-Slice POC Implementation Plan

@@ -66,17 +66,18 @@ else
     fail "install.sh --destdir" "missing staged files under $ROOTFS"
 fi
 
-# Uninstall: the programs go, data stays; --purge leaves nothing of ULA, and
-# neither touches the files of others.
+# Uninstall: the programs go, data stays; --purge leaves nothing of ULA but the
+# copies of broken disks, and neither touches the files of others.
 UNROOT="$WORK_DIR/uninstall-root"
 sh "$ROOT_DIR/scripts/install.sh" --destdir "$UNROOT" >/dev/null 2>&1
-mkdir -p "$UNROOT/etc/ssl/private" "$UNROOT/var/lib/ula-fsck"
+mkdir -p "$UNROOT/etc/ssl/private" "$UNROOT/var/lib/ula-fsck" "$UNROOT/var/lib/ula-recover/old"
+echo copy >"$UNROOT/var/lib/ula-recover/old/disk.img"
 touch "$UNROOT/etc/ssl/private/ula-web.key" "$UNROOT/usr/local/bin/ulauncher" "$UNROOT/usr/local/share/man/man1/ulauncher.1" \
       "$UNROOT/etc/udev/rules.d/70-other.rules" "$UNROOT/var/lib/ula/secrets.vault"
 UN_KEPT="$(sh "$ROOT_DIR/scripts/install.sh" --uninstall --destdir "$UNROOT" 2>&1; cd "$UNROOT" && find . -type f | sort | tr '\n' ' ')"
-UN_PURGED="$(sh "$ROOT_DIR/scripts/install.sh" --uninstall --purge --destdir "$UNROOT" 2>&1; cd "$UNROOT" && find . -type f -o -name 'ula*' | sort | tr '\n' ' ')"
-OTHERS="./etc/ssl/private/ula-web.key ./etc/udev/rules.d/70-other.rules ./usr/local/bin/ulauncher ./usr/local/share/man/man1/ulauncher.1 "
-if [[ "$UN_KEPT" == *"UNINSTALL_OK dry_run=0 purge=0"* && "$UN_KEPT" == *$'\n'"./etc/ssl/private/ula-web.key ./etc/udev/rules.d/70-other.rules ./etc/ula/config.toml ./usr/local/bin/ulauncher ./usr/local/share/man/man1/ulauncher.1 ./var/lib/ula/secrets.vault " &&
+UN_PURGED="$(sh "$ROOT_DIR/scripts/install.sh" --uninstall --purge --destdir "$UNROOT" 2>&1; cd "$UNROOT" && find . -type f -o -name 'ula*' ! -name ula-recover | sort | tr '\n' ' ')"
+OTHERS="./etc/ssl/private/ula-web.key ./etc/udev/rules.d/70-other.rules ./usr/local/bin/ulauncher ./usr/local/share/man/man1/ulauncher.1 ./var/lib/ula-recover/old/disk.img "
+if [[ "$UN_KEPT" == *"UNINSTALL_OK dry_run=0 purge=0"* && "$UN_KEPT" == *$'\n'"./etc/ssl/private/ula-web.key ./etc/udev/rules.d/70-other.rules ./etc/ula/config.toml ./usr/local/bin/ulauncher ./usr/local/share/man/man1/ulauncher.1 ./var/lib/ula-recover/old/disk.img ./var/lib/ula/secrets.vault " &&
       "$UN_PURGED" == *$'\n'"$OTHERS" ]] && ! sh "$ROOT_DIR/scripts/install.sh" --purge --dry-run >/dev/null 2>&1; then
     pass "install.sh --uninstall keeps data, --purge removes all of ULA, other files stay"
 else

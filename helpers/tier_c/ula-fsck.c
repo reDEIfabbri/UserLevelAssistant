@@ -18,7 +18,7 @@
  *   - a repair is never killed half way. It keeps a lock on the device, which
  *     a second run finds. */
 #define _GNU_SOURCE
-#include "ula_pkg.h"
+#include "ula_disk.h"
 #include "ula_sandbox.h"
 #include "ula_signatures.h"
 #include "ula_tool.h"
@@ -42,7 +42,6 @@
 #include <unistd.h>
 
 #define UNDO_DIR "/var/lib/ula-fsck"
-#define SMART_DIAG "/usr/local/libexec/ula/ula-smart-diag"
 #define MIB ((uint64_t)1024 * 1024)
 #define IMAGE_MAX (2048 * MIB)
 #define TOTAL_S 840 /* ulad waits 900 s */
@@ -283,40 +282,12 @@ static int open_target(struct target *t, const char *path) {
     return identify(t);
 }
 
-/* Asks ula-smart-diag about every disk under kname; the worst answer counts. */
-static void disk_health(const char *kname, char *out, int depth) {
-    char path[PATH_MAX], sys[PATH_MAX], dev[96], text[4096];
-    if (kname[0] == '\0' || depth > 4) return;
-    snprintf(path, sizeof(path), "/sys/class/block/%.60s/slaves", kname);
-    DIR *d = opendir(path);
-    int below = 0;
-    for (struct dirent *e; d && (e = readdir(d)) != NULL;) {
-        if (e->d_name[0] == '.') continue;
-        below = 1;
-        disk_health(e->d_name, out, depth + 1);
-    }
-    if (d) closedir(d);
-    if (below) return;
-    snprintf(path, sizeof(path), "/sys/class/block/%.60s", kname);
-    if (!realpath(path, sys)) return;
-    snprintf(path, sizeof(path), "/sys/class/block/%.60s/partition", kname);
-    if (access(path, F_OK) == 0) *strrchr(sys, '/') = '\0';
-    snprintf(dev, sizeof(dev), "/dev/%.60s", strrchr(sys, '/') + 1);
-    /* Only SATA and NVMe disks have an answer. */
-    if (strncmp(dev, "/dev/sd", 7) != 0 && strncmp(dev, "/dev/nvme", 9) != 0) return;
-    char *argv[] = { SMART_DIAG, "--device", dev, "--health", NULL };
-    if (access(SMART_DIAG, X_OK) != 0 || ula_exec_capture(SMART_DIAG, argv, text, sizeof(text), -1) < 0) return;
-    if (strstr(text, " health=FAILED")) strcpy(out, "FAILED");
-    else if (strstr(text, " health=PASSED") && strcmp(out, "FAILED") != 0) strcpy(out, "PASSED");
-}
-
 static int prepare(struct target *t, const char *path) {
     memset(t, 0, sizeof(*t));
     t->fd = -1;
     int rc = open_target(t, path);
     if (rc != ULA_EXIT_OK) return rc;
-    strcpy(t->health, "unknown");
-    disk_health(t->kname, t->health, 0);
+    ula_disk_health(t->kname, t->health);
     if (ula_tool_find(fs_info[t->type].tool, t->tool, sizeof(t->tool)) != 0) {
         printf("TOOL_MISSING type=%s tool=%s package=%s\n", fs_info[t->type].name, fs_info[t->type].tool, fs_info[t->type].package);
         printf("NOTE run: ula-pkg-install check -- %s. If it is available, request the install; otherwise make another plan\n",
@@ -406,7 +377,7 @@ static int do_check(struct target *t) {
     if (!state) return no_answer(t, "check");
     state_line(t, state);
     backup_note(t);
-    if (strcmp(t->health, "FAILED") == 0) printf("WARN the disk reports that it is failing: copy the data to another disk first; repair is refused\n");
+    if (strcmp(t->health, "FAILED") == 0) printf("WARN the disk reports that it is failing: copy the data to another disk first (ula-recover image); repair is refused\n");
     if (strcmp(state, "clean") == 0) return ULA_EXIT_OK;
     ula_tool_print(&res, "TOOL", 10);
     if (strcmp(state, "log_not_replayed") == 0) printf(LOG_NOTE);
@@ -473,7 +444,7 @@ static int do_repair(struct target *t, const char *uuid, int dry_run) {
     }
     if (strcmp(t->health, "FAILED") == 0) {
         fprintf(stderr, "SECURITY_DENY: the disk under %s reports that it is failing. A repair can destroy what is still readable: "
-                        "copy the data to another disk first\n", t->node);
+                        "copy the data to another disk first (ula-recover image)\n", t->node);
         return ULA_EXIT_POLICY;
     }
     struct statvfs vfs;

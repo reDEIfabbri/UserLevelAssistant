@@ -17,6 +17,7 @@ struct ula_tool {
     const struct ula_landlock_rule *rules; /* besides the system's programs and libraries */
     size_t n_rules;                        /* at most ULA_TOOL_MAX_RULES */
     int hold_fd;                           /* the device: stays open in the tool (a lock), is flushed for it; or -1 */
+    const char *cwd;                       /* NULL: "/" */
     int timeout_s;
     int must_finish;                       /* 1: never killed, also not when this helper dies */
 };

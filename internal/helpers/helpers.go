@@ -132,6 +132,10 @@ var table = []Helper{
 	// Read-only, only below /run/ula/mounts. Listing and unmounting expose nothing new.
 	{Name: "ula-mount-ctl", Tier: C, Area: root, Title: "Mounts images and removable disks read-only", Ask: AllPolicy,
 		Rules: []Rule{{Sub: "list", Ask: Never}, {Sub: "umount", Ask: Never}, {Flag: "--dry-run", Ask: Never}, {Sub: "mount", Ask: AllPolicy}}},
+	// Reads a whole disk and stores it, with every private file on it.
+	{Name: "ula-recover", Tier: C, Area: root, Title: "Copies a failing disk and finds files in the copy", Ask: Always,
+		Rules: []Rule{{Flag: "--dry-run", Ask: Never}, {Sub: "status", Ask: Never}, {Sub: "stop", Ask: Never}, {Sub: "partitions", Ask: Never},
+			{Sub: "image", Ask: Always}, {Sub: "retry", Ask: Always}, {Sub: "files", Ask: Always}}},
 
 	// [fetch] decides what it may load; ask_unlisted can make it ask.
 	{Name: "ula-fetch", Tier: Daemon, Area: work, Title: "Downloads files, within the [fetch] policy"},

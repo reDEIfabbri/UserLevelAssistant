@@ -47,7 +47,7 @@ echo "=== 1. Binary Presence & Non-Empty Check ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit
     ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-input-diag ula-gpu-diag ula-rt-test ula-time-ctl ula-fw-diag ula-journal ula-svc ula-uinput
-    ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod ula-mount-ctl
+    ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod ula-mount-ctl ula-recover
 )
 for h in "${HELPERS[@]}"; do
     if test -x "$BIN_DIR/$h"; then
@@ -917,6 +917,37 @@ assert_exit 2 "ula-mount-ctl: no path with .." "$BIN_DIR/ula-mount-ctl" mount /d
 assert_exit 3 "ula-mount-ctl: only workspace images and disks" "$BIN_DIR/ula-mount-ctl" mount /etc/shadow stick
 assert_exit 3 "ula-mount-ctl: only .iso and .img files" "$BIN_DIR/ula-mount-ctl" mount /var/lib/ula/workspace/a.txt stick
 if [[ "$(id -u)" != 0 ]]; then assert_exit 4 "ula-mount-ctl does nothing without root" "$BIN_DIR/ula-mount-ctl" list; fi
+RV="$BIN_DIR/ula-recover"
+assert_exit 2 "ula-recover: the name is not a path" "$RV" status ../../etc
+assert_exit 2 "ula-recover: the source is a device" "$RV" image /dev/../etc/shadow old
+assert_exit 2 "ula-recover passes no options on" "$RV" image --force /dev/sdz1 old
+assert_exit 2 "ula-recover: only listed file types" "$RV" files --types everything old
+assert_exit 2 "ula-recover: a dry run only where it is a plan" "$RV" stop --dry-run old
+if [[ "$(id -u)" != 0 ]]; then assert_exit 4 "ula-recover does nothing without root" "$RV" status; fi
+# Test mode: image files in ULA_TEST_RECOVER_DIR. Needs ddrescue and testdisk.
+if [[ "$(id -u)" != 0 ]] && command -v ddrescue >/dev/null && command -v photorec >/dev/null && command -v testdisk >/dev/null; then
+    RD="$TMP_DIR/recover"; mkdir -m 0700 "$RD"; RD="$(realpath "$RD")"; export ULA_TEST_RECOVER_DIR="$RD" ULA_TEST_RECOVER_RESERVE_MIB=1
+    python3 - "$TMP_DIR/lost.img" <<'P'
+import random, struct, sys, zlib
+ch = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+random.seed(1)
+with open(sys.argv[1], "wb") as f:
+    f.truncate(32 << 20)
+    for i in range(5):
+        f.seek((8 << 20) + i * (1 << 20))
+        raw = b"".join(b"\0" + random.randbytes(300) for _ in range(100))
+        f.write(b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", 100, 100, 8, 2, 0, 0, 0)) + ch(b"IDAT", zlib.compress(raw)) + ch(b"IEND", b""))
+P
+    LI="$(realpath "$TMP_DIR/lost.img")"
+    OUT="$("$RV" image --dry-run "$LI" old || true)"; [[ "$OUT" == "RECOVER_PLAN op=image "* && ! -e "$RD/old" ]] && R=ok || R=no; ck "ula-recover image --dry-run shows the plan and leaves nothing" $R "$OUT"
+    OUT="$("$RV" image "$LI" old || true)"; [[ "$OUT" == *"state=finished"*"rescued_pct=100.00"* ]] && cmp -s "$LI" "$RD/old/disk.img" && R=ok || R=no; ck "ula-recover copies a disk" $R "$OUT"
+    OUT="$("$RV" files --types png old || true)"; [[ "$OUT" == *"FILES found=5 "*"TYPES png=5"* ]] && R=ok || R=no; ck "ula-recover finds files in the copy" $R "$OUT"
+    truncate -s 33M "$TMP_DIR/other.img"; assert_exit 3 "ula-recover does not mix two disks" "$RV" image "$(realpath "$TMP_DIR/other.img")" old
+    assert_exit 0 "ula-recover partitions" "$RV" partitions old
+    unset ULA_TEST_RECOVER_DIR ULA_TEST_RECOVER_RESERVE_MIB
+else
+    echo "SKIP: ula-recover image tests (needs ddrescue and testdisk, non-root)"
+fi
 assert_exit 4 "ula-fsck does nothing without root" env -u ULA_TEST_FSCK_DIR "$FK" check /dev/sdzz99
 
 echo "=== MILESTONE 1 VERIFICATION SUMMARY: PASS=$PASS FAIL=$FAIL ==="
