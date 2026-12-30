@@ -75,6 +75,37 @@ If the start of an ext file system is destroyed, the assistant can use one of it
 
 The next repair deletes saved files that are more than 30 days old; the request then has a `CLEANUP` line. To keep one longer, copy it elsewhere. You can delete them yourself, as root, at any time.
 
+## Rescuing data from a failing disk
+
+The assistant can copy a disk that is failing, was formatted by mistake or lost its partition table, and then look for files in the copy. It needs `ddrescue` and `testdisk`; if they are missing, it asks to install them first.
+
+**Mount a large enough disk first.** The copy needs as much free space as the whole broken disk, on a different disk with a Linux file system such as ext4:
+
+```bash
+sudo mkdir -p /var/lib/ula-recover
+sudo mount /dev/sdX1 /var/lib/ula-recover
+```
+
+Copying always asks:
+
+```text
+ula-recover image /dev/sdb old-laptop
+
+RECOVER_PLAN op=image dev=/dev/sdb model=WDC_WD5000 size_mib=476940 disk_health=FAILED name=old-laptop
+TARGET /var/lib/ula-recover/old-laptop free_mib=1800321 (a file system mounted there)
+NOTE the disk is only read, never written. The copy holds everything on it, also private files; only root can open it
+WARN the disk reports that it is failing, and every read can make it worse. For data that cannot be replaced, a data recovery company may be the better choice
+```
+
+- **Check `dev`, `model` and `size_mib`** before you approve.
+- A copy can take many hours and goes on in the background. If it is stopped, or the computer restarts, the same request continues it.
+- Areas that cannot be read are skipped. `retry` tries them once more. That strains the disk, so it asks again.
+- Searching the copy for files (`ula-recover files`) asks too. The original disk is not needed for it.
+- **The assistant sees only numbers,** such as how many pictures were found. Look at the files yourself, as root, in `/var/lib/ula-recover/<name>/files-<time>/`. Names, folders and dates are lost, and some files may be damaged.
+- ULA never deletes the copies, not even when you uninstall it with `--purge`. They hold everything from that disk: delete them when you no longer need them.
+
+The running system's own disk needs a rescue system. SSDs usually return nothing for files that were deleted.
+
 ## Loading and unloading drivers
 
 Kernel modules (drivers) run with full control over the computer, so loading, unloading and reloading one always asks. The request shows everything that goes and comes, and which connections drop:

@@ -149,9 +149,10 @@ is_service_account() {
 # A repair or package installation must not be cut off half-way.
 check_root_jobs() {
     [ "$DRY_RUN" -eq 0 ] || return 0
-    for job in ula-fsck ula-kmod ula-mount-ctl ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-etc-patch ula-etc-snapsho; do
+    for job in ula-fsck ula-recover ula-kmod ula-mount-ctl ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-etc-patch ula-etc-snapsho; do
         if pgrep -u 0 -x "$job" >/dev/null 2>&1; then
             echo "ERROR: a root job of ULA is still running ($job). Wait until it has finished, then try again. Nothing was removed.$1" >&2
+            [ "$job" != ula-recover ] || echo "A disk copy can take hours. To stop it: /usr/local/libexec/ula/ula-recover status, then ... stop NAME. The copy can be continued later." >&2
             exit 1
         fi
     done
@@ -300,6 +301,8 @@ uninstall() {
             echo "Kept: /etc/ula/config.toml, /var/lib/ula (tasks and SECRETS), /var/lib/ula-net, /var/lib/ula-fsck, /var/log/ula, /var/cache/ula, and the accounts ula and ulad."
             echo "Installing again replaces config.toml; the rest is used again. '--uninstall --purge' deletes all of it."
         fi
+        # Never deleted, also not by --purge: it can be the only copy of a broken disk.
+        [ ! -d /var/lib/ula-recover ] || echo "Kept: /var/lib/ula-recover (copies of disks and recovered files). Look through it and delete it yourself."
         echo "Not undone: packages installed with ULA, and changes the assistant made to the system."
     fi
     [ "$FAILED" -eq 0 ] || { echo "UNINSTALL_INCOMPLETE see the warnings above" >&2; exit 1; }
@@ -377,7 +380,7 @@ if [ -z "$DESTDIR" ]; then
     run_cmd chown root:root "$LIBEXEC/ula-x11-session" "$LIBEXEC/ula-x11-panel.py" "$LIBEXEC/ula-l2-egress"
     # Tier C helpers run only through ula-tierc-broker (root, ulad-only):
     # UID ula must not be able to execute them at all.
-    for tierc in ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod ula-mount-ctl; do
+    for tierc in ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod ula-mount-ctl ula-recover; do
         if [ "$DRY_RUN" -eq 1 ] || [ -e "$LIBEXEC/$tierc" ]; then
             run_cmd chown root:root "$LIBEXEC/$tierc"
             run_cmd chmod 0700 "$LIBEXEC/$tierc"

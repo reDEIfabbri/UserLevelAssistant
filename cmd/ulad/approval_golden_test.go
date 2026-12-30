@@ -88,6 +88,17 @@ ula-mount-ctl list
 ula-mount-ctl mount /dev/sdb1 stick
 ula-mount-ctl mount --dry-run /dev/sdb1 stick
 ula-mount-ctl umount stick
+ula-recover
+ula-recover image /dev/sdb old
+ula-recover image --dry-run /dev/sdb old
+ula-recover image /dev/sdb old --dry-run
+ula-recover retry /dev/sdb old
+ula-recover partitions old
+ula-recover files old
+ula-recover files --types jpg old
+ula-recover files --dry-run old
+ula-recover status
+ula-recover stop old
 `
 
 // A change in this file is a change in what the operator is asked about: it

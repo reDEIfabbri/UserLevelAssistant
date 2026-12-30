@@ -112,14 +112,10 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ula-fsck` | Check/repair an unmounted ext, XFS or FAT file system with the confined stock tool (repair always asks) | [ula-fsck.md](03_tier_c/ula-fsck.md) |
 | `ula-kmod` | Load/unload/reload installed kernel modules with parameters (always asks the operator) | [ula-kmod.md](02_tier_b/ula-kmod.md) |
 | `ula-mount-ctl` | Read-only `.iso`/image/USB mounts under `/run/ula/mounts/<name>` | [ula-mount-ctl.md](02_tier_b/ula-mount-ctl.md) |
+| `ula-recover` | Copy a failing disk with `ddrescue`, find files in the copy with `photorec`; copying and searching always ask, and only numbers are shown | [ula-recover.md](03_tier_c/ula-recover.md) |
 
 ### E. System Configurations & Deployment Targets (`04_system_and_deploy/`)
 | Subsystem | Coverage | Spec |
 | :--- | :--- | :--- |
 | OS Configs & Policies | `/etc/ula/config.toml`, `secrets.vault`, Tier C root broker, Polkit, `udev`, `nftables`, `systemd` units, `:99` X11 startup | [os_configs_and_policies.md](04_system_and_deploy/os_configs_and_policies.md) |
 | Deployment Targets | `install.sh` / `install.ps1`, `archiso` & Debian `live-build` ISOs, Docker image & compose | [deployment_targets.md](04_system_and_deploy/deployment_targets.md) |
-
-### F. Proposals (`05_proposed/`)
-Not agreed yet and not counted above. The operator decides.
-
-- [ula-recover.md](05_proposed/ula-recover.md): copy a failing disk with `ddrescue`, and recover files from the copy with `photorec`

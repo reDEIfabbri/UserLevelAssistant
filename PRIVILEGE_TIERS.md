@@ -134,7 +134,7 @@ These commands run natively without `sudo` or capabilities:
 
 ### 3.1 Tier B Capability Matrix (6 Domains)
 
-**Counting note**: the domain tables below also list `ula-kmod` (B3) and `ula-mount-ctl` (B5) so each domain is complete, but both are **Tier C** helpers (`0700 root:root`, run only by `ula-tierc-broker`): loading kernel code and mounting need root, and a file capability or polkit grant would let `UID ula` bypass `ulad`'s approval gate. The toolbelt is 9 Tier A + 22 Tier B + 9 Tier C = 40 helpers.
+**Counting note**: the domain tables below also list `ula-kmod` (B3) and `ula-mount-ctl` (B5) so each domain is complete, but both are **Tier C** helpers (`0700 root:root`, run only by `ula-tierc-broker`): loading kernel code and mounting need root, and a file capability or polkit grant would let `UID ula` bypass `ulad`'s approval gate. The toolbelt is 9 Tier A + 22 Tier B + 10 Tier C = 41 helpers.
 
 | Domain | Binary | Path | Owner & Mode | Mechanism & Kernel Confinement | Single Purpose |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -398,7 +398,7 @@ These commands run natively without `sudo` or capabilities:
 **Privilege Level**: `euid == 0` via `ula-tierc-broker` (jobs only from `UID ulad`), restricted solely to operations where the Linux kernel or distro package manager strictly requires `UID 0` (locking `/var/lib/dpkg/lock` / `/var/lib/pacman/db.lck`, writing `root:root` files under `/etc` or `/lib/firmware`, and managing `0600` private key files).
 
 ### 4.1 Tier C Root Broker (`ula-tierc-broker`)
-**Tier C root broker (`ula-tierc-broker`)**: `UID ula` has **no** `sudo` rights. A small root service (`ula-tierc-broker.service`, `Slice=ula-worker.slice` so the Layer 4 egress rules still apply to helpers and package scriptlets) listens on `/run/ula/tierc.sock` and accepts jobs **only** from `UID ulad` (and root) via `SO_PEERCRED`. It runs only the 9 Tier C helpers (`0700 root:root` in `/usr/local/libexec/ula/`, not executable by `UID ula`) with a fixed root environment (`PATH`, `DEBIAN_FRONTEND=noninteractive`, `APT_LISTCHANGES_FRONTEND=none`, `NEEDRESTART_MODE=a`). Because the AI's UID has no path to root, `ulad`'s approval gate is authoritative (an earlier design used `/etc/sudoers.d/90-ula` for `UID ula`, which let the AI bypass the gate from its `:99` shell; `install.sh` now removes that file).
+**Tier C root broker (`ula-tierc-broker`)**: `UID ula` has **no** `sudo` rights. A small root service (`ula-tierc-broker.service`, `Slice=ula-worker.slice` so the Layer 4 egress rules still apply to helpers and package scriptlets) listens on `/run/ula/tierc.sock` and accepts jobs **only** from `UID ulad` (and root) via `SO_PEERCRED`. It runs only the 10 Tier C helpers (`0700 root:root` in `/usr/local/libexec/ula/`, not executable by `UID ula`) with a fixed root environment (`PATH`, `DEBIAN_FRONTEND=noninteractive`, `APT_LISTCHANGES_FRONTEND=none`, `NEEDRESTART_MODE=a`). Because the AI's UID has no path to root, `ulad`'s approval gate is authoritative (an earlier design used `/etc/sudoers.d/90-ula` for `UID ula`, which let the AI bypass the gate from its `:99` shell; `install.sh` now removes that file).
 
 ### 4.2 Tier C Helper Matrix & Per-Binary Specifications
 
@@ -413,6 +413,7 @@ These commands run natively without `sudo` or capabilities:
 | `ula-fsck` | `/usr/local/libexec/ula/ula-fsck` | `root:root` `0700` | Check/repair one unmounted file system with the confined stock tool (repair always approved) |
 | `ula-kmod` | `/usr/local/libexec/ula/ula-kmod` | `root:root` `0700` | Load/unload/reload installed kernel modules with params (always asks; see §3.2 #11) |
 | `ula-mount-ctl` | `/usr/local/libexec/ula/ula-mount-ctl` | `root:root` `0700` | `ro,nosuid,nodev,noexec` mounts under `/run/ula/mounts/` (see §3.2 #19) |
+| `ula-recover` | `/usr/local/libexec/ula/ula-recover` | `root:root` `0700` | Copy a disk to `/var/lib/ula-recover/<name>` and find files in the copy, with the confined stock tools (always approved) |
 
 #### 1. `/usr/local/libexec/ula/ula-etc-snapshot`
 - **Purpose**: Commits or restores sanitized `/etc` configurations and installed-package manifests (`dpkg -l` / `pacman -Q`) in `/var/lib/ula/config-history.git`.
@@ -464,6 +465,16 @@ These commands run natively without `sudo` or capabilities:
 - **Hardcoded Restrictions**:
   - The tool runs as `UID 0` without capabilities or network, with Landlock access to the one device and the undo directory only (`helpers/common/ula_tool.c`). No option from the AI reaches it.
   - `repair` always asks, needs the file system's UUID, and refuses devices in use, RAID members and disks that report they are failing. It first saves what it overwrites, or the approval request says that there is no undo.
+
+#### 8. `/usr/local/libexec/ula/ula-recover`
+- **Purpose**: Copies a failing or damaged disk once with `ddrescue`, lists its partitions with `testdisk`, and finds files in the copy with `photorec`.
+- **Hardcoded Restrictions**:
+  - The tools run as `UID 0` without capabilities or network (`helpers/common/ula_tool.c`). `ddrescue` can read the one device and write the one result directory. `photorec` and `testdisk`, which parse whatever is on the disk, get no device, and the copy read-only.
+  - `image`, `retry` and `files` always ask. `status`, `stop` and `partitions` do not.
+  - Results go to `/var/lib/ula-recover/<name>` (`0700 root`) only. The output has numbers: no labels, file names or content.
+  - The source is opened with `O_EXCL` for the whole copy, so it is not in use and nobody can mount it meanwhile. A target on the same disk is refused through partitions, LVM, RAID, LUKS and Btrfs.
+  - A copy is continued only from the same disk (size, model and serial number, stored as a hash).
+  - The helper never deletes a copy or recovered files, and neither does `install.sh --uninstall --purge`.
 
 ---
 

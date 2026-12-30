@@ -85,7 +85,7 @@ sudo sh scripts/install.sh --uninstall --purge
 ```
 
 !!! warning
-    `--purge` cannot be undone. It also deletes the undo files of file system repairs and the history of changed configuration files. Undo what you want to undo with `ula rollback` first.
+    `--purge` cannot be undone. Only `/var/lib/ula-recover` (copies of broken disks) stays: delete it yourself. It also deletes the undo files of file system repairs and the history of changed configuration files. Undo what you want to undo with `ula rollback` first.
 
 Neither command reverts what the assistant changed on the system: configuration files, installed packages and firmware, certificates and keys in `/etc/ssl` and `/etc/wireguard`. The packages that the installer added and the boot menu backup `/boot/grub/grub.cfg.ula-prev` also stay.
 

@@ -114,7 +114,7 @@ static void tool_child(const struct ula_tool *t, int out_fd, int sock, pid_t kee
 
     if (dup2(out_fd, 1) < 0 || dup2(out_fd, 2) < 0) _exit(126);
     if (t->hold_fd >= 0 && fcntl(t->hold_fd, F_SETFD, 0) != 0) _exit(126);
-    if (chdir("/") != 0) _exit(126);
+    if (chdir(t->cwd ? t->cwd : "/") != 0) _exit(126);
     /* Stopping a repair half way is the worst outcome: a closed pipe must not. */
     if (t->must_finish) signal(SIGPIPE, SIG_IGN);
     else if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != keeper) _exit(126);

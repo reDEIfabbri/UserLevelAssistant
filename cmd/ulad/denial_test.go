@@ -303,3 +303,68 @@ func TestMountAsksWithPlan(t *testing.T) {
 		t.Fatalf("the AI saw %q", b.saw)
 	}
 }
+
+// ula-recover: the approval request shows the plan; what is refused or already
+// finished is not asked, and neither are status and stop.
+func TestRecoverAsksWithPlan(t *testing.T) {
+	dir := t.TempDir()
+	lib := filepath.Join(dir, "libexec")
+	if err := os.MkdirAll(lib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := "#!/bin/sh\necho \"$*\" >> " + dir + "/calls\n" +
+		"case \"$*\" in *vda*) echo 'RECOVER_IN_USE dev=/dev/vda'; exit 1;; *finished*) echo 'RECOVER name=finished state=finished';;" +
+		" *--dry-run*) echo 'RECOVER_PLAN op=image dev=/dev/sdb model=X';; *) echo \"RECOVER $1\";; esac\n"
+	if err := os.WriteFile(filepath.Join(lib, "ula-recover"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d, err := newDaemon(DaemonConfig{RunDir: filepath.Join(dir, "run"), StateDir: filepath.Join(dir, "state"),
+		LogDir: filepath.Join(dir, "log"), LibexecDir: lib, EtcRoot: filepath.Join(dir, "etc"), Backend: "demo", DisableWebAuth: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.brain = &scriptedBrain{steps: []brain.Decision{
+		{Tool: "ula-recover", Args: []string{"status"}},
+		{Tool: "ula-recover", Args: []string{"image", "/dev/vda", "sys"}},
+		{Tool: "ula-recover", Args: []string{"image", "/dev/sdb", "finished"}},
+		{Tool: "ula-recover", Args: []string{"image", "/dev/sdb", "old"}},
+		{Tool: "ula-recover", Args: []string{"stop", "old"}},
+	}}
+	d.prefs["approval_policy"] = "auto"
+	d.prefs["backend"] = "scripted"
+	snap, err := d.SubmitGoal("rescue the data of a broken disk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait := func(state string) string {
+		t.Helper()
+		for i := 0; i < 500; i++ {
+			tr := d.tasks[snap.ID]
+			tr.mu.Lock()
+			s := tr.snap
+			tr.mu.Unlock()
+			if s.State == state {
+				return s.PendingCommand
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("task did not reach state %s", state)
+		return ""
+	}
+	if cmd := wait("awaiting_approval"); !strings.HasPrefix(cmd, "ula-recover image /dev/sdb old") || !strings.Contains(cmd, "RECOVER_PLAN op=image dev=/dev/sdb") {
+		t.Fatalf("approval request: %q", cmd)
+	}
+	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	if want := "status\nimage --dry-run /dev/vda sys\nimage --dry-run /dev/sdb finished\nimage --dry-run /dev/sdb old\n"; string(calls) != want {
+		t.Fatalf("before the approval: %q", calls)
+	}
+	if err := d.ApproveTask(snap.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	wait("done")
+	waitSaved(t, d, snap.ID)
+	calls, _ = os.ReadFile(filepath.Join(dir, "calls"))
+	if !strings.HasSuffix(string(calls), "image /dev/sdb old\nstop old\n") {
+		t.Fatalf("after the approval: %q", calls)
+	}
+}

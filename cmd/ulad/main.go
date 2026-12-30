@@ -1873,6 +1873,16 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			} else {
 				approvalDetail = report
 			}
+		} else if toolBase == "ula-recover" && len(dec.Args) > 0 && !isDryRun(dec.Args) &&
+			(dec.Args[0] == "image" || dec.Args[0] == "retry" || dec.Args[0] == "files") {
+			// The operator sees which disk is copied and where to; what is
+			// refused, still running or already finished is not asked at all.
+			report, failRC := d.runHelper("ula-recover", append([]string{dec.Args[0], "--dry-run"}, dec.Args[1:]...), rec.Dir())
+			if failRC != 0 || !strings.HasPrefix(report, "RECOVER_PLAN ") {
+				preOut, preRC = report, failRC
+			} else {
+				approvalDetail = report
+			}
 		} else if host, ask := d.fetchAsks(toolBase, dec.Args); ask {
 			// %+q: a host with look-alike letters must not pass for another.
 			approvalDetail = fmt.Sprintf("FETCH_HOST %+q is not in allowed_hosts. Nothing has been sent to it yet.", host)
@@ -2855,7 +2865,7 @@ func (d *Daemon) runHelper(toolBase string, args []string, taskDir string) (stri
 	if helpers.IsTierC(toolBase) {
 		if sock := d.tierCBrokerSock(); sock != "" {
 			timeout := 120
-			if strings.HasPrefix(toolBase, "ula-pkg-") || toolBase == "ula-fw-install" || toolBase == "ula-fsck" {
+			if strings.HasPrefix(toolBase, "ula-pkg-") || toolBase == "ula-fw-install" || toolBase == "ula-fsck" || toolBase == "ula-recover" {
 				timeout = 900
 			}
 			res, err := tierc.NewClient(sock).Exec(tierc.Request{Tool: toolBase, Args: args, Env: env, TimeoutSec: timeout})

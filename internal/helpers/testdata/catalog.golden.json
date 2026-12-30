@@ -305,6 +305,14 @@
       "replay": false
     },
     {
+      "name": "ula-recover",
+      "tier": "C",
+      "area": "Changes as root",
+      "title": "Copies a failing disk and finds files in the copy",
+      "privilege": "root, through ula-tierc-broker",
+      "replay": false
+    },
+    {
       "name": "ula-fetch",
       "tier": "ulad",
       "area": "Workspace and virtual desktop",
@@ -319,7 +327,10 @@
       "ula-pkg-local",
       "ula-fw-install",
       "ula-fsck repair",
-      "ula-kmod"
+      "ula-kmod",
+      "ula-recover image",
+      "ula-recover retry",
+      "ula-recover files"
     ],
     "policies": {
       "auto": [],
@@ -343,7 +354,11 @@
       "ula-fsck check",
       "ula-mount-ctl list",
       "ula-mount-ctl umount",
-      "ula-mount-ctl --dry-run"
+      "ula-mount-ctl --dry-run",
+      "ula-recover --dry-run",
+      "ula-recover status",
+      "ula-recover stop",
+      "ula-recover partitions"
     ]
   }
 }

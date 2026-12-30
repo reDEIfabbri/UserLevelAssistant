@@ -653,6 +653,14 @@ if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/
 else
     fail "ula-mount-ctl" "${MC_OUT:-could not compile tests/c/mount_ctl.c}"
 fi
+RC_BIN="$WORK_DIR/recover"
+mkdir -p "$WORK_DIR/recover_dir"
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/recover.c" \
+        "$ROOT_DIR"/helpers/common/ula_{sandbox,tool,pkg,sha256}.c -o "$RC_BIN" -lm -ldl && RC_OUT="$("$RC_BIN" "$WORK_DIR/recover_dir" 2>&1)"; then
+    pass "ula-recover: only numbers leave it, a run ends when it is stopped or the target is full, and the tool never outlives its supervisor"
+else
+    fail "ula-recover" "${RC_OUT:-could not compile tests/c/recover.c}"
+fi
 PV_BIN="$WORK_DIR/pkg_verify"
 if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_verify.c" \
         "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_tool}.c -o "$PV_BIN" -lm -ldl && PV_OUT="$("$PV_BIN" 2>&1)"; then
