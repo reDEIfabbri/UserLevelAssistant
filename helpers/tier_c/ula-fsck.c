@@ -525,6 +525,7 @@ static int do_repair(struct target *t, const char *uuid, int dry_run) {
     }
     if (undo && access(file, F_OK) == 0) {
         printf("UNDO_FILE %s\n", file);
+        if (res.running) printf("NOTE wait until ula-fsck check no longer reports FSCK_BUSY before you undo anything\n");
         if (image) printf("NOTE to undo, as root and unmounted: dd if=%s of=%s bs=1M conv=fsync\n", file, t->node);
         else printf("NOTE to undo, as root and unmounted: e2undo %s %s\n", file, t->node);
     }
