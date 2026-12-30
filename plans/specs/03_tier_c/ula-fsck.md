@@ -32,7 +32,7 @@ ula-fsck repair --uuid <uuid> [--dry-run] <block-dev>
 
 | Exit | Meaning |
 | :--- | :--- |
-| `0` | `check` finished (`state=clean`, `errors` or `log_not_replayed`); `repair`: a second check found it clean |
+| `0` | `check` finished (`state=clean`, `errors`, `log_not_replayed` or `main_superblock_lost`); `repair`: a second check found it clean |
 | `1` | Mounted or in use, no known file system, no room for the undo data, the tool failed, timeout, or not clean after the repair |
 | `2` | Usage, or not a block device |
 | `3` | Wrong UUID, RAID member, LUKS, LVM, ZFS or BitLocker, signatures of several formats, external journal, failing disk, Btrfs repair |
@@ -60,7 +60,15 @@ Saved in `/var/lib/ula-fsck` (`0700 root`) before the repair writes:
 | XFS, FAT up to 2 GiB | Full copy of the device (sparse) | Device size + 256 MiB |
 | XFS, FAT above 2 GiB | Nothing: the plan says `UNDO none` | - |
 
-Undo is an operator action; the output has the command. Files are not removed automatically. An undo is not a backup.
+Undo is an operator action; the output has the command. An undo is not a backup.
+
+**Cleanup**: a repair first deletes saved files that are more than 30 days old; by then the file system has been in use and an undo would destroy it. The plan that the operator approves announces it (`CLEANUP`). `check` and `--dry-run` delete nothing. Files dated before September 2026 stay, because the clock was wrong when they were made.
+
+## 5a. Lost ext superblock
+
+If the first 256 KiB carry no known signature, boot sector or partition table, `check` looks for a backup superblock in block groups 1, 3, 5, 7 and 9 for block sizes of 1, 2 and 4 KiB (the default layout). A copy can also be left over from an earlier format below data without a signature, such as plain dm-crypt. So it counts only if its own fields fit its place and the device, and the root directory's inode is where its group descriptors say. Otherwise the device stays `type=unknown`.
+
+`check` then reports `state=main_superblock_lost` with a `WARN`, which is also in the plan that the operator approves. The repair runs `e2fsck -b <block> -B <size>`, writes the main superblock back, and is verified without the backup copy. The undo file restores every byte.
 
 ## 6. Time limits
 
@@ -69,7 +77,7 @@ The helper answers within 14 minutes (`ulad` waits 15). A check is stopped then.
 ## 7. Limits
 
 - The root file system of the running system needs a rescue system.
-- An ext file system whose primary superblock is destroyed is reported as `type=unknown`; backup superblocks are not tried.
+- Backup superblocks are not found with a non-default number of blocks per group, `meta_bg`, 64 KiB blocks, or if the root directory is destroyed too.
 - Btrfs file systems on several devices are not checked.
 - `exfat`, NTFS and F2FS are not supported.
 
