@@ -434,6 +434,45 @@ assert_exit 3 "ula-etc-patch rejects init= in /etc/default/grub" "$LIBEXEC_DIR/u
 # grub-mkconfig sources /etc/default/grub as root: "KEY=v cmd" runs cmd.
 printf 'GRUB_TIMEOUT=5 touch %s/pwned\n' "$WORK_DIR" > "$WORK_DIR/tmpl-grubcmd"
 assert_exit 3 "ula-etc-patch rejects an unquoted GRUB value with a command after it" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/default/grub" --template "$WORK_DIR/tmpl-grubcmd"
+# Package sources (one-line and deb822) and systemd-networkd files.
+mkdir -p "$WORK_DIR/etc/apt/sources.list.d" "$WORK_DIR/etc/systemd/network"
+etc_try() { # expected exit, title, target below etc, template (printf %b)
+    printf '%b' "$4" > "$WORK_DIR/tmpl-fmt"
+    rm -f "$WORK_DIR/etc/$3"
+    assert_exit "$1" "ula-etc-patch $2" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/$3" --template "$WORK_DIR/tmpl-fmt"
+}
+KR=/usr/share/keyrings
+L=apt/sources.list.d/x.list
+D=apt/sources.list.d/x.sources
+SRC='Types: deb\nURIs: https://deb.example.org/debian\nSuites: trixie\nComponents: main\n'
+etc_try 0 "accepts a one-line source with two system keyrings" $L "deb [arch=amd64 signed-by=$KR/a.gpg,/etc/apt/keyrings/b.asc] https://deb.example.org/debian trixie main\n"
+etc_try 3 "rejects a second keyring outside the system folders" $L "deb [signed-by=$KR/a.gpg,/home/ula/evil.gpg] https://deb.example.org/debian trixie main\n"
+etc_try 3 "rejects a keyring path with .." $L "deb [signed-by=$KR/../../../home/ula/evil.gpg] https://deb.example.org/debian trixie main\n"
+etc_try 0 "accepts a deb822 source" $D "# comment\nEnabled: yes\n${SRC}Architectures: amd64 arm64\nSigned-By: $KR/debian-archive-keyring.gpg\n"
+etc_try 0 "accepts Debian's cloud source file" $D "Types: deb deb-src\nURIs: mirror+file:///etc/apt/mirrors/debian.list\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: $KR/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: mirror+file:///etc/apt/mirrors/debian-security.list\nSuites: trixie-security\nComponents: main\n"
+etc_try 0 "accepts deb822 values on indented lines" $D "Types: deb\nURIs:\n https://a.example.org/x\n# comment\n http://b.example.org/x\nSuites: ./\n"
+for bad in 'Trusted: yes' 'trusted: yes' 'Allow-Insecure: yes' 'Allow-Weak: yes' 'Check-Valid-Until: no' \
+           'Signed-By: /home/ula/evil.gpg' "Signed-By: $KR/a.gpg /home/ula/evil.gpg" "Signed-By: $KR/a.gpg\n# c\n /home/ula/evil.gpg" \
+           "Signed-By: $KR/../../../home/ula/evil.gpg" 'Signed-By:\n -----BEGIN PGP PUBLIC KEY BLOCK-----' 'Signed-By : /home/ula/evil.gpg' \
+           'URIs: file:///home/ula/repo' 'URIs: mirror+file:///home/ula/list' 'URIs: mirror+file:///etc/apt/mirrors/../../../home/ula/list' \
+           '\nTypes: deb' ' \nSigned-By: /home/ula/evil.gpg' '\r\nTypes: deb' 'Suites: {{ULA_SECRET:demo_psk}}'; do
+    etc_try 3 "rejects deb822 '$bad'" $D "$SRC$bad\n"
+done
+etc_try 3 "rejects an empty deb822 file" $D '# nothing\n'
+N=systemd/network/10-x.network
+etc_try 0 "accepts a static networkd configuration" $N '# lan\n[Match]\nName=enp1s0\n\n[Network]\nAddress=192.0.2.10/24\nGateway=192.0.2.1\nDNS = 192.0.2.53\n\n[Route]\nDestination=198.51.100.0/24\nGateway=192.0.2.2\n'
+[[ "$(stat -c %a "$WORK_DIR/etc/$N" 2>/dev/null)" == 644 ]] && pass "ula-etc-patch keeps .network files readable for networkd" || fail "networkd file mode" "expected 0644"
+assert_exit 0 "ula-etc-patch forces 0644 for .network files" "$LIBEXEC_DIR/ula-etc-patch" --target "$WORK_DIR/etc/$N" --template "$WORK_DIR/tmpl-fmt" --mode 0600
+[[ "$(stat -c %a "$WORK_DIR/etc/$N" 2>/dev/null)" == 644 ]] || fail "networkd file mode with --mode 0600" "expected 0644"
+for bad in '[Address]\nAddress=192.0.2.1/24\nNFTSet=address:inet:ula_egress:allowed' '[DHCPv4]\nNFTSet=address:inet:f:s' \
+           '[Network]\nDHCPServer=yes' '[Network]\nIPMasquerade=ipv4' '[Network]\nIPForward=yes' '[Network]\nIPv6SendRA=yes' \
+           '[DHCPServer]\nPoolSize=10' '[Network]\nDNS=192.0.2.1 \\\nNFTSet=x' '[network]\nDHCP=yes' 'Unknown=1' \
+           '[Network]\nDescription={{ULA_SECRET:demo_psk}}'; do
+    etc_try 3 "rejects networkd '$bad'" $N "[Match]\nName=enp1s0\n$bad\n"
+done
+etc_try 3 "rejects a networkd file without [Match]" $N '[Network]\nDHCP=yes\n'
+etc_try 3 "rejects a networkd file with an empty [Match]" $N '[Match]\nName=\n[Network]\nDHCP=yes\n'
+etc_try 3 "rejects networkd drop-ins and .netdev files" systemd/network/x.netdev '[NetDev]\nName=x\nKind=bridge\n'
 mkdir -p "$WORK_DIR/boot/grub"
 printf '#!/bin/sh\n. "%s/etc/default/grub"\necho ok > "$2"\n' "$WORK_DIR" > "$WORK_DIR/fake-mkconfig"; chmod 0755 "$WORK_DIR/fake-mkconfig"
 cp "$WORK_DIR/tmpl-grubcmd" "$WORK_DIR/etc/default/grub"

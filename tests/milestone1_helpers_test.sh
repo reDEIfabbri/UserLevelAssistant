@@ -562,6 +562,16 @@ assert_exit 3 "ula-etc-snapshot refuses diff of wpa_supplicant.conf" "$BIN_DIR/u
 WPA_BEFORE="$(cat "$TMP_DIR/etc/wpa_supplicant.conf")"
 echo "network={ssid=\"Changed\"}" > "$TMP_DIR/etc/wpa_supplicant.conf"
 printf '[wifi]\nssid=New\n' > "$TMP_DIR/etc/NetworkManager/system-connections/New.nmconnection"
+# A rolled-back new file must not take its (now empty) folder with it.
+mkdir -p "$TMP_DIR/etc/systemd/network"
+echo x > "$TMP_DIR/etc/systemd/network/new.network"
+"$BIN_DIR/ula-etc-snapshot" commit --reason with-new-file >/dev/null || true
+RB0=0; "$BIN_DIR/ula-etc-snapshot" rollback "$SNAP_HASH" --file systemd/network/new.network >/dev/null 2>&1 || RB0=$?
+if [ "$RB0" -eq 0 ] && [ ! -e "$TMP_DIR/etc/systemd/network/new.network" ] && [ -d "$TMP_DIR/etc/systemd/network" ]; then
+    echo "[PASS] ula-etc-snapshot rollback of a new file keeps its folder"; PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-etc-snapshot rollback of a new file keeps its folder (rc=$RB0)"; FAIL=$((FAIL + 1))
+fi
 RB1=0; "$BIN_DIR/ula-etc-snapshot" rollback "$SNAP_HASH" --file wpa_supplicant.conf >/dev/null || RB1=$?
 RB2=0; "$BIN_DIR/ula-etc-snapshot" rollback "$SNAP_HASH" --file NetworkManager/system-connections/New.nmconnection >/dev/null || RB2=$?
 if [ "$RB1" = 0 ] && [ "$RB2" = 0 ] && [ "$(cat "$TMP_DIR/etc/wpa_supplicant.conf")" = "$WPA_BEFORE" ] && \

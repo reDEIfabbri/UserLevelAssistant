@@ -28,6 +28,8 @@ These run as root through a separate broker and wait for `ula approve` under the
     | `/etc/sysctl.d/*.conf` | `net.*`, `vm.*`, `fs.inotify.*`, `fs.file-max` |
     | `/etc/resolv.conf` | `nameserver`, `search`, `domain`, `options`, `sortlist` |
     | `/etc/apt/sources.list`, `/etc/apt/sources.list.d/*.list` | `deb`/`deb-src` lines with keys from the standard keyring folders |
+    | `/etc/apt/sources.list.d/*.sources` | The same in the newer format; nothing that turns off signature checks |
+    | `/etc/systemd/network/*.network` | Addresses, routes, DNS and DHCP client settings |
     | `/etc/pacman.d/mirrorlist` | `Server =` lines |
     | `/etc/default/grub` | Known `GRUB_` settings, without risky kernel options such as `init=` |
 
