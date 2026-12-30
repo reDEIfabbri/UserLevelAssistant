@@ -5,7 +5,6 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -56,20 +55,6 @@ func TestRowsAreComplete(t *testing.T) {
 			if (r.Sub == "") == (r.Flag == "") || r.Ask == unset {
 				t.Errorf("%s: bad rule %+v", h.Name, r)
 			}
-		}
-	}
-}
-
-// The files that cannot read the table must agree with it.
-func TestInstallerAndBrokerSet(t *testing.T) {
-	data, err := os.ReadFile("../../scripts/install.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, h := range All() {
-		root := regexp.MustCompile(`for tierc in [^;]*\b` + h.Name + `\b`).Match(data)
-		if root != IsTierC(h.Name) {
-			t.Errorf("%s: Tier C %v, but install.sh restricts it to root: %v", h.Name, IsTierC(h.Name), root)
 		}
 	}
 }

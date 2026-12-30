@@ -66,7 +66,7 @@ One service-internal verb sits outside the Tier C list: `input-lock on|off` (con
 
 | OS | Tier C Broker |
 | :--- | :--- |
-| **Linux** | `ula-tierc-broker` (`systemd`), 9 helpers `0700 root:root`, jobs only from `UID ulad` |
+| **Linux** | `ula-tierc-broker` (`systemd`), Tier C helpers `0700 root:root`, jobs only from `UID ulad` |
 | **FreeBSD / OpenBSD** | Same Go broker under `rc.d`; no `doas` rule for Tier C |
 | **macOS** | Same Go broker as a root `launchd` daemon on a Unix socket (installer-placed plist; `SMJobBless` is deprecated). Not shipped on macOS: `fw-install`, `kmod` (kexts need interactive user approval) |
 | **Windows** | `ulad-svc.exe` (this spec) |

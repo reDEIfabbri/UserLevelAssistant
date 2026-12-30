@@ -9,7 +9,7 @@
 
 ## 1. Purpose of This Specification Suite
 
-This directory provides **implementation-ready engineering specifications** for every executable binary, OS policy file, and deployment target in **UserLevelAssistant (`ula`)**—46 files total (1 master index, 43 binary specifications across Core/Tier A/Tier B/Tier C, and 2 OS configuration & deployment specifications).
+This directory provides **implementation-ready engineering specifications** for every executable binary, OS policy file, and deployment target in **UserLevelAssistant (`ula`)**.
 
 ---
 
@@ -41,9 +41,9 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 
 ---
 
-## 3. Complete Specification Index (39 Binaries + 2 System/Deployment Specs)
+## 3. Complete Specification Index
 
-### A. Core Control Plane & Operator Binaries (`00_core/`) — 4 Binaries
+### A. Core Control Plane & Operator Binaries (`00_core/`)
 | Binary | Install Path | Privilege / Role | Spec |
 | :--- | :--- | :--- | :--- |
 | `ulad` | `/usr/local/sbin/ulad` | `UID ulad`, `GID ula-net` (`ulad.service`) | [ulad.md](00_core/ulad.md) |
@@ -51,7 +51,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ula` | `/usr/local/bin/ula` | Operator CLI (`ula-operator` socket + root vault/auth) | [ula.md](00_core/ula.md) |
 | `ulad-svc` | `ulad-svc.exe` | Windows Tier C broker (Named Pipe `\\.\pipe\ula-tier-c`); macOS uses the Go `ula-tierc-broker` instead (planning spec) | [ulad-svc.md](00_core/ulad-svc.md) |
 
-### B. Tier A Unprivileged Binaries (`01_tier_a/`) — 9 Binaries
+### B. Tier A Unprivileged Binaries (`01_tier_a/`)
 *(Installed in `/usr/local/libexec/ula/`, `root:ula` `0750`, zero `UID 0`, zero `setcap`)*
 
 | Binary | Domain | Single Purpose | Spec |
@@ -66,10 +66,10 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ula-pkg-verify` | Packages / Integrity | Installed files compared with the package database (`dpkg --verify` / `pacman -Qkk`) | [ula-pkg-verify.md](01_tier_a/ula-pkg-verify.md) |
 | `ula-sec-audit` | Security | `lynis` audit without root; findings as hints | [ula-sec-audit.md](01_tier_a/ula-sec-audit.md) |
 
-### C. Tier B Zero-Root Scoped Helpers (`02_tier_b/`) — 22 Tier B Binaries Across 6 Domains (+ 2 Tier C)
+### C. Tier B Zero-Root Scoped Helpers (`02_tier_b/`) — 6 Domains
 *(Installed in `/usr/local/libexec/ula/`, zero `UID 0`, `PR_SET_NO_NEW_PRIVS` + Landlock LSM + `seccomp-bpf`)*
 
-`ula-kmod` (B3) and `ula-mount-ctl` (B5) keep their specs in `02_tier_b/` so each domain is complete, but both are Tier C helpers run by `ula-tierc-broker` and count toward section D (9 A + 22 B + 9 C = 40).
+`ula-kmod` (B3) and `ula-mount-ctl` (B5) keep their specs in `02_tier_b/` so each domain is complete, but both are Tier C helpers run by `ula-tierc-broker` and count toward section D.
 
 | Domain | Binary | Owner & Mode | Capability / Mechanism | Spec |
 | :--- | :--- | :--- | :--- | :--- |
@@ -98,7 +98,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | **B6: Input, RT & RTC Clock** | `ula-av-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep`; control/camera nodes only, phase-2 ioctl-only (no capture) | [ula-av-diag.md](02_tier_b/ula-av-diag.md) |
 | **B6: Input, RT & RTC Clock** | `ula-time-ctl` | `root:ula` `0750` | `cap_sys_time=p` (forward-only step, to the `ulad` hint or the floor) | [ula-time-ctl.md](02_tier_b/ula-time-ctl.md) |
 
-### D. Tier C Narrow Single-Purpose `UID 0` Binaries (`03_tier_c/`) — 9 Binaries
+### D. Tier C Narrow Single-Purpose `UID 0` Binaries (`03_tier_c/`)
 *(Installed in `/usr/local/libexec/ula/`, `root:root` `0700`, run only by `ula-tierc-broker` for `UID ulad`, confined to `ula-worker.slice`)*
 
 | Binary | Single Purpose | Spec |
@@ -113,7 +113,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ula-kmod` | Load/unload/reload installed kernel modules with parameters (always asks the operator) | [ula-kmod.md](02_tier_b/ula-kmod.md) |
 | `ula-mount-ctl` | Read-only `.iso`/image/USB mounts under `/run/ula/mounts/<name>` | [ula-mount-ctl.md](02_tier_b/ula-mount-ctl.md) |
 
-### E. System Configurations & Deployment Targets (`04_system_and_deploy/`) — 2 Specs
+### E. System Configurations & Deployment Targets (`04_system_and_deploy/`)
 | Subsystem | Coverage | Spec |
 | :--- | :--- | :--- |
 | OS Configs & Policies | `/etc/ula/config.toml`, `secrets.vault`, Tier C root broker, Polkit, `udev`, `nftables`, `systemd` units, `:99` X11 startup | [os_configs_and_policies.md](04_system_and_deploy/os_configs_and_policies.md) |

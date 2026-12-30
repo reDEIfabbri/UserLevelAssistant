@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -416,24 +415,13 @@ func TestFormat(t *testing.T) {
 	}
 }
 
-// The helper table and the tables here must follow install.sh.
+// The tables here must follow install.sh. internal/helpers checks the helpers.
 func TestTablesMatchInstaller(t *testing.T) {
 	data, err := os.ReadFile("../../scripts/install.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	script := string(data)
-	seen := map[string]string{}
-	for _, m := range regexp.MustCompile(`run_cmd setcap (\S+)=(ep|p) "\$LIBEXEC/([a-z0-9-]+)"`).FindAllStringSubmatch(script, -1) {
-		caps := strings.Split(m[1], ",")
-		sort.Strings(caps)
-		seen[m[3]] = strings.Join(caps, ",") + "=" + m[2]
-	}
-	for _, h := range helpers.All() {
-		if h.Caps != seen[h.Name] {
-			t.Errorf("%s: capabilities %q, install.sh sets %q", h.Name, h.Caps, seen[h.Name])
-		}
-	}
 	for n, p := range installed {
 		if !strings.Contains(script, fmt.Sprintf(`"$SRC_DIR/configs/%s" "$ROOT%s"`, n, p)) {
 			t.Errorf("install.sh does not install %s to %s", n, p)

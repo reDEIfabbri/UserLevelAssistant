@@ -23,7 +23,7 @@
   - `deploy/iso/archiso/` — Minimal Arch Linux Live/Install ISO (`i686` / `x86_64`).
   - `deploy/iso/debian-live/` — Debian `live-build` ISO (`amd64` / `i386` for legacy DDR2/DDR3/BIOS systems).
 - **Prepackaged Contents**:
-  - Full 41-binary UNIX toolbelt (`ulad` / `ula-worker` / `ula-tierc-broker` / `ula` + 37 Tier A/B/C helpers) pre-installed and active on boot.
+  - Full UNIX toolbelt (`ulad` / `ula-worker` / `ula-tierc-broker` / `ula` + all Tier A/B/C helpers) pre-installed and active on boot.
   - Offline kernel headers, DKMS toolchain (`gcc`, `make`, `dkms`, `linux-headers`), `linux-firmware` blobs, and offline snapshots of `man-pages`, Arch Wiki (`arch-wiki-docs`), and Debian Wiki caches so `ula` can diagnose hardware and repair drivers even **without an internet connection**.
   - Optional local quantized LLM sidecar (`llama-server` + small 1.5B–3B GGUF model) or auto-discovery of a LAN inference server (`local_lan`), plus `127.0.0.1:8420` Web UI & `:5900` VNC / `/stream.ts` available from first boot.
 
