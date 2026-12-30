@@ -59,6 +59,6 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T47 | done | desk ula-dashboard@6298781 | dashboard | - | - | CI in the ula-dashboard repository: type check, tests and build on every pull request |
 | T48 | done | desk 0f87b58 | ci | - | - | `scripts/task done` refuses a commit that changes only `TODO.md` (T31 was closed with its claim commit) |
 | T49 | done | desk 52fca72 | daemon | - | - | One Go table for the facts of each helper (tier, capabilities, approval rule, replay); `ulad`, `ula doctor` and the replay code read it. Tests show that approvals do not change. Changes approval code: the operator reviews it |
-| T50 | doing | desk 2026-12-30 | dashboard | - | T49 | Serve the helper table and the approval rules (`GET /api/helpers`), and remove the copies in ula-dashboard; before D16 |
+| T50 | review | desk 2026-12-30 | dashboard | - | T49 | Serve the helper table and the approval rules (`GET /api/helpers`), and remove the copies in ula-dashboard; before D16 |
 | T51 | open | - | ci | - | T49 | CI compares the helper table with `install.sh`, the Dockerfile, the spec index and the helper counts in the documents |
 | T52 | done | desk 365bd3f | helper | - | - | `ula-pkg-install` and `ulad` read `--dry-run` the same way; more than 64 packages are refused |
