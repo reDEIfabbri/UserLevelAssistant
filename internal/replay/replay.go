@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"ula/internal/dlp"
+	"ula/internal/helpers"
 )
 
 // AuditEntry is one step record written to audit.jsonl.
@@ -197,12 +198,6 @@ func (r *Recorder) SavePatch(name, content string) (string, error) {
 	return path, nil
 }
 
-// tierC lists the helpers that only run as root (0700 root:root).
-var tierC = map[string]bool{
-	"ula-etc-snapshot": true, "ula-etc-patch": true, "ula-pkg-install": true, "ula-pkg-local": true,
-	"ula-fw-install": true, "ula-cert-op": true, "ula-fsck": true, "ula-kmod": true, "ula-mount-ctl": true,
-}
-
 // replayPrelude is the fixed part of every reproduce.sh: options, the
 // run_step wrapper, and input(), which finds a recorded input file (template,
 // package, firmware), checks its pinned SHA-256 and stages a copy where the
@@ -300,11 +295,11 @@ func (r *Recorder) CompileReproduceScript() (string, error) {
 	secrets := map[string]bool{}
 	for _, e := range entries {
 		// Only steps that ran and succeeded replay (approval events carry the tool name too).
-		if e.Event != "tool_exec" || e.Tool == "" || e.ExitCode != 0 || !isReplayableEntry(e) {
+		if e.Event != "tool_exec" || e.Tool == "" || e.ExitCode != 0 || !helpers.Replays(filepath.Base(e.Tool), e.Args) {
 			continue
 		}
 		base := filepath.Base(e.Tool)
-		if tierC[base] {
+		if helpers.IsTierC(base) {
 			needRoot = true
 		}
 		fmt.Fprintf(&steps, "# Step %d\nSTEP=%d\n", e.Step, e.Step)
@@ -523,44 +518,6 @@ func (r *Recorder) writeCastLocked(text string) {
 		return
 	}
 	_, _ = r.castF.Write(append(b, '\n'))
-}
-
-func isReplayableEntry(e AuditEntry) bool {
-	base := filepath.Base(e.Tool)
-	switch base {
-	case "ula-etc-patch":
-		return !hasFlag(e.Args, "--diff")
-	case "ula-etc-snapshot":
-		// A rollback names a snapshot that exists only on the original machine.
-		return len(e.Args) > 0 && e.Args[0] == "commit"
-	case "ula-pkg-install", "ula-svc", "ula-net-ctl", "ula-gui":
-		return true
-	case "ula-kmod":
-		return !hasFlag(e.Args, "--dry-run")
-	case "ula-pkg-local", "ula-fw-install":
-		return len(e.Args) > 0 && e.Args[0] == "install"
-	case "ula-cert-op":
-		if len(e.Args) == 0 {
-			return false
-		}
-		switch e.Args[0] {
-		case "wireguard-gen", "tls-selfsigned", "tls-csr", "ssh-keygen":
-			return true
-		}
-		return false
-	case "ula-fs":
-		if len(e.Args) == 0 {
-			return false
-		}
-		switch e.Args[0] {
-		case "mkdir", "write", "append", "cp", "mv", "rm", "symlink", "hardlink":
-			return true
-		default:
-			return false
-		}
-	default:
-		return false
-	}
 }
 
 func hasFlag(args []string, flag string) bool {

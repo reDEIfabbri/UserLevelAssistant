@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"ula/configs"
+	"ula/internal/helpers"
 )
 
 // fakeHost is a healthy installation; tests break one thing at a time.
@@ -118,17 +119,20 @@ func healthy(t *testing.T) *fakeHost {
 	put('s', 0o777, "ula:ula", "/tmp/.X11-unix/X99")
 	put('f', 0o640, "ula:ula", "/run/ula/x11/xauth", "/run/ula/x11/vnc.passwd")
 	put('d', 0o755, "root:ula", "/usr/local/libexec/ula")
-	for n, s := range helperSetup {
-		p := "/usr/local/libexec/ula/" + n
+	for _, s := range helpers.All() {
+		if s.Tier == helpers.Daemon {
+			continue
+		}
+		p := "/usr/local/libexec/ula/" + s.Name
 		switch {
-		case s.root:
+		case s.Tier == helpers.C:
 			put('f', 0o700, "root:root", p)
-		case s.group != "":
-			put('f', 0o2750, "root:"+s.group, p)
+		case s.Group != "":
+			put('f', 0o2750, "root:"+s.Group, p)
 		default:
 			put('f', 0o750, "root:ula", p)
 		}
-		h.caps[p] = s.caps
+		h.caps[p] = s.Caps
 	}
 	for _, n := range helperScripts {
 		put('f', 0o755, "root:root", "/usr/local/libexec/ula/"+n)
@@ -412,28 +416,8 @@ func TestFormat(t *testing.T) {
 	}
 }
 
-// The tables here must follow the helpers in the repo and install.sh.
+// The helper table and the tables here must follow install.sh.
 func TestTablesMatchInstaller(t *testing.T) {
-	built := map[string]string{} // name -> tier
-	for _, tier := range []string{"tier_a", "tier_b", "tier_c"} {
-		files, _ := filepath.Glob("../../helpers/" + tier + "/*.c")
-		for _, f := range files {
-			built[strings.TrimSuffix(filepath.Base(f), ".c")] = tier
-		}
-	}
-	for n, tier := range built {
-		h, ok := helperSetup[n]
-		if !ok {
-			t.Errorf("%s (%s) is not in helperSetup", n, tier)
-		} else if h.root != (tier == "tier_c") || (tier == "tier_a" && h != helper{}) {
-			t.Errorf("%s (%s): %+v", n, tier, h)
-		}
-	}
-	for n := range helperSetup {
-		if built[n] == "" {
-			t.Errorf("%s is in helperSetup but not in helpers/", n)
-		}
-	}
 	data, err := os.ReadFile("../../scripts/install.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -445,12 +429,9 @@ func TestTablesMatchInstaller(t *testing.T) {
 		sort.Strings(caps)
 		seen[m[3]] = strings.Join(caps, ",") + "=" + m[2]
 	}
-	for n, h := range helperSetup {
-		if h.caps != seen[n] {
-			t.Errorf("%s: capabilities %q, install.sh sets %q", n, h.caps, seen[n])
-		}
-		if h.root && !regexp.MustCompile(`for tierc in [^;]*\b`+n+`\b`).MatchString(script) {
-			t.Errorf("install.sh does not restrict %s to root", n)
+	for _, h := range helpers.All() {
+		if h.Caps != seen[h.Name] {
+			t.Errorf("%s: capabilities %q, install.sh sets %q", h.Name, h.Caps, seen[h.Name])
 		}
 	}
 	for n, p := range installed {

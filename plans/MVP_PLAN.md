@@ -114,7 +114,7 @@ UserLevelAssistant/
 
 ### Milestone 3 — Remaining 15 Domain Helpers: 13 Tier B + 2 Tier C (Kernel, Hardware, Storage, BT, Input, RT)
 - **Scope**:
-  - **Batch 3A (Kernel, Board & BT — 8 helpers)**: `ula-crash-irq-diag` (**done**), `ula-proc-diag` (**done**), `ula-dmi-acpi` (**done**), `ula-usb-ctl` (**done**), `ula-power-thermal` (**done**), `ula-gpu-diag` (**done**), `ula-kmod` (**done**; Tier C, broker allowlist + `alwaysApprove`), `ula-bt-ctl`.
+  - **Batch 3A (Kernel, Board & BT — 8 helpers)**: `ula-crash-irq-diag` (**done**), `ula-proc-diag` (**done**), `ula-dmi-acpi` (**done**), `ula-usb-ctl` (**done**), `ula-power-thermal` (**done**), `ula-gpu-diag` (**done**), `ula-kmod` (**done**; Tier C, always asks), `ula-bt-ctl`.
   - **Batch 3B (Storage, Mount, Input, Sound/Camera & Clock — 7 helpers)**: `ula-smart-diag` (**done**), `ula-fs-diag` (**done**), `ula-mount-ctl` (**done**; Tier C, broker allowlist), `ula-input-diag` (**done**), `ula-rt-test` (**done**), `ula-time-ctl`, `ula-av-diag`.
   - Wire Landlock + `seccomp-bpf` confinement, `setcap`/`setgid` + ACL rules in `scripts/install.sh`, `cmd/ulad` + `cmd/ula-worker` allowlists, and `internal/context/prompt.go` tool schemas.
 - **Verification**:

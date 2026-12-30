@@ -82,7 +82,7 @@ FW_REMOVED dest=<fwroot>/updates/<rel> status=removed|absent [initramfs=...]
 
 ## 6. `ulad` Integration
 
-- `inspect` needs no approval. `install` and `remove` always need it (`alwaysApprove`).
+- `inspect` needs no approval. `install` and `remove` always need it (`Ask: Always` in `internal/helpers`).
 - For `install`, `ulad`:
   1. runs `inspect` itself through the broker;
   2. prefixes the report with the `PROVENANCE` line;
