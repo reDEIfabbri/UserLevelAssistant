@@ -64,4 +64,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T52 | done | desk 365bd3f | helper | - | - | `ula-pkg-install` and `ulad` read `--dry-run` the same way; more than 64 packages are refused |
 | T53 | done | laptop 8cce478 | ai | - | - | Describe `ula-pkg-local`, `ula-fw-install` and `ula-cert-op` in the prompt (JIT tool lines): the AI is never told that they exist. Then remove them from `notInPrompt` in `internal/helpers/copies_test.go` |
 | T54 | done | laptop 4109356 | helper | - | - | `ula-fsck`: check the root directory itself before a backup superblock counts (T20 follow-up; `main` is red without it) |
-| T55 | doing | desk 2026-12-30 | docs | - | - | Test VM guide: fill in the SSH key automatically, and say how to add one to a running VM |
+| T55 | done | desk bdfe33d | docs | - | - | Test VM guide: fill in the SSH key automatically, and say how to add one to a running VM |
