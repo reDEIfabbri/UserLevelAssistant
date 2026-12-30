@@ -17,7 +17,7 @@
   - **M2**: done (`ula-pkg-local`, `ula-fw-install`, `ula-cert-op`, `ula-doc` / `internal/docindex`, action ledger).
   - **M3** (`ula-smart-diag`, `ula-fs-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-crash-irq-diag`, `ula-power-thermal`, `ula-usb-ctl`, `ula-kmod`, `ula-mount-ctl`, `ula-input-diag`, `ula-gpu-diag`, `ula-rt-test`, `ula-time-ctl` done): Remaining 2 domain helpers (both Tier B): Bluetooth and sound/camera.
   - **M4**: FreeBSD / OpenBSD PAL (`internal/pal/`, `doas`, `pf`, `rc.d`, Capsicum / `pledge`+`unveil`).
-  - **M5**: `ula doctor` done ([`internal/doctor`](internal/doctor/checks.go); update its tables when you add a unit or installed file; helpers and capabilities come from [`internal/helpers`](internal/helpers/helpers.go); `go test ./internal/doctor ./internal/helpers` checks both against `helpers/` and `install.sh`); open: hardened `install.sh`, Arch/Debian packages, and bootable rescue ISOs.
+  - **M5**: `ula doctor` done ([`internal/doctor`](internal/doctor/checks.go); update its tables when you add a unit or installed file; helpers and capabilities come from [`internal/helpers`](internal/helpers/helpers.go); `go test ./internal/doctor ./internal/helpers` compares both with `helpers/`, `install.sh`, the Dockerfile, the `Makefile` and the helper tables and counts in the documents); open: hardened `install.sh`, Arch/Debian packages, and bootable rescue ISOs.
 
 ---
 
@@ -29,7 +29,7 @@
 | [`PRIVILEGE_TIERS.md`](PRIVILEGE_TIERS.md) | Tier A / B / C rules, forbidden groups, Landlock/`seccomp-bpf` confinement, Tier C root broker, `polkit`, `udev`, and 5-layer DLP |
 | [`PROMPT_AND_CONTEXT.md`](PROMPT_AND_CONTEXT.md) | 5-block KV-cache-aligned prompt engine, `/var/lib/ula/context/*.kv`, JIT tool loading, and `>30`-line output slicing |
 | [`plans/MVP_PLAN.md`](plans/MVP_PLAN.md) | Active Phase 2 Linux + BSD roadmap (Milestones 1–5) and verification gates |
-| [`plans/specs/README.md`](plans/specs/README.md) | Universal helper binary contract (`0..4` exit codes, Landlock/`seccomp`, DLP) and index of all 43 executable specs |
+| [`plans/specs/README.md`](plans/specs/README.md) | Universal helper binary contract (`0..4` exit codes, Landlock/`seccomp`, DLP) and index of all executable specs |
 | [`plans/README.md`](plans/README.md) | Hub linking UML diagrams (`plans/UML/`), user stories (`plans/user_stories/`), specs, POC/MVP plans, and presentation |
 | [`plans/presentation/README.md`](plans/presentation/README.md) | 10-minute offline HTML5/Markdown slides + 5-minute interactive demo (`run-demo.sh`) |
 | [`docs/`](docs/) | **User** documentation (MkDocs site + man page sources in `docs/man/`). Update it with every user-visible change; regenerate `man/` with `make man` and check with `make man-check docs`. Keep design notes in `plans/`, not here. |
@@ -64,7 +64,7 @@ UserLevelAssistant/
 │   ├── common/             # Shared sandbox & validator library (ula_sandbox.h / ula_sandbox.c)
 │   ├── tier_a/             # Unprivileged helpers (see, gui, launch, doc, slice, hw-probe, fs)
 │   ├── tier_b/             # Scoped setcap/setgid/D-Bus helpers (dmesg, pci, net, sock, fw, journal, svc, uinput)
-│   └── tier_c/             # Narrow UID 0 helpers (etc-snapshot, etc-patch, pkg-install)
+│   └── tier_c/             # Narrow root helpers (etc-snapshot, etc-patch, pkg-install)
 ├── configs/                # systemd units/slice (incl. ula-tierc-broker), polkit, udev, nftables, i3.conf, config.toml, tmpfiles
 ├── scripts/                # install.sh, ula-x11-session, ula-x11-panel.py, watch-poc.sh
 ├── deploy/docker/          # Debian :99 sandbox Dockerfile + docker-compose.yml
@@ -133,7 +133,7 @@ UserLevelAssistant/
    - [`scripts/install.sh`](scripts/install.sh) & [`deploy/docker/Dockerfile`](deploy/docker/Dockerfile) (`chmod`/`setcap`/ACLs)
    - [`configs/ula-tierc-broker.service`](configs/ula-tierc-broker.service) (**Tier C only**; root broker accepting jobs from `UID ulad` only)
 4. Add both positive functional tests and negative boundary tests (`exit 3`) in `tests/`.
-5. Update `ARCHITECTURE.md`, `PRIVILEGE_TIERS.md`, `PROMPT_AND_CONTEXT.md`, and `plans/MVP_PLAN.md` in lockstep.
+5. Update `ARCHITECTURE.md`, `PRIVILEGE_TIERS.md`, `PROMPT_AND_CONTEXT.md`, and `plans/MVP_PLAN.md` in lockstep. `go test ./internal/helpers` fails while a list, privilege or count there disagrees with the table. Do not add new counts: write "all helpers".
 
 ---
 

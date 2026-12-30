@@ -43,7 +43,7 @@ assert_exit() {
     fi
 }
 
-echo "=== 1. Binary Presence & Non-Empty Check (30 Helpers) ==="
+echo "=== 1. Binary Presence & Non-Empty Check ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit
     ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-input-diag ula-gpu-diag ula-rt-test ula-time-ctl ula-fw-diag ula-journal ula-svc ula-uinput
