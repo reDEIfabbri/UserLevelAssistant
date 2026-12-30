@@ -50,6 +50,8 @@ ula-fs-diag --lvm
 - **Output**: `FS_PROBE` / `FS_SUPER dev=/dev/sda2 type=ext4 uuid=a1b2... label=root size=20351MiB state=clean errors=0 last_mount=/`, `LVM_VG`, `LVM_LV`, `BTRFS_DEV`, `RAID`, `RAID_MEMBER`, `LVM_ACTIVE`, then `WARN ...` and `NOTE ...` lines.
 - **State**: ext2/3/4 record errors and a clean flag; FAT and exFAT a dirty flag; XFS only "needs repair". Btrfs, NTFS and a healthy XFS record nothing: `state=not_recorded` is not a clean bill of health.
 - **Mounted file systems**: error counters come from `/sys/fs/ext4` and `/sys/fs/btrfs`; stale header values (free space, clean flag, checksum) are left out.
+- **Types**: ext2/3/4, XFS, Btrfs, F2FS, NILFS2, JFS, EROFS, SquashFS, ISO 9660, UDF, NTFS, exFAT, FAT, swap, LUKS, LVM, MD RAID, ZFS (pool name, ID and state) and BitLocker, including BitLocker To Go, which looks like FAT32 to tools that do not know it. The NTFS and exFAT label and the UDF label are not in the headers and are not shown.
+- **Several signatures**: formatting does not always erase the previous format (a ZFS pool on a former ext4 disk keeps a valid ext4 superblock). An unmounted device then gets `type=ambiguous candidates=zfs_member,ext` and a `WARN` not to repair, mount or format it before the operator has decided. The signatures are in `helpers/common/ula_signatures.h`, shared with `ula-fsck`.
 - **Exit Codes**: `0` recognized (also if damaged: see `state=` and `WARN`), `1` nothing recognized or a read error, `2` invalid device name or option, `3` blocked option or a node that is not the named device, `4` no such device, or missing capability.
 - **`reproduce.sh`**: nothing; the helper changes nothing.
 
@@ -65,5 +67,5 @@ ula-fs-diag --lvm
 ## 8. Verification & Security Test Cases
 
 1. **Reader Filter & Decoder Test** (`tests/c/fs_diag.c`, run by `tests/security_boundary_test.sh`): reads past 1 MiB, another fd, `read`, `write`, `lseek`, `open`, `ioctl` and `execve` kill the reader; synthetic, damaged and random headers are decoded without errors.
-2. **Images**: build the harness with sanitizers; `--image FILE` must agree with `blkid -p`, `--mutate N FILE` must not crash.
+2. **Images**: build the harness with sanitizers; `--image FILE` must agree with `blkid -p`, `--mutate N FILE` must not crash. Checked 2026-12-30 with images of NTFS (512 and 4096 byte sectors), exFAT, F2FS, NILFS2, JFS, EROFS, SquashFS, ISO 9660, UDF, ZFS and 18 BitLocker images of the cryptsetup project; ZFS images came from zfs-fuse (pool version 23), not from OpenZFS.
 3. **Real Devices (VM)**: ext4, XFS, Btrfs, LUKS, LVM and RAID on a spare disk, mounted and not; an ext4 error (`/sys/fs/ext4/<dev>/trigger_fs_error`) before and after `e2fsck`; a failed RAID member; a canary at 4 MiB that must never appear.

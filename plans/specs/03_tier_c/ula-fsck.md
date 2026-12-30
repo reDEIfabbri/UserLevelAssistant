@@ -35,7 +35,7 @@ ula-fsck repair --uuid <uuid> [--dry-run] <block-dev>
 | `0` | `check` finished (`state=clean`, `errors` or `log_not_replayed`); `repair`: a second check found it clean |
 | `1` | Mounted or in use, no known file system, no room for the undo data, the tool failed, timeout, or not clean after the repair |
 | `2` | Usage, or not a block device |
-| `3` | Wrong UUID, RAID member, external journal, failing disk, Btrfs repair |
+| `3` | Wrong UUID, RAID member, LUKS, LVM, ZFS or BitLocker, signatures of several formats, external journal, failing disk, Btrfs repair |
 | `4` | No such device, or `TOOL_MISSING ... package=<name>`: the AI then follows the missing-tool rule ([ula-pkg-install §4.1](ula-pkg-install.md)) |
 
 A tool that could not do its work is reported as `FSCK_FAILED`, never as a damaged file system.
@@ -46,6 +46,7 @@ A tool that could not do its work is reported as `FSCK_FAILED`, never as a damag
 - **Keeper process**: `xfs_repair` must flush the device with `ioctl(BLKFLSBUF)`, which needs `CAP_SYS_ADMIN` (measured in the VM: without it the repair fails). The tool does not get it. Its seccomp filter hands that one ioctl to a small parent process, which holds only this capability, flushes the device it has open itself, and uses nothing the tool passed.
 - **The right device**: `repair` needs the UUID that `check` printed. If another disk took over the device name after the approval, the UUID differs and nothing happens.
 - **Not in use**: `O_EXCL` on the block device fails if it is mounted in any namespace, is swap, or belongs to RAID, LVM or dm-crypt. RAID members with the superblock at the end (0.90, 1.0) look like the file system itself and are recognised even when the array is stopped.
+- **The right format**: a leftover superblock of an earlier format can look valid, and a BitLocker To Go drive looks like FAT32. `check` and `repair` both refuse (exit 3) if the first 256 KiB carry the signature of LUKS, LVM, ZFS or BitLocker, or of more than one format (`helpers/common/ula_signatures.h`). The operator decides which one is right.
 - **Failing disks**: `ula-smart-diag --health` is asked about every disk below the device. `FAILED` refuses the repair and adds a warning to `check`. `unknown` (USB bridges, virtual disks) is shown, not refused.
 - **Approval**: `repair` asks under every `approval_policy`. `ulad` runs `repair --dry-run` first and shows the plan; if that fails, the operator is not asked. `check` changes nothing and never asks.
 
