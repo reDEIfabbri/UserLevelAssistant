@@ -48,8 +48,14 @@ var promptExamples = map[string]struct {
 	"ula-pkg-install":  {false, [][]string{{"update", "--dry-run"}, {"check", "--", "x"}, {"install", "--dry-run", "--", "x"}}},
 	"ula-kmod":         {false, [][]string{{"load", "dummy", "numdummies=2"}, {"reload", "dummy", "numdummies=2"}, {"unload", "dummy"}}},
 	"ula-mount-ctl":    {false, [][]string{{"mount", "/dev/sdb1", "stick"}, {"umount", "stick"}, {"list"}}},
-	"ula-fsck":         {false, [][]string{{"check", "/dev/sdb1"}, {"repair", "--uuid", "x", "--dry-run", "/dev/sdb1"}}},
-	"ula-fetch":        {false, [][]string{{"https://example.org/x"}}},
+	"ula-pkg-local":    {false, [][]string{{"inspect", "/var/lib/ula/workspace/a.deb"}, {"install", "/var/lib/ula/workspace/a.deb"}}},
+	"ula-fw-install":   {false, [][]string{{"inspect", "--dest", "a.bin", "/tmp/ula-work/a.bin"}, {"install", "--dest", "a.bin", "/tmp/ula-work/a.bin"}, {"remove", "--dest", "a.bin"}}},
+	"ula-cert-op": {false, [][]string{
+		{"wireguard-gen", "--iface", "wg0"}, {"tls-selfsigned", "--name", "a", "--cn", "a.example", "--days", "30"}, {"tls-csr", "--name", "a", "--cn", "a.example"},
+		{"ssh-keygen", "--name", "a", "--type", "ed25519"}, {"pubinfo", "--type", "wireguard", "--name", "wg0"}, {"pubinfo", "--type", "tls", "--name", "a"}, {"pubinfo", "--type", "ssh", "--name", "a"},
+	}},
+	"ula-fsck":  {false, [][]string{{"check", "/dev/sdb1"}, {"repair", "--uuid", "x", "--dry-run", "/dev/sdb1"}}},
+	"ula-fetch": {false, [][]string{{"https://example.org/x"}}},
 	"ula-gui": {true, [][]string{
 		{"--dry-run", "click", "#1"}, {"--dry-run", "double-click", "#1"}, {"--dry-run", "right-click", "#1"},
 		{"--dry-run", "hover", "#1"}, {"--dry-run", "move", "10", "10"}, {"--dry-run", "click", "10", "10"},
@@ -258,6 +264,28 @@ func TestHelpersRejectUnknownSubcommands(t *testing.T) {
 		out, rc := runHelper(t, filepath.Join(bin, tool), []string{"frobnicate", "x", "y"}, env)
 		if rc == 0 || strings.Contains(out, "_OK") {
 			t.Errorf("%s frobnicate: rc=%d (want non-zero, no _OK)\n%s", tool, rc, out)
+		}
+	}
+}
+
+// The helpers for local packages, firmware and keys appear when a task needs
+// them, and only then.
+func TestRootHelpersAppearOnDemand(t *testing.T) {
+	for _, c := range []struct{ goal, tool string }{
+		{"build the rtl8821ce DKMS driver and install it", "ula-pkg-local"},
+		{"install ./foo_1.0_amd64.deb", "ula-pkg-local"},
+		{"wifi: Direct firmware load for iwlwifi-cc-a0-77.ucode failed", "ula-fw-install"},
+		{"set up nginx with a self-signed certificate", "ula-cert-op"},
+		{"create a WireGuard tunnel to my server", "ula-cert-op"},
+	} {
+		if got := strings.Join(selectJITTools(PromptRequest{Goal: c.goal}), "\n"); !strings.Contains(got, "- "+c.tool+": ") {
+			t.Errorf("%q does not show %s", c.goal, c.tool)
+		}
+	}
+	got := strings.Join(selectJITTools(PromptRequest{Goal: "the volume keys do nothing"}), "\n")
+	for _, tool := range []string{"ula-pkg-local", "ula-fw-install", "ula-cert-op"} {
+		if strings.Contains(got, "- "+tool+": ") {
+			t.Errorf("an unrelated goal shows %s", tool)
 		}
 	}
 }

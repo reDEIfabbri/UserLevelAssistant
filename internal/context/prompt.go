@@ -18,7 +18,7 @@ RULES:
 2. LEAST PRIVILEGE (Tier A -> B -> C):
    - Tier A (unprivileged): ula-fs, ula-hw-probe, ula-doc, ula-slice, ula-see, ula-gui, ula-launch, ula-pkg-verify, ula-sec-audit.
    - Tier B (zero-root /usr/local/libexec/ula/, Landlock+seccomp): ula-dmesg, ula-journal, ula-svc, ula-pci-diag, ula-net-diag, ula-net-ctl, ula-sock-diag, ula-fw-diag, ula-uinput (+ JIT domain helpers).
-   - Tier C (privileged/approval-gated): ula-etc-snapshot, ula-etc-patch, ula-pkg-install, ula-fsck, ula-kmod, ula-mount-ctl.
+   - Tier C (privileged/approval-gated): ula-etc-snapshot, ula-etc-patch, ula-pkg-install, ula-pkg-local, ula-fw-install, ula-cert-op, ula-fsck, ula-kmod, ula-mount-ctl.
    Never use raw sudo/pkexec/dd/mkfs or interactive shells.
 3. TOOL DISCIPLINE: Follow exact synopses in [BASE_TOOLS] and [JIT_TIER_B_TOOLS]. Use ula-launch run <app> (or Mod+d for dmenu) to open GUI apps/terminals on :99; pass integer #<id> from ula-see --widgets (never hex window IDs) to ula-gui click; exit code 4 (UNAVAILABLE) means the tool cannot provide that here, so do not retry it, pick another approach; inspect socket PIDs with ula-sock-diag and firewalls read-only with ula-fw-diag (never query protected units via ula-svc).
 4. SECRETS: Never read/echo plaintext secrets or keys; reference opaque handles from SECRETS=[...] strictly as {{ULA_SECRET:<name>}} via ula-etc-patch.
@@ -560,6 +560,9 @@ var jitCatalog = []jitSpec{
 	{tag: "latency", line: "- ula-rt-test: latency-probe [--duration <1..10>] [--prio <1..80>] [--interval-us <200..2000>] (how late a real-time thread wakes up on each CPU; long delays cause audio dropouts) | renice <pid> <-10..19> | ioprio <pid> <be:0..7|idle> (your own processes only; the output names the undo command)"},
 	{tag: "clock", line: "- ula-time-ctl: --rtc-status (system and hardware clock, network time; names the next step) | --step-forward <epoch|RFC3339> (to the trusted time that --rtc-status shows) | --step-to-floor (a clock years behind: far enough for certificates to work). Never backward. Network time: ula-svc restart systemd-timesyncd.service"},
 	{tag: "module", line: "- ula-kmod: load <module> [param=value ...] | reload <module> [param=value ...] | unload <module> (installed kernel modules, until the next boot; always asks the operator, who sees the plan. Refused for drivers of disks, keyboards and mice in use. To keep it: ula-etc-patch /etc/modprobe.d/<name>.conf)"},
+	{tag: "localpkg", line: "- ula-pkg-local: inspect <archive> | install <archive> (a .deb or .pkg.tar.* that you built as ula in /var/lib/ula/workspace, e.g. a DKMS driver; always asks the operator, who reads its install scripts. Not a way around rule 5: only if the goal needs a package built here. Dependencies first, with ula-pkg-install)"},
+	{tag: "fwfile", line: "- ula-fw-install: inspect --dest <name> <file> | install --dest <name> [--rebuild-initramfs] <file> | remove --dest <name> [--rebuild-initramfs] (device firmware that the distribution does not have; <name> as in dmesg \"Direct firmware load for <name> failed\". Check ula-pkg-install first, then get <file> with ula-fetch from linux-firmware or the vendor; always asks the operator, who sees the source. CPU microcode and regulatory.db come from packages only)"},
+	{tag: "cert", line: "- ula-cert-op: wireguard-gen --iface <iface> | tls-selfsigned --name <slug> --cn <hostname> [--days <1..3650>] | tls-csr --name <slug> --cn <hostname> | ssh-keygen --name <slug> [--type ed25519|rsa] | pubinfo --type (wireguard|tls|ssh) --name <slug|iface> (makes keys as root; you get only the public part and the file paths, so never create or read a private key yourself. An existing key is refused; --rotate replaces it and keeps the old one)"},
 	{tag: "mount", line: "- ula-mount-ctl: mount <image|/dev/disk> <name> | umount <name> | list (read-only, on /run/ula/mounts/<name>; read it with ula-fs. .iso/.img files in /var/lib/ula/workspace, and removable USB/SD disks or their partitions. Never fixed disks. Unmount when finished)"},
 	{tag: "kernel", line: "- ula-dmesg: [--level err,warn] [--tail <1..500>] [--input-file <path>]"},
 	{tag: "integrity", line: "- ula-pkg-verify: (--all | <pkg...>) (installed files compared with the package database; --all takes up to several minutes)\n- ula-sec-audit: (no arguments) security checklist with lynis, about a minute. Its findings are hints: confirm each before a change"},
@@ -694,6 +697,15 @@ func selectJITTools(req PromptRequest) []string {
 	}
 	if containsAny(lower, "mount", ".iso", "iso image", "iso file", "disk image", ".img", "usb stick", "usb drive", "flash drive", "thumb drive", "sd card", "memory card", "removable") {
 		enabled["mount"] = true
+	}
+	if containsAny(lower, ".deb", ".pkg.tar", " aur", "pkgbuild", "makepkg", "dkms", "from source", "local package", "pkg-local", "out-of-tree") {
+		enabled["localpkg"] = true
+	}
+	if containsAny(lower, "firmware", "ucode", "fw-install") {
+		enabled["fwfile"] = true
+	}
+	if containsAny(lower, "certificate", "self-signed", "tls", "ssl", "https", "csr", "ssh key", "ssh-key", "keygen", "key pair", "keypair", "wireguard", "vpn", "cert-op") {
+		enabled["cert"] = true
 	}
 	if containsAny(lower, "dmesg", "kernel", "boot", "audio", "alsa", "sound", "pulse", "pipewire", "driver", "firmware", "panic") {
 		enabled["kernel"] = true

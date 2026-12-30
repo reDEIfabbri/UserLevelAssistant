@@ -177,15 +177,12 @@ func TestBuildAndTestLists(t *testing.T) {
 	same(t, file+": HELPERS", helperName.FindAllString(section(t, file, read(t, file), `(?s)\nHELPERS=\((.*?)\n\)`), -1), names(A, B, C))
 }
 
-// Known gap (task T53): the AI is never told about these.
-var notInPrompt = map[string]bool{"ula-pkg-local": true, "ula-fw-install": true, "ula-cert-op": true}
-
 // The AI cannot use a helper that the prompt does not describe.
 func TestPromptDescribesEveryHelper(t *testing.T) {
 	prompt := read(t, "internal/context/prompt.go")
 	for _, h := range All() {
-		if described := strings.Contains(prompt, "- "+h.Name+": "); described == notInPrompt[h.Name] {
-			t.Errorf("internal/context/prompt.go: %s has a line: %v; see notInPrompt", h.Name, described)
+		if !strings.Contains(prompt, "- "+h.Name+": ") {
+			t.Errorf("internal/context/prompt.go: no line describes %s", h.Name)
 		}
 	}
 }

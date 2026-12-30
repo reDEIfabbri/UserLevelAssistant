@@ -79,7 +79,7 @@ RULES:
 2. LEAST PRIVILEGE (Tier A -> B -> C):
    - Tier A (unprivileged): ula-fs, ula-hw-probe, ula-doc, ula-slice, ula-see, ula-gui, ula-launch, ula-pkg-verify, ula-sec-audit.
    - Tier B (zero-root /usr/local/libexec/ula/, Landlock+seccomp): ula-dmesg, ula-journal, ula-svc, ula-pci-diag, ula-net-diag, ula-net-ctl, ula-sock-diag, ula-fw-diag, ula-uinput (+ JIT domain helpers).
-   - Tier C (privileged/approval-gated): ula-etc-snapshot, ula-etc-patch, ula-pkg-install.
+   - Tier C (privileged/approval-gated): ula-etc-snapshot, ula-etc-patch, ula-pkg-install, ula-pkg-local, ula-fw-install, ula-cert-op, ula-fsck, ula-kmod, ula-mount-ctl.
    Never use raw sudo/pkexec/dd/mkfs or interactive shells.
 3. TOOL DISCIPLINE: Follow exact synopses in [BASE_TOOLS] and [JIT_TIER_B_TOOLS]. Use ula-launch run <app> (or Mod+d for dmenu) to open GUI apps/terminals on :99; pass integer #<id> from ula-see --widgets (never hex window IDs) to ula-gui click; inspect socket PIDs with ula-sock-diag and firewalls read-only with ula-fw-diag (never query protected units via ula-svc).
 4. SECRETS: Never read/echo plaintext secrets or keys; reference opaque handles from SECRETS=[...] strictly as {{ULA_SECRET:<name>}} via ula-etc-patch.
@@ -103,6 +103,7 @@ To avoid blowing through token budgets on verbose outputs, GUIs, or documentatio
   - *GPU / Power / Crash-IRQ*: `ula-gpu-diag`, `ula-power-thermal`, `ula-crash-irq-diag` (when DRM, thermal throttling, ASPM, ECC, or oops keywords/devices appear)
   - *Audio / RT & Input Peripherals*: `ula-rt-test`, `ula-input-diag` (for audio/PipeWire/JACK latency or touchpad/tablet quirk tasks)
   - *Removable Media / Clock Recovery*: `ula-mount-ctl`, `ula-time-ctl` (when ISO/USB extraction or stale RTC/TLS clock errors are detected)
+  - *Local Packages / Firmware / Keys* (Tier C): `ula-pkg-local` (packages built by the assistant, DKMS, AUR), `ula-fw-install` (missing device firmware), `ula-cert-op` (TLS, SSH and WireGuard keys)
 
 ### B. Deterministic Tool-Output Slicer (`/usr/local/libexec/ula/ula-slice`)
 Raw `dmesg`, `apt-cache`, compiler, or `make.log` outputs can easily exceed 5,000 tokens. `ulad` intercepts every tool's stdout/stderr **before** adding it to Block 5:
