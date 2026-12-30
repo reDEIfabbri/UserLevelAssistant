@@ -66,3 +66,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T54 | done | laptop 4109356 | helper | - | - | `ula-fsck`: check the root directory itself before a backup superblock counts (T20 follow-up; `main` is red without it) |
 | T55 | done | desk bdfe33d | docs | - | - | Test VM guide: fill in the SSH key automatically, and say how to add one to a running VM |
 | T56 | blocked | laptop | helper | - | - | Test ula-recover on a physical disk: bad sectors, a disk above 1 TB, one that is unplugged during the copy (needs the operator's hardware) **Blocked:** needs hw and operator: a physical disk that may be read, together with T23 |
+| T57 | open | - | core | vm operator | - | `ula-etc-patch`: Wi-Fi profiles for iwd. They are in `/var/lib/iwd`, outside `/etc` and its snapshots, so the operator decides first |
