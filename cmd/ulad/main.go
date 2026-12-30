@@ -2493,6 +2493,23 @@ func (d *Daemon) FetchLog() []webui.FetchLogEntry {
 	return out
 }
 
+// Helpers is the helper table shown by the Web UI, with what is installed.
+func (d *Daemon) Helpers() helpers.Catalog {
+	c := helpers.Describe()
+	for i := range c.Helpers {
+		h := &c.Helpers[i]
+		if h.Tier == helpers.Daemon {
+			continue
+		}
+		_, err := os.Stat(filepath.Join(d.cfg.LibexecDir, h.Name))
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			ok := err == nil
+			h.Installed = &ok
+		}
+	}
+	return c
+}
+
 // FetchPolicy is the read-only [fetch] policy shown by the Web UI.
 func (d *Daemon) FetchPolicy() webui.FetchPolicyView {
 	if d.fetchPol == nil {

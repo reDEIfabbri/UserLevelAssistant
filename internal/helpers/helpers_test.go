@@ -1,6 +1,8 @@
 package helpers
 
 import (
+	"encoding/json"
+	"flag"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -43,6 +45,9 @@ func TestRowsAreComplete(t *testing.T) {
 		}
 		if h.Tier != B && (h.Caps != "" || h.Group != "") {
 			t.Errorf("%s: only Tier B has capabilities or a group", h.Name)
+		}
+		if h.Area == "" || h.Title == "" {
+			t.Errorf("%s: no area or title", h.Name)
 		}
 		if h.WorkerDev && h.Tier != C {
 			t.Errorf("%s: WorkerDev is for Tier C", h.Name)
@@ -104,6 +109,88 @@ func TestReplays(t *testing.T) {
 		f := strings.Fields(call)
 		if Replays(f[0], f[1:]) != want {
 			t.Errorf("Replays(%s) = %v", call, !want)
+		}
+	}
+}
+
+var update = flag.Bool("update", false, "rewrite testdata/catalog.golden.json")
+
+// What the dashboard shows. After an intended change run with -update; the
+// dashboard's mock daemon uses a copy of this file.
+func TestDescribeGolden(t *testing.T) {
+	got, err := json.MarshalIndent(Describe(), "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = append(got, '\n')
+	const file = "testdata/catalog.golden.json"
+	if *update {
+		if err := os.WriteFile(file, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Errorf("the catalog changed; if intended, run with -update. got:\n%s", got)
+	}
+}
+
+// Every line shown to the operator must be what AskFor really decides.
+func TestDescribeTellsTheTruth(t *testing.T) {
+	c := Describe().Approval
+	asks := func(call, policy string) bool {
+		f := strings.Fields(call)
+		return AskFor(f[0], f[1:]).Under(policy)
+	}
+	listed := map[string]bool{}
+	for _, p := range Policies {
+		for _, call := range c.Always {
+			listed[strings.Fields(call)[0]] = true
+			if !asks(call, p) {
+				t.Errorf("%s: listed as always, but does not ask under %s", call, p)
+			}
+		}
+		for _, call := range c.Never {
+			if asks(call, p) {
+				t.Errorf("%s: listed as never, but asks under %s", call, p)
+			}
+		}
+		for _, q := range Policies {
+			for _, call := range c.Policies[q] {
+				listed[strings.Fields(call)[0]] = true
+				want := false
+				for _, x := range c.Policies[p] {
+					want = want || x == call
+				}
+				if asks(call, p) != want {
+					t.Errorf("%s under %s: asks %v, listed %v", call, p, !want, want)
+				}
+			}
+		}
+	}
+	for _, h := range All() {
+		max := AskFor(h.Name, nil)
+		for _, r := range h.Rules {
+			if r.Ask > max {
+				max = r.Ask
+			}
+		}
+		if (max > Never) != listed[h.Name] {
+			t.Errorf("%s: can ask %v, listed %v", h.Name, max > Never, listed[h.Name])
+		}
+		// A default that asks more than every named action would stay hidden.
+		if len(h.Rules) > 0 && max == AskFor(h.Name, nil) {
+			named, top := false, false
+			for _, r := range h.Rules {
+				named = named || r.Ask > Never
+				top = top || r.Ask == max
+			}
+			if named && !top {
+				t.Errorf("%s: name the action that asks most", h.Name)
+			}
 		}
 	}
 }

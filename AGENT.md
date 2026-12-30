@@ -127,7 +127,7 @@ UserLevelAssistant/
 2. Implement the C helper under `helpers/tier_{a,b,c}/` using `ula_sandbox.h`.
 3. Wire it into:
    - [`Makefile`](Makefile)
-   - [`internal/helpers/helpers.go`](internal/helpers/helpers.go): one row with its tier, capabilities or group, approval rule and replay rule. `ulad`, `ula-worker`, `ula-tierc-broker`, `ula doctor` and `reproduce.sh` read it; never write these facts down again in Go. Add its actions to [`cmd/ulad/approval_golden_test.go`](cmd/ulad/approval_golden_test.go) and review the difference in `testdata/approvals.golden`: it shows what the operator is asked about
+   - [`internal/helpers/helpers.go`](internal/helpers/helpers.go): one row with its tier, capabilities or group, approval rule, replay rule and a title for the operator. The dashboard shows it from `GET /api/helpers`, so it needs no change for a new helper. `ulad`, `ula-worker`, `ula-tierc-broker`, `ula doctor` and `reproduce.sh` read it; never write these facts down again in Go. Add its actions to [`cmd/ulad/approval_golden_test.go`](cmd/ulad/approval_golden_test.go) and review the difference in `testdata/approvals.golden`: it shows what the operator is asked about
    - [`internal/context/prompt.go`](internal/context/prompt.go) tool schemas (core vs. JIT)
    - [`internal/replay/replay.go`](internal/replay/replay.go) (only if its step in `reproduce.sh` needs more than the plain command)
    - [`scripts/install.sh`](scripts/install.sh) & [`deploy/docker/Dockerfile`](deploy/docker/Dockerfile) (`chmod`/`setcap`/ACLs)
