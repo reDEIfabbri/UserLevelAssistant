@@ -11,6 +11,7 @@
  * --raid and --lvm read /sys and need no capability. */
 #define _GNU_SOURCE
 #include "ula_sandbox.h"
+#include "ula_signatures.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -517,6 +518,34 @@ static void dirty_line(const struct ctx *c, int dirty, int failed) {
     if (dirty && !c->mounted) printf("WARN not cleanly unmounted: it needs a file system check\n");
 }
 
+/* UTF-16, of which only plain ASCII is kept */
+static void put_text16(const char *key, const uint8_t *p, size_t units) {
+    uint8_t a[65] = {0};
+    for (size_t i = 0; i < units && i < sizeof(a) - 1 && (p[2 * i] || p[2 * i + 1]); i++) a[i] = p[2 * i + 1] || p[2 * i] > '~' ? '?' : p[2 * i];
+    put_text(key, a, sizeof(a));
+}
+
+/* The label of a ZFS disk has a list of name/value pairs (XDR, big endian) at
+ * 16 KiB. Only the top level is read: the pool's name, ID and state. */
+static void report_zfs(const struct ctx *c, const struct image *im) {
+    static const char *const states[] = { "active", "exported", "destroyed", "spare", "l2cache" };
+    start_line(c, "zfs_member");
+    uint64_t pos = 16384 + 12;
+    if (!has(im, 16384, "\1", 1)) pos = im->n;
+    for (int i = 0; i < 64; i++) {
+        const uint8_t *p = at(im, pos, 12);
+        uint64_t size = p ? be(p, 4) : 0, len = p ? be(p + 8, 4) : 0, pad = (len + 3) & ~3ULL;
+        if (size < 20 || size > 65536 || len > 64 || 20 + pad > size || !(p = at(im, pos, (size_t)size))) break;
+        const uint8_t *type = p + 12 + pad, *v = type + 8;
+        uint64_t left = size - 20 - pad;
+        if (len == 4 && memcmp(p + 12, "name", 4) == 0 && be(type, 4) == 9 && left >= 4 && be(v, 4) <= left - 4) put_text("pool", v + 4, (size_t)be(v, 4));
+        if (len == 9 && memcmp(p + 12, "pool_guid", 9) == 0 && be(type, 4) == 8 && left >= 8) printf(" pool_guid=%" PRIu64, be(v, 8));
+        if (len == 5 && memcmp(p + 12, "state", 5) == 0 && be(type, 4) == 8 && left >= 8 && be(v, 8) < 5) printf(" state=%s", states[be(v, 8)]);
+        pos += size;
+    }
+    printf("\nNOTE part of a ZFS pool; \"active\" means in use or not exported. Its health is known only to ZFS (zpool status)\n");
+}
+
 /* Returns ULA_EXIT_OK, or ULA_EXIT_ERR if nothing known was found. */
 static int report_device(const struct ctx *c, const struct image *im) {
     const uint8_t *p;
@@ -538,6 +567,23 @@ static int report_device(const struct ctx *c, const struct image *im) {
         return ULA_EXIT_OK;
     }
     if (report_lvm(c, im)) return ULA_EXIT_OK;
+    const uint32_t sigs = ula_signatures(im->b, im->n);
+    if (ula_sig_count(sigs) > 1) {
+        char names[200];
+        /* The kernel has decided for a mounted one; its details follow. */
+        if (!c->mounted) {
+            start_line(c, "ambiguous");
+            printf(" candidates=%s\n", ula_sig_names(sigs, names, sizeof(names)));
+        }
+        printf("WARN it carries the signatures of several formats (%s): all but one are left over from earlier use. Do not repair, mount or format it before the operator has said which one is right\n",
+               ula_sig_names(sigs, names, sizeof(names)));
+        if (!c->mounted) return ULA_EXIT_OK;
+    }
+    if (sigs & ULA_SIG_BITLOCKER) {
+        start_line(c, "bitlocker");
+        printf("\nNOTE encrypted by Windows; it must not be repaired as the FAT or NTFS volume that other tools may take it for\n");
+        return ULA_EXIT_OK;
+    }
     p = at(im, 1024, 1024);
     if (p && le(p + 0x38, 2) == 0xEF53) {
         report_ext(c, p);
@@ -554,6 +600,8 @@ static int report_device(const struct ctx *c, const struct image *im) {
     if (p && im->n >= 2048 && le(im->b + 1024, 4) == 0xF2F52010) {
         start_line(c, "f2fs");
         put_uuid("uuid", im->b + 1024 + 108);
+        put_text16("label", im->b + 1024 + 124, 64);
+        put_mib("size", le(im->b + 1024 + 36, 8), 4096);
         putchar('\n');
         return ULA_EXIT_OK;
     }
@@ -567,16 +615,44 @@ static int report_device(const struct ctx *c, const struct image *im) {
     if (has(im, 32769, "CD001", 5) && (p = at(im, 32768, 2048)) != NULL) {
         start_line(c, "iso9660");
         put_text("label", p + 40, 32);
+        put_mib("size", le(p + 80, 4), 2048);
+        putchar('\n');
+        if (ula_sig_udf(im->b, im->n)) printf("NOTE also readable as UDF\n");
+        return ULA_EXIT_OK;
+    }
+    if (sigs & ULA_SIG_UDF) {
+        start_line(c, "udf");
         putchar('\n');
         return ULA_EXIT_OK;
     }
-    for (uint64_t off = 131072; off < 262144; off += 1024) {
-        p = at(im, off, 8);
-        if (p && (le(p, 8) == 0x00BAB10CULL || be(p, 8) == 0x00BAB10CULL)) {
-            start_line(c, "zfs_member");
-            putchar('\n');
-            return ULA_EXIT_OK;
-        }
+    if (sigs & ULA_SIG_ZFS) {
+        report_zfs(c, im);
+        return ULA_EXIT_OK;
+    }
+    if ((sigs & ULA_SIG_JFS) && (p = at(im, 32768, 168)) != NULL) {
+        start_line(c, "jfs");
+        put_uuid("uuid", p + 136);
+        put_text("label", p + 152, 16);
+        putchar('\n');
+        return ULA_EXIT_OK;
+    }
+    p = at(im, 1024, 1024);
+    if (p && (sigs & ULA_SIG_EROFS)) {
+        start_line(c, "erofs");
+        put_uuid("uuid", p + 48);
+        put_text("label", p + 64, 16);
+        if (p[12] >= 9 && p[12] <= 16) put_mib("size", le(p + 36, 4), 1ULL << p[12]);
+        putchar('\n');
+        return ULA_EXIT_OK;
+    }
+    if (p && (sigs & ULA_SIG_NILFS2)) {
+        start_line(c, "nilfs2");
+        put_uuid("uuid", p + 152);
+        put_text("label", p + 168, 64);
+        put_mib("size", le(p + 32, 8), 1);
+        if (c->full && !c->mounted) printf(" state=%s", (le(p + 116, 2) & 2) ? "errors" : (le(p + 116, 2) & 1) ? "clean" : "not_clean");
+        putchar('\n');
+        return ULA_EXIT_OK;
     }
     if (has(im, 0, "hsqs", 4)) {
         start_line(c, "squashfs");
@@ -584,11 +660,6 @@ static int report_device(const struct ctx *c, const struct image *im) {
         return ULA_EXIT_OK;
     }
     p = at(im, 0, 512);
-    if (p && memcmp(p + 3, "-FVE-FS-", 8) == 0) {
-        start_line(c, "bitlocker");
-        printf("\nNOTE encrypted by Windows\n");
-        return ULA_EXIT_OK;
-    }
     if (p && memcmp(p + 3, "NTFS    ", 8) == 0) {
         start_line(c, "ntfs");
         printf(" uuid=%016" PRIX64, le(p + 72, 8));

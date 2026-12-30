@@ -862,6 +862,11 @@ if [ "$(id -u)" -ne 0 ] && command -v mkfs.ext4 e2undo debugfs >/dev/null 2>&1; 
     ck "ula-fsck repairs ext4, and its undo file restores every byte" $R "$OUT"
     cp "$I" "$FD/r.img"; printf '\xfc\x4e\x2b\xa9' | dd of="$FD/r.img" bs=512 seek=$(((32 * 2048 - 16) / 8 * 8)) conv=notrunc status=none
     assert_exit 3 "ula-fsck refuses a RAID member that looks like a file system" "$FK" check "$FD/r.img"
+    # A new format does not always erase the old one: repairing the leftover destroys the data.
+    cp "$I" "$FD/z.img"; printf '\x0c\xb1\xba\0\0\0\0\0' | dd of="$FD/z.img" bs=1024 seek=128 conv=notrunc status=none; SUM="$(sha256sum <"$FD/z.img")"
+    assert_exit 3 "ula-fsck check refuses a ZFS disk with an old ext4 superblock" "$FK" check "$FD/z.img"
+    assert_exit 3 "ula-fsck repair refuses it too" "$FK" repair --uuid $U "$FD/z.img"
+    [ "$SUM" = "$(sha256sum <"$FD/z.img")" ] && R=ok || R=no; ck "ula-fsck left the ZFS disk alone" $R "image changed"
     truncate -s 1M "$FD/none.img"; assert_exit 1 "ula-fsck: no file system" "$FK" check "$FD/none.img"
     assert_exit 2 "ula-fsck passes no options on" "$FK" repair --uuid $U -L "$I"
     assert_exit 2 "ula-fsck repair needs a UUID" "$FK" repair "$I"
@@ -871,6 +876,8 @@ if [ "$(id -u)" -ne 0 ] && command -v mkfs.ext4 e2undo debugfs >/dev/null 2>&1; 
         OUT="$("$FK" repair --uuid 0B92-AFD5 "$V" || true)"; UF="$(sed -n 's/^UNDO_FILE //p' <<<"$OUT")"
         [[ "$OUT" == *" state=clean "* && -f "$UF" && "$SUM" == "$(sha256sum <"$UF")" ]] && R=ok || R=no
         ck "ula-fsck repairs FAT after a full copy" $R "$OUT"
+        printf '\x3b\xd6\x67\x49\x29\x2e\xd8\x4a\x83\x99\xf6\xa3\x39\xe3\xd0\x01' | dd of="$V" bs=1 seek=424 conv=notrunc status=none
+        assert_exit 3 "ula-fsck refuses a BitLocker To Go drive, which looks like FAT" "$FK" repair --uuid 0B92-AFD5 "$V"
     fi
     unset ULA_TEST_FSCK_DIR
 else

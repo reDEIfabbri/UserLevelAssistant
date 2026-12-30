@@ -10,7 +10,7 @@ GO_BIN_DIR := build/bin
 GO_BINS  := $(GO_BIN_DIR)/ulad $(GO_BIN_DIR)/ula $(GO_BIN_DIR)/ula-worker $(GO_BIN_DIR)/ula-tierc-broker
 GO_SRCS  := $(shell find cmd internal -type f -name '*.go') $(shell find internal/webui/dist -type f 2>/dev/null) go.mod
 SANDBOX_SRC := helpers/common/ula_sandbox.c
-SANDBOX_HDR := helpers/common/ula_sandbox.h
+SANDBOX_HDR := helpers/common/ula_sandbox.h helpers/common/ula_signatures.h
 PKG_SRC := helpers/common/ula_pkg.c helpers/common/ula_sha256.c helpers/common/ula_tool.c
 PKG_HDR := helpers/common/ula_pkg.h helpers/common/ula_sha256.h helpers/common/ula_tool.h
 

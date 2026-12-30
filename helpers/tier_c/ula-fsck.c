@@ -17,6 +17,7 @@
 #define _GNU_SOURCE
 #include "ula_pkg.h"
 #include "ula_sandbox.h"
+#include "ula_signatures.h"
 #include "ula_tool.h"
 
 #include <dirent.h>
@@ -106,6 +107,24 @@ static int identify(struct target *t) {
     uint8_t b[512];
     if (is_raid_member(t->fd, t->size)) {
         fprintf(stderr, "SECURITY_DENY: %s is a RAID member; check the array (ula-fs-diag --raid), not its parts\n", t->node);
+        return ULA_EXIT_POLICY;
+    }
+    /* Repairing the wrong one of two formats destroys the right one. */
+    static uint8_t start[ULA_SIG_BYTES];
+    const size_t have = t->size < sizeof(start) ? (size_t)t->size : sizeof(start);
+    if (get(t->fd, 0, start, have) != 0) {
+        fprintf(stderr, "FSCK_ERR: cannot read %s\n", t->node);
+        return ULA_EXIT_ERR;
+    }
+    const uint32_t sigs = ula_signatures(start, have);
+    char names[200];
+    if (ula_sig_count(sigs) > 1) {
+        fprintf(stderr, "SECURITY_DENY: %s carries the signatures of several formats (%s) and a repair of the wrong one would destroy the data. Ask the operator which one is right; only they may erase the other signature (wipefs -o OFFSET, never -a)\n",
+                t->node, ula_sig_names(sigs, names, sizeof(names)));
+        return ULA_EXIT_POLICY;
+    }
+    if (sigs & ULA_SIG_CONTAINERS) {
+        fprintf(stderr, "SECURITY_DENY: %s is not a file system but %s; a file system repair would destroy it\n", t->node, ula_sig_names(sigs, names, sizeof(names)));
         return ULA_EXIT_POLICY;
     }
     if (get(t->fd, 1024, b, 512) == 0 && b[0x38] == 0x53 && b[0x39] == 0xef) {

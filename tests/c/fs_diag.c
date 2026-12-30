@@ -93,6 +93,29 @@ static void ext4_header(unsigned int state, unsigned int errors) {
     put(s + 0x3FC, crc32c(~0U, s, 0x3FC), 4);
 }
 
+/* Formats that are easily taken for another one. */
+static void bitlocker_to_go(void) {
+    memset(header, 0, sizeof(header));
+    memcpy(header + 3, "MSWIN4.1", 8);
+    memcpy(header + 82, "FAT32   ", 8);
+    put(header + 510, 0xAA55, 2);
+    memcpy(header + 0x1A8, "\x3b\xd6\x67\x49\x29\x2e\xd8\x4a\x83\x99\xf6\xa3\x39\xe3\xd0\x01", 16);
+}
+static void zfs_label(void) {
+    static const uint8_t list[] = {
+        1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+        0, 0, 0, 36, 0, 0, 0, 36, 0, 0, 0, 4, 'n', 'a', 'm', 'e', 0, 0, 0, 9, 0, 0, 0, 1, 0, 0, 0, 4, 't', 'a', 'n', 'k', 0, 0, 0, 0,
+    };
+    memcpy(header + 16384, list, sizeof(list));
+    put(header + 16384 + 15, 32, 1); /* size of the pair: 12 + 4 + 8 + 8 */
+    put(header + 131072, 0x00BAB10C, 8);
+}
+static uint32_t one_magic(size_t off, const char *magic, size_t len) {
+    memset(header, 0, sizeof(header));
+    memcpy(header + off, magic, len);
+    return ula_signatures(header, HEADER_MAX);
+}
+
 static void lvm_header(const char *text) {
     memset(header, 0, sizeof(header));
     uint8_t *l = header + 512;
@@ -141,7 +164,8 @@ int main(int argc, char **argv) {
             /* Mostly where the headers are, some anywhere. */
             for (int k = rand() % 40; k >= 0; k--) {
                 size_t span = rand() % 4 ? 8192 : sizeof(header);
-                size_t off = (rand() % 4 == 0 ? 65536 : 0) + (size_t)rand() % span;
+                static const size_t from[] = { 0, 0, 16384, 32768, 65536, 131072 };
+                size_t off = from[rand() % 6] + (size_t)rand() % span;
                 if (off < sizeof(header)) header[off] = rand() % 3 ? (uint8_t)rand() : 0xFF;
             }
             (void)report(rand() % 4 ? n : (size_t)rand() % (n + 1), rand() % 2);
@@ -175,6 +199,22 @@ int main(int argc, char **argv) {
     ext4_header(1, 0);
     header[1024 + 0x200] ^= 1;
     expect("damaged ext4", report(HEADER_MAX, 1) == ULA_EXIT_OK);
+    printf("== zfs over ext4\n");
+    ext4_header(1, 0);
+    zfs_label();
+    expect("zfs over ext4", ula_signatures(header, HEADER_MAX) == (ULA_SIG_ZFS | ULA_SIG_EXT) && report(HEADER_MAX, 1) == ULA_EXIT_OK);
+    printf("== zfs\n");
+    memset(header, 0, sizeof(header));
+    zfs_label();
+    expect("zfs", report(HEADER_MAX, 1) == ULA_EXIT_OK);
+    printf("== bitlocker to go\n");
+    bitlocker_to_go();
+    expect("bitlocker to go", ula_signatures(header, HEADER_MAX) == ULA_SIG_BITLOCKER && report(HEADER_MAX, 1) == ULA_EXIT_OK);
+    expect("udf", one_magic(32768 + 2048 + 1, "NSR03", 5) == ULA_SIG_UDF);
+    expect("erofs", one_magic(1024, "\xe2\xe1\xf5\xe0", 4) == ULA_SIG_EROFS);
+    expect("jfs", one_magic(32768, "JFS1", 4) == ULA_SIG_JFS);
+    expect("nilfs2", one_magic(1024, "\2\0\0\0\0\0\x34\x34", 8) == ULA_SIG_NILFS2);
+    expect("no signature in few bytes", ula_signatures(header, 0) == 0 && ula_signatures(header, 1031) == 0);
     printf("== lvm\n");
     lvm_header("vg0 {\nid = \"x{y\"\nseqno = 3\nphysical_volumes {\npv0 {\nid = \"q\"\nflags = [\"MISSING\"]\n}\n}\n"
                "logical_volumes {\nroot {\nid = \"r\"\nsegment1 {\ntype = \"striped\"\n}\n}\nhome {\nid = \"h\"\n}\n}\n}\n# end {\n");

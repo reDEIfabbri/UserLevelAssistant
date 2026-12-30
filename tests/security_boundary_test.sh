@@ -690,6 +690,8 @@ if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/
         -o "$FD_BIN" -lm -ldl && "$FD_BIN" > "$WORK_DIR/fs.out" 2> "$WORK_DIR/fs.err" && \
     ! LC_ALL=C grep -q '[^ -~]' "$WORK_DIR/fs.out" && \
     grep -q 'type=ext4 .* label=a_WARN_b_1m .* state=clean errors=0' "$WORK_DIR/fs.out" && \
+    grep -q 'type=ambiguous candidates=zfs_member,ext$' "$WORK_DIR/fs.out" && grep -q 'type=zfs_member pool=tank$' "$WORK_DIR/fs.out" && \
+    grep -q 'type=bitlocker$' "$WORK_DIR/fs.out" && ! grep -q 'type=vfat' "$WORK_DIR/fs.out" && \
     grep -q 'state=errors errors=7' "$WORK_DIR/fs.out" && grep -q '^LVM_LV name=home$' "$WORK_DIR/fs.out"; then
     pass "ula-fs-diag: reader limited to the first MiB of one device; decoder verified on synthetic headers"
 else
