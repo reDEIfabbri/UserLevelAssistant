@@ -118,3 +118,8 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | :--- | :--- | :--- |
 | OS Configs & Policies | `/etc/ula/config.toml`, `secrets.vault`, Tier C root broker, Polkit, `udev`, `nftables`, `systemd` units, `:99` X11 startup | [os_configs_and_policies.md](04_system_and_deploy/os_configs_and_policies.md) |
 | Deployment Targets | `install.sh` / `install.ps1`, `archiso` & Debian `live-build` ISOs, Docker image & compose | [deployment_targets.md](04_system_and_deploy/deployment_targets.md) |
+
+### F. Proposals (`05_proposed/`)
+Not agreed yet and not counted above. The operator decides.
+
+- [ula-stress.md](05_proposed/ula-stress.md): short memory check with `memtester`, and a check of each CPU core with `stress-ng`
