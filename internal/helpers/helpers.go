@@ -69,7 +69,7 @@ const (
 	board    = "Board, buses, graphics and power"
 	network  = "Network, sockets and firewall"
 	storage  = "Disks and file systems"
-	input    = "Input and real time"
+	input    = "Input, real time and clock"
 	root     = "Changes as root"
 )
 
@@ -100,6 +100,7 @@ var table = []Helper{
 	{Name: "ula-power-thermal", Tier: B, Area: board, Title: "Temperatures, throttling and battery; governor, turbo and ASPM until reboot", Caps: "cap_dac_override=p"},
 	{Name: "ula-usb-ctl", Tier: B, Area: board, Title: "USB: reset, autosuspend and driver rebind", Caps: "cap_dac_override=p"},
 	{Name: "ula-rt-test", Tier: B, Area: input, Title: "How late real-time threads wake up; nice and ioprio", Caps: "cap_sys_nice=p"},
+	{Name: "ula-time-ctl", Tier: B, Area: input, Title: "Clock status; sets a clock that is behind forward to a trusted time", Caps: "cap_sys_time=p"},
 	{Name: "ula-gpu-diag", Tier: B, Area: board, Title: "Graphics cards, monitors and stuck rings, never the screen", Caps: "cap_dac_read_search=p"},
 	{Name: "ula-input-diag", Tier: B, Area: input, Title: "What input devices can do, without seeing input", Group: "input"},
 	{Name: "ula-fw-diag", Tier: B, Area: network, Title: "Firewall rules and connections, read-only", Caps: "cap_net_admin=ep"},

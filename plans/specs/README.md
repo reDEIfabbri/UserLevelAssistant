@@ -96,7 +96,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | **B6: Input, RT & RTC Clock** | `ula-input-diag` | `root:input` `2750` + ACL `u:ula:rx` | `setgid input`; one open, only for `--abs`, then ID and axis ranges only (no read-type syscalls) | [ula-input-diag.md](02_tier_b/ula-input-diag.md) |
 | **B6: Input, RT & RTC Clock** | `ula-rt-test` | `root:ula` `0750` | `cap_sys_nice=p` (`rtprio <= 80`), dropped before anything is measured | [ula-rt-test.md](02_tier_b/ula-rt-test.md) |
 | **B6: Input, RT & RTC Clock** | `ula-av-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep`; control/camera nodes only, phase-2 ioctl-only (no capture) | [ula-av-diag.md](02_tier_b/ula-av-diag.md) |
-| **B6: Input, RT & RTC Clock** | `ula-time-ctl` | `root:ula` `0750` | *(not implemented)* `cap_sys_time=ep` (forward-only step) | [ula-time-ctl.md](02_tier_b/ula-time-ctl.md) |
+| **B6: Input, RT & RTC Clock** | `ula-time-ctl` | `root:ula` `0750` | `cap_sys_time=p` (forward-only step, to the `ulad` hint or the floor) | [ula-time-ctl.md](02_tier_b/ula-time-ctl.md) |
 
 ### D. Tier C Narrow Single-Purpose `UID 0` Binaries (`03_tier_c/`) — 9 Binaries
 *(Installed in `/usr/local/libexec/ula/`, `root:root` `0700`, run only by `ula-tierc-broker` for `UID ulad`, confined to `ula-worker.slice`)*

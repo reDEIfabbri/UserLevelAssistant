@@ -73,7 +73,9 @@ var promptExamples = map[string]struct {
 	"ula-input-diag":     {true, [][]string{{"--list"}, {"--device", "/dev/input/event999", "--bits", "--props", "--abs"}}},
 	"ula-gpu-diag":       {true, [][]string{{"--list"}, {"--card", "7", "--clocks"}, {"--card", "7", "--edid"}, {"--card", "7", "--hangcheck"}, {"--card", "7", "--framebuffer"}}},
 	"ula-rt-test":        {true, [][]string{{"latency-probe", "--duration", "1", "--prio", "70", "--interval-us", "1000"}, {"renice", "2147483647", "5"}, {"ioprio", "2147483647", "be:4"}, {"ioprio", "2147483647", "idle"}}},
-	"ula-usb-ctl":        {true, [][]string{{"list"}, {"reset", "250-9"}, {"autosuspend", "250-9", "on"}, {"rebind", "250-9", "btusb"}}},
+	// --step-forward is refused without a trusted time (exit 3): tests/c/time_ctl.c
+	"ula-time-ctl": {true, [][]string{{"--rtc-status"}, {"--step-to-floor"}}},
+	"ula-usb-ctl":  {true, [][]string{{"list"}, {"reset", "250-9"}, {"autosuspend", "250-9", "on"}, {"rebind", "250-9", "btusb"}}},
 	// Slow (they read the whole system); run in tests/milestone1_helpers_test.sh.
 	"ula-pkg-verify": {false, [][]string{{"--all"}, {"bash"}}},
 	"ula-sec-audit":  {false, [][]string{{}}},

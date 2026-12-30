@@ -171,9 +171,17 @@
     {
       "name": "ula-rt-test",
       "tier": "B",
-      "area": "Input and real time",
+      "area": "Input, real time and clock",
       "title": "How late real-time threads wake up; nice and ioprio",
       "privilege": "cap_sys_nice (raised only when needed)",
+      "replay": false
+    },
+    {
+      "name": "ula-time-ctl",
+      "tier": "B",
+      "area": "Input, real time and clock",
+      "title": "Clock status; sets a clock that is behind forward to a trusted time",
+      "privilege": "cap_sys_time (raised only when needed)",
       "replay": false
     },
     {
@@ -187,7 +195,7 @@
     {
       "name": "ula-input-diag",
       "tier": "B",
-      "area": "Input and real time",
+      "area": "Input, real time and clock",
       "title": "What input devices can do, without seeing input",
       "privilege": "group input",
       "replay": false
@@ -219,7 +227,7 @@
     {
       "name": "ula-uinput",
       "tier": "B",
-      "area": "Input and real time",
+      "area": "Input, real time and clock",
       "title": "Virtual input device for the virtual desktop",
       "privilege": "group ula-uinput",
       "replay": false

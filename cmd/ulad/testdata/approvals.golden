@@ -23,6 +23,8 @@ ula-usb-ctl reset 1-2                              -          -          -
 ula-input-diag                                     -          -          -
 ula-gpu-diag                                       -          -          -
 ula-rt-test                                        -          -          -
+ula-time-ctl --rtc-status                          -          -          -
+ula-time-ctl --step-to-floor                       -          -          -
 ula-fw-diag                                        -          -          -
 ula-journal                                        -          -          -
 ula-svc restart x                                  -          -          -

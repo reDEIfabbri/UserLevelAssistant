@@ -46,7 +46,7 @@ assert_exit() {
 echo "=== 1. Binary Presence & Non-Empty Check (30 Helpers) ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit
-    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-input-diag ula-gpu-diag ula-rt-test ula-fw-diag ula-journal ula-svc ula-uinput
+    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-input-diag ula-gpu-diag ula-rt-test ula-time-ctl ula-fw-diag ula-journal ula-svc ula-uinput
     ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod ula-mount-ctl
 )
 for h in "${HELPERS[@]}"; do
@@ -305,6 +305,13 @@ assert_exit 2 "ula-rt-test: no busy loops" "$RT" latency-probe --interval-us 0
 assert_exit 2 "ula-rt-test: PID 0 is not a process" "$RT" renice 0 5
 assert_exit 2 "ula-rt-test: nice range" "$RT" renice 1 -20
 assert_exit 2 "ula-rt-test has no real-time I/O class" "$RT" ioprio 1 rt:0
+TC="$BIN_DIR/ula-time-ctl"
+assert_exit 0 "ula-time-ctl shows the clocks" "$TC" --rtc-status
+assert_exit 2 "ula-time-ctl needs an action" "$TC"
+assert_exit 2 "ula-time-ctl: February 30" "$TC" --step-forward 2026-02-30T00:00:00Z
+assert_exit 3 "ula-time-ctl never goes back" "$TC" --step-forward 946684800
+assert_exit 3 "ula-time-ctl: no free choice of the future" "$TC" --step-forward 4102444800
+assert_exit 2 "ula-time-ctl has no backward option" "$TC" --step-backward 946684800
 UC="$BIN_DIR/ula-usb-ctl"
 assert_exit 2 "ula-usb-ctl needs an action" "$UC"
 assert_exit 2 "ula-usb-ctl: a path is not a device" "$UC" reset ../../block/sda
