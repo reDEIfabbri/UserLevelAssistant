@@ -65,4 +65,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T53 | done | laptop 8cce478 | ai | - | - | Describe `ula-pkg-local`, `ula-fw-install` and `ula-cert-op` in the prompt (JIT tool lines): the AI is never told that they exist. Then remove them from `notInPrompt` in `internal/helpers/copies_test.go` |
 | T54 | done | laptop 4109356 | helper | - | - | `ula-fsck`: check the root directory itself before a backup superblock counts (T20 follow-up; `main` is red without it) |
 | T55 | done | desk bdfe33d | docs | - | - | Test VM guide: fill in the SSH key automatically, and say how to add one to a running VM |
-| T56 | open | - | helper | - | - | Test ula-recover on a physical disk: bad sectors, a disk above 1 TB, one that is unplugged during the copy (needs the operator's hardware) |
+| T56 | doing | laptop 2026-12-30 | helper | - | - | Test ula-recover on a physical disk: bad sectors, a disk above 1 TB, one that is unplugged during the copy (needs the operator's hardware) |
