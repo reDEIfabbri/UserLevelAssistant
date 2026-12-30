@@ -29,7 +29,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T17 | done | desk 7da7cbe | core | - | - | `ulad` writes `/run/ula/time-hint` from the `Date` header of verified LLM responses |
 | T18 | done | laptop b926753 | helper | vm | T17 | `ula-time-ctl`; access to the RTC node differs between distributions, so measure first |
 | T19 | done | laptop 004277e | test | vm | - | `ula-fs-diag`: test NTFS, F2FS, ZFS, squashfs, ISO and BitLocker images |
-| T20 | doing | laptop 2026-12-30 | helper | vm | - | `ula-fsck`: try ext backup superblocks; clean up old undo files; test a repair longer than 14 minutes |
+| T20 | review | laptop 2026-12-30 | helper | vm | - | `ula-fsck`: try ext backup superblocks; clean up old undo files; test a repair longer than 14 minutes |
 | T21 | open | - | helper | vm | - | Data recovery with `ddrescue` / `testdisk`: spec first |
 | T22 | open | - | helper | vm | - | Memory, load and network tests (`memtester`, `stress-ng`, `iperf3`): spec first |
 | T23 | open | - | test | hw operator | - | `ula-smart-diag`, `ula-fs-diag` and `ula-fsck check` on physical disks |
