@@ -159,7 +159,7 @@ These commands run natively without `sudo` or capabilities:
 | **B5: Storage, FS & Mounts** | `ula-mount-ctl` | `/usr/local/libexec/ula/ula-mount-ctl` | `root:root` `0700` | **Tier C** via `ula-tierc-broker`; RO loop/removable mounts by two processes: a worker under Landlock + `seccomp-bpf`, and one that can only attach and detach (no udisks polkit grant) | Mount `.iso`/images/USB strictly under `/run/ula/mounts/<name>` (`ro,nosuid,nodev,noexec`) |
 | **B6: Input, RT & RTC Clock** | `ula-uinput` | `/usr/local/libexec/ula/ula-uinput` | `root:ula-uinput` `2750` + ACL `u:ula:rx` | `setgid ula-uinput` + Landlock (`/dev/uinput`) | Seat-isolated virtual **pointer** on `seat-ula` (`ffff:0099`; no keyboard) |
 | **B6: Input, RT & RTC Clock** | `ula-input-diag` | `/usr/local/libexec/ula/ula-input-diag` | `root:input` `2750` + ACL `u:ula:rx` | `setgid input`; one open (only for `--abs`), drop the group, then a `seccomp-bpf` allowlist of `EVIOCGID`, `EVIOCGABS`, `write`, `exit_group` | Physical input capability/quirk `ioctl` inspection (zero keylogging) |
-| **B6: Input, RT & RTC Clock** | `ula-rt-test` | `/usr/local/libexec/ula/ula-rt-test` | `root:ula` `0750` | `cap_sys_nice=ep` (dropped after setup) + `seccomp-bpf` pinning `setpriority`/`ioprio_set` to the validated PID | Real-time `SCHED_FIFO`/`SCHED_RR` audio latency test & `UID ula` nice |
+| **B6: Input, RT & RTC Clock** | `ula-rt-test` | `/usr/local/libexec/ula/ula-rt-test` | `root:ula` `0750` | `cap_sys_nice=p` (dropped after setup; `ioprio` and higher nice values never use it) + `seccomp-bpf` pinning `setpriority` to the validated PID and value | Real-time `SCHED_FIFO`/`SCHED_RR` audio latency test & `UID ula` nice |
 | **B6: Input, RT & RTC Clock** | `ula-av-diag` | `/usr/local/libexec/ula/ula-av-diag` | `root:ula` `0750` | *(not implemented)* `cap_dac_read_search=ep` + Landlock per-file (`/dev/snd/controlC*`, `/dev/video*`; never PCM/framebuffer) + phase-2 ioctl-only `seccomp-bpf` | Sound card, mixer, jack and camera metadata; cannot capture audio or images |
 | **B6: Input, RT & RTC Clock** | `ula-time-ctl` | `/usr/local/libexec/ula/ula-time-ctl` | `root:ula` `0750` | `cap_sys_time=ep` + Landlock (`/dev/rtc0`) | Read `/dev/rtc0`, trigger NTP sync, forward-only clock step |
 
@@ -368,11 +368,12 @@ These commands run natively without `sudo` or capabilities:
   - Serial numbers are never shown and Bluetooth addresses are hidden.
 
 ##### 22. `/usr/local/libexec/ula/ula-rt-test`
-- **Capability & Confinement**: `cap_sys_nice=ep` + `seccomp-bpf` (no `execve`, no network sockets; `setpriority`/`ioprio_set` pinned to the validated PID and value; scheduler syscalls denied once the test thread is set up and the capability dropped, since the priority is passed by pointer).
-- **Purpose**: Runs `SCHED_FIFO` / `SCHED_RR` real-time scheduling latency benchmarks (`cyclictest`-style IRQ latency probe for PipeWire/JACK xrun debugging) and adjusts `nice`/`ioprio` of `UID ula` worker audio/build jobs.
-- **Allowed Arguments**: `latency-probe [--duration <sec>] [--prio <1..80>]`, `renice <pid> <val>`.
+- **Capability & Confinement**: `cap_sys_nice=p` + Landlock without any rule + `seccomp-bpf`. One process per CPU sets its limit, then its priority, drops the capability, and is left with `clock_nanosleep`, `clock_gettime` and `exit_group`.
+- **Purpose**: Measures how late a `SCHED_FIFO` thread wakes up on each CPU (`cyclictest` style, for PipeWire/JACK dropouts) and adjusts `nice`/`ioprio` of `UID ula` processes.
+- **Allowed Arguments**: `latency-probe [--duration <1..10>] [--prio <1..80>] [--interval-us <200..2000>]`, `renice <pid> <-10..19>`, `ioprio <pid> <be:0..7|idle>`.
 - **Hardcoded Restrictions & What It Cannot Do**:
-  - Hard-caps real-time priority at `rtprio <= 80` (never `90..99`, preventing starvation of kernel IRQ/watchdog threads) and restricts `renice`/`ioprio` strictly to `UID ula` processes.
+  - Never a priority above 80, and never a freeze: a hard `RLIMIT_RTTIME` kills a measuring process that uses the CPU for 200 ms without sleeping. The CPU quota of `ula-worker.slice` does not apply to real-time threads, and an administrator may have switched off the kernel's own throttling, so neither is relied on.
+  - Only processes of `UID ula`. The capability is used only to lower a nice value, behind a filter that allows that one `setpriority` call; otherwise it is dropped first and the kernel refuses other users' processes.
 
 ##### 23. `/usr/local/libexec/ula/ula-time-ctl`
 - **Capability & Confinement**: `cap_sys_time=ep` + Landlock (`/dev/rtc0`, `/sys/class/rtc`) + `seccomp-bpf`.

@@ -622,6 +622,13 @@ if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/
 else
     fail "ula-gpu-diag" "${GD_OUT:-could not compile tests/c/gpu_diag.c}"
 fi
+RT_BIN="$WORK_DIR/rt_test"
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/rt_test.c" \
+        "$ROOT_DIR/helpers/common/ula_sandbox.c" -o "$RT_BIN" -lm -ldl && RT_OUT="$("$RT_BIN" 2>&1)"; then
+    pass "ula-rt-test: the real-time process can only sleep, and renice reaches one process with one value"
+else
+    fail "ula-rt-test" "${RT_OUT:-could not compile tests/c/rt_test.c}"
+fi
 KM_BIN="$WORK_DIR/kmod"
 mkdir -p "$WORK_DIR/kmod_sys"
 if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/kmod.c" \

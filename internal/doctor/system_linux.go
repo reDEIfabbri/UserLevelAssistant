@@ -97,7 +97,7 @@ func (host) ReadDir(path string) ([]string, error) {
 var capNames = map[int]string{
 	0: "cap_chown", 1: "cap_dac_override", 2: "cap_dac_read_search", 3: "cap_fowner", 6: "cap_setgid", 7: "cap_setuid",
 	10: "cap_net_bind_service", 12: "cap_net_admin", 13: "cap_net_raw", 16: "cap_sys_module", 17: "cap_sys_rawio",
-	19: "cap_sys_ptrace", 21: "cap_sys_admin", 25: "cap_sys_time", 34: "cap_syslog",
+	19: "cap_sys_ptrace", 21: "cap_sys_admin", 23: "cap_sys_nice", 25: "cap_sys_time", 34: "cap_syslog",
 }
 
 func (host) Caps(path string) (string, error) {

@@ -46,7 +46,7 @@ assert_exit() {
 echo "=== 1. Binary Presence & Non-Empty Check (30 Helpers) ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit
-    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-input-diag ula-gpu-diag ula-fw-diag ula-journal ula-svc ula-uinput
+    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-input-diag ula-gpu-diag ula-rt-test ula-fw-diag ula-journal ula-svc ula-uinput
     ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod ula-mount-ctl
 )
 for h in "${HELPERS[@]}"; do
@@ -297,6 +297,14 @@ assert_exit 2 "ula-gpu-diag: a path is not a card" "$GD" --card ../0
 assert_exit 2 "ula-gpu-diag: one digit" "$GD" --card 10
 assert_exit 2 "ula-gpu-diag has no reset" "$GD" --card 0 --reset
 assert_exit 2 "ula-gpu-diag: one mode per run" "$GD" --card 0 --clocks --edid
+RT="$BIN_DIR/ula-rt-test"
+assert_exit 2 "ula-rt-test needs an action" "$RT"
+assert_exit 3 "ula-rt-test: priority ceiling" "$RT" latency-probe --prio 81
+assert_exit 2 "ula-rt-test: ten seconds at most" "$RT" latency-probe --duration 11
+assert_exit 2 "ula-rt-test: no busy loops" "$RT" latency-probe --interval-us 0
+assert_exit 2 "ula-rt-test: PID 0 is not a process" "$RT" renice 0 5
+assert_exit 2 "ula-rt-test: nice range" "$RT" renice 1 -20
+assert_exit 2 "ula-rt-test has no real-time I/O class" "$RT" ioprio 1 rt:0
 UC="$BIN_DIR/ula-usb-ctl"
 assert_exit 2 "ula-usb-ctl needs an action" "$UC"
 assert_exit 2 "ula-usb-ctl: a path is not a device" "$UC" reset ../../block/sda
