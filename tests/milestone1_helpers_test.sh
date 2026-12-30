@@ -871,10 +871,16 @@ if [ "$(id -u)" -ne 0 ] && command -v mkfs.ext4 e2undo debugfs >/dev/null 2>&1; 
     B="$FD/b.img"; truncate -s 300M "$B"; mkfs.ext4 -q -F -b 4096 -U $U "$B"; dd if=/dev/zero of="$B" bs=1024 seek=1 count=1 conv=notrunc status=none; SUM="$(sha256sum <"$B")"
     OUT="$("$FK" check "$B" || true)"; [[ "$OUT" == *" state=main_superblock_lost "*"copy in block 32768 "*"NEXT "* && "$SUM" == "$(sha256sum <"$B")" ]] && R=ok || R=no
     ck "ula-fsck check finds a backup superblock and changes nothing" $R "$OUT"
-    cp --sparse=always "$B" "$FD/s.img"; dd if=/dev/urandom of="$FD/s.img" bs=1M count=20 conv=notrunc status=none; printf '\0\0' | dd of="$FD/s.img" bs=1 seek=510 conv=notrunc status=none
+    cp --sparse=always "$B" "$FD/s.img"; head -c 20M /dev/zero | tr '\0' A | dd of="$FD/s.img" bs=1M conv=notrunc status=none # 'AA' as a mode is a directory
+    printf '\0\0' | dd of="$FD/s.img" bs=1 seek=510 conv=notrunc status=none
     OUT="$("$FK" check "$FD/s.img" || true)"; [[ "$OUT" == *"type=unknown"*"left over"* ]] && R=ok || R=no; ck "ula-fsck does not trust a backup superblock below other data" $R "$OUT"
     cp --sparse=always "$B" "$FD/s.img"; printf '\x55\xaa' | dd of="$FD/s.img" bs=1 seek=510 conv=notrunc status=none
     OUT="$("$FK" check "$FD/s.img" || true)"; [[ "$OUT" == *"type=unknown"* && "$OUT" != *"backup"* ]] && R=ok || R=no; ck "ula-fsck looks for no backup below a partition table" $R "$OUT"
+    # The layouts that the root directory can have: block pointers or extents, and all block sizes.
+    for O in "-b 4096 -O ^extent,^64bit,^metadata_csum" "-b 1024" "-b 2048"; do
+        truncate -s 0 "$FD/s.img"; truncate -s 300M "$FD/s.img"; mkfs.ext4 -q -F $O -U $U "$FD/s.img"; dd if=/dev/zero of="$FD/s.img" bs=1024 seek=1 count=1 conv=notrunc status=none
+        OUT="$("$FK" check "$FD/s.img" || true)"; [[ "$OUT" == *" state=main_superblock_lost "* ]] && R=ok || R=no; ck "ula-fsck finds a backup superblock (mkfs.ext4 $O)" $R "$OUT"
+    done
     touch -d '40 days ago' "$FD/old-20260101T000000Z.img" "$FD/other.txt"; touch -d '20 days ago' "$FD/new-20260101T000000Z.img"
     touch -d 2009-01-01 "$FD/clock-20090101T000000Z.img" # made while the clock was wrong: its age is unknown
     OUT="$("$FK" repair --dry-run --uuid $U "$B" || true)"; [[ "$OUT" == *"WARN the main superblock"*"CLEANUP 1 "* && -f "$FD/old-20260101T000000Z.img" ]] && R=ok || R=no

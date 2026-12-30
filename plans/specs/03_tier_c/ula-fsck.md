@@ -66,7 +66,7 @@ Undo is an operator action; the output has the command. An undo is not a backup.
 
 ## 5a. Lost ext superblock
 
-If the first 256 KiB carry no known signature, boot sector or partition table, `check` looks for a backup superblock in block groups 1, 3, 5, 7 and 9 for block sizes of 1, 2 and 4 KiB (the default layout). A copy can also be left over from an earlier format below data without a signature, such as plain dm-crypt. So it counts only if its own fields fit its place and the device, and the root directory's inode is where its group descriptors say. Otherwise the device stays `type=unknown`.
+If the first 256 KiB carry no known signature, boot sector or partition table, `check` looks for a backup superblock in block groups 1, 3, 5, 7 and 9 for block sizes of 1, 2 and 4 KiB (the default layout). A copy can also be left over from an earlier format below data without a signature, such as plain dm-crypt. So it counts only if its own fields fit its place and the device, and the root directory is where its group descriptors say, with its `.` and `..` entries. (The inode's type alone is not enough: one in 16 random blocks looks like a directory.) Otherwise the device stays `type=unknown`.
 
 `check` then reports `state=main_superblock_lost` with a `WARN`, which is also in the plan that the operator approves. The repair runs `e2fsck -b <block> -B <size>`, writes the main superblock back, and is verified without the backup copy. The undo file restores every byte.
 
@@ -77,7 +77,7 @@ The helper answers within 14 minutes (`ulad` waits 15). A check is stopped then.
 ## 7. Limits
 
 - The root file system of the running system needs a rescue system.
-- Backup superblocks are not found with a non-default number of blocks per group, `meta_bg`, 64 KiB blocks, or if the root directory is destroyed too.
+- Backup superblocks are not found with a non-default number of blocks per group, `meta_bg`, 64 KiB blocks, with a root directory stored inside its inode (`inline_data`), or if the root directory is destroyed too.
 - Btrfs file systems on several devices are not checked.
 - `exfat`, NTFS and F2FS are not supported.
 
