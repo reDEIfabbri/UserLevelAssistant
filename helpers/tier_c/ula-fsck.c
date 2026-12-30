@@ -12,6 +12,9 @@
  *   - what a repair overwrites is saved first: an e2fsck undo file for ext,
  *     a full copy for other file systems up to IMAGE_MAX. The report says if
  *     there is no way back;
+ *   - saved data is removed by a later repair after UNDO_DAYS, as its plan says;
+ *   - without a main ext superblock, a backup copy counts only if the root
+ *     directory is where it says;
  *   - a repair is never killed half way. It keeps a lock on the device, which
  *     a second run finds. */
 #define _GNU_SOURCE
@@ -43,6 +46,8 @@
 #define MIB ((uint64_t)1024 * 1024)
 #define IMAGE_MAX (2048 * MIB)
 #define TOTAL_S 840 /* ulad waits 900 s */
+#define UNDO_DAYS 30
+#define CLOCK_FLOOR 1788220800 /* 2026-09-01, before the first release: an earlier date means that the clock was wrong */
 #define FMT_OK(buf, sz, ...) (snprintf((buf), (sz), __VA_ARGS__) < (int)(sz))
 
 enum fs { FS_NONE, FS_EXT, FS_XFS, FS_BTRFS, FS_FAT };
@@ -64,6 +69,7 @@ struct target {
     enum fs type;
     char uuid[40];
     int journal; /* ext: the journal has not been replayed */
+    uint32_t backup, block_size; /* ext: the block of the backup superblock in use, 0 = the main one */
     char tool[PATH_MAX];
     char health[16];
 };
@@ -101,6 +107,45 @@ static int is_raid_member(int fd, uint64_t size) {
         if (get(fd, at[i], b, 4) == 0 && (le32(b) == 0xa92b4efcU || le32(b) == 0xfc4e2ba9U)) return 1;
     }
     return 0;
+}
+
+static uint32_t le16(const uint8_t *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8;
+}
+
+/* The main ext superblock is gone: look for a backup copy where mkfs.ext4 puts
+ * it. A copy can also be left over from an earlier format, below data that has
+ * no signature (plain dm-crypt, a database). So it counts only if the root
+ * directory is still where the copy says. Returns 1 if found, 0 if there is
+ * none, -1 if there is one that does not fit. */
+static int find_backup(struct target *t) {
+    static const uint32_t groups[] = { 1, 3, 5, 7, 9 };
+    int stale = 0;
+    for (uint32_t bs = 1024; bs <= 4096; bs *= 2) {
+        for (size_t i = 0; i < sizeof(groups) / sizeof(groups[0]); i++) {
+            const uint32_t first = bs == 1024, block = first + groups[i] * 8 * bs;
+            uint8_t s[1024], d[64], inode[128];
+            if (((uint64_t)block + 2) * bs > t->size || get(t->fd, (uint64_t)block * bs, s, sizeof(s)) != 0) continue;
+            const uint32_t incompat = le32(s + 0x60), desc = incompat & 0x80 ? le16(s + 0xFE) : 32, isize = le32(s + 0x4C) ? le16(s + 0x58) : 128;
+            const uint64_t blocks = le32(s + 0x04) | (incompat & 0x80 ? (uint64_t)le32(s + 0x150) << 32 : 0);
+            if (s[0x38] != 0x53 || s[0x39] != 0xef || le32(s + 0x18) > 2 || 1024U << le32(s + 0x18) != bs || le16(s + 0x5A) != groups[i] ||
+                le32(s + 0x14) != first || le32(s + 0x20) != 8 * bs)
+                continue;
+            stale = 1;
+            /* 0x8: external journal; 0x10: the group descriptors are elsewhere */
+            if (blocks > t->size / bs || (incompat & 0x18) || desc < 32 || desc > 1024 || isize < 128 || isize > bs) continue;
+            if (get(t->fd, ((uint64_t)block + 1) * bs, d, sizeof(d)) != 0) continue;
+            const uint64_t table = le32(d + 8) | (desc >= 64 ? (uint64_t)le32(d + 0x28) << 32 : 0);
+            if (table == 0 || table >= blocks || get(t->fd, table * bs + isize, inode, sizeof(inode)) != 0) continue; /* inode 2 */
+            if ((le16(inode) & 0xF000) != 0x4000 || le16(inode + 0x1A) == 0) continue;
+            t->type = FS_EXT;
+            t->backup = block;
+            t->block_size = bs;
+            set_uuid(t, s + 0x68);
+            return 1;
+        }
+    }
+    return stale ? -1 : 0;
 }
 
 static int identify(struct target *t) {
@@ -147,7 +192,14 @@ static int identify(struct target *t) {
         uint32_t id = le32(b + (b[0x52] == 'F' ? 0x43 : 0x27));
         snprintf(t->uuid, sizeof(t->uuid), "%04X-%04X", id >> 16, id & 0xffff);
     } else {
+        /* Not behind a boot sector or a partition table: that is a new use of the disk. */
+        const int other = sigs != 0 || (have >= 4104 && (memcmp(start + 510, "\x55\xaa", 2) == 0 || memcmp(start + 512, "EFI PART", 8) == 0 ||
+                                                         memcmp(start + 4096, "EFI PART", 8) == 0));
+        const int found = other ? 0 : find_backup(t);
+        if (found > 0) return ULA_EXIT_OK;
         printf("FSCK dev=%s type=unknown\n", t->node);
+        if (found < 0)
+            printf("NOTE there is an ext backup superblock, but no root directory where it says: probably left over from an earlier format, or damaged beyond this helper. Ask the operator what was on it\n");
         printf("NOTE no ext, xfs, btrfs or vfat file system found here; see ula-fs-diag --probe\n");
         return ULA_EXIT_ERR;
     }
@@ -282,13 +334,19 @@ static int said(const char *what) {
 /* Runs the read-only check. Returns "clean", "errors", "log_not_replayed", or
  * NULL if there is no answer. */
 static const char *check_state(struct target *t) {
-    char *ext[] = { "e2fsck", "-fn", t->node, NULL };
+    char block[16], size[16];
+    snprintf(block, sizeof(block), "%" PRIu32, t->backup);
+    snprintf(size, sizeof(size), "%" PRIu32, t->block_size);
+    char *plain[] = { "e2fsck", "-fn", t->node, NULL };
+    char *backup[] = { "e2fsck", "-fn", "-b", block, "-B", size, t->node, NULL };
+    char **ext = t->backup ? backup : plain;
     char *xfs[] = { "xfs_repair", "-n", t->node, NULL };
     char *btr[] = { "btrfs", "check", "--readonly", t->node, NULL };
     char *fat[] = { "fsck.fat", "-n", t->node, NULL };
     char **argv = t->type == FS_EXT ? ext : t->type == FS_XFS ? xfs : t->type == FS_BTRFS ? btr : fat;
     if (run(t, argv, 0, NULL) != 0 || res.running || res.status < 0) return NULL;
     if (t->type == FS_XFS && said("valuable metadata changes in a log")) return "log_not_replayed";
+    if (t->backup && (res.status == 0 || res.status == 4)) return "main_superblock_lost";
     if (res.status == 0) return "clean";
     /* A tool that could not do its work must not look like a damaged file
      * system: except for e2fsck, both can end with status 1. */
@@ -312,6 +370,12 @@ static void state_line(const struct target *t, const char *state) {
            t->size / MIB, state, t->health);
 }
 
+static void backup_note(const struct target *t) {
+    if (t->backup)
+        printf("WARN the main superblock is destroyed; this comes from the backup copy in block %" PRIu32 " (block size %" PRIu32 "). "
+               "Repair only if this really was an ext file system: a copy can be left over from an earlier format\n", t->backup, t->block_size);
+}
+
 #define LOG_NOTE "NOTE XFS still has unwritten changes in its log. Mount and unmount it once, then check again. " \
                  "This helper never discards the log, because that loses data\n"
 
@@ -319,6 +383,7 @@ static int do_check(struct target *t) {
     const char *state = check_state(t);
     if (!state) return no_answer(t, "check");
     state_line(t, state);
+    backup_note(t);
     if (strcmp(t->health, "FAILED") == 0) printf("WARN the disk reports that it is failing: copy the data to another disk first; repair is refused\n");
     if (strcmp(state, "clean") == 0) return ULA_EXIT_OK;
     ula_tool_print(&res, "TOOL", 10);
@@ -337,6 +402,27 @@ static int prepare_undo_dir(void) {
     struct stat st;
     if (mkdir(undo_dir, 0700) != 0 && errno != EEXIST) return -1;
     return lstat(undo_dir, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == geteuid() && (st.st_mode & 022) == 0 ? 0 : -1;
+}
+
+/* Undo files of repairs more than UNDO_DAYS ago: counts them, or removes them.
+ * After that time the file system has been in use, and an undo would destroy it. */
+static int old_undo(int delete, uint64_t *bytes) {
+    const time_t now = time(NULL);
+    int n = 0;
+    *bytes = 0;
+    DIR *d = now < CLOCK_FLOOR ? NULL : opendir(undo_dir);
+    for (struct dirent *e; d && (e = readdir(d)) != NULL;) {
+        const char *end = strrchr(e->d_name, '.');
+        struct stat st;
+        if (!end || (strcmp(end, ".img") != 0 && strcmp(end, ".e2undo") != 0) || !strstr(e->d_name, "Z.")) continue;
+        if (fstatat(dirfd(d), e->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid()) continue;
+        if (st.st_mtime < CLOCK_FLOOR || now - st.st_mtime <= UNDO_DAYS * 86400) continue;
+        if (delete && unlinkat(dirfd(d), e->d_name, 0) != 0) continue;
+        n++;
+        *bytes += (uint64_t)st.st_blocks * 512;
+    }
+    if (d) closedir(d);
+    return n;
 }
 
 static int copy_device(const struct target *t, const char *file) {
@@ -373,13 +459,16 @@ static int do_repair(struct target *t, const char *uuid, int dry_run) {
         fprintf(stderr, "UNAVAILABLE: %s is not a private directory of root\n", undo_dir);
         return ULA_EXIT_UNAVAIL;
     }
-    uint64_t avail = (uint64_t)vfs.f_bavail * vfs.f_frsize;
+    uint64_t old_bytes;
+    const int old = old_undo(0, &old_bytes);
+    uint64_t avail = (uint64_t)vfs.f_bavail * vfs.f_frsize + old_bytes; /* they go first */
     uint64_t need = t->type == FS_EXT ? 256 * MIB + t->size / 1000 : t->size + 256 * MIB;
     int image = t->type != FS_EXT && t->size <= IMAGE_MAX;
     int undo = t->type == FS_EXT || image;
     if (undo && avail < need) {
         printf("FSCK_NO_SPACE dir=%s free_mib=%" PRIu64 " needed_mib=%" PRIu64 ": no room to save what the repair overwrites\n",
                undo_dir, avail / MIB, need / MIB);
+        printf("NOTE the operator can delete saved files of earlier repairs there; this helper removes them after %d days\n", UNDO_DAYS);
         return ULA_EXIT_ERR;
     }
     char file[PATH_MAX], stamp[32], *base = strrchr(t->node, '/') + 1;
@@ -388,7 +477,12 @@ static int do_repair(struct target *t, const char *uuid, int dry_run) {
     strftime(stamp, sizeof(stamp), "%Y%m%dT%H%M%SZ", gmtime_r(&now, &tm));
     if (!FMT_OK(file, sizeof(file), "%s/%.80s-%s-%s.%s", undo_dir, base, t->uuid, stamp, image ? "img" : "e2undo")) return ULA_EXIT_ERR;
 
-    char *ext[] = { "e2fsck", "-fy", "-z", file, t->node, NULL };
+    char block[16], size[16];
+    snprintf(block, sizeof(block), "%" PRIu32, t->backup);
+    snprintf(size, sizeof(size), "%" PRIu32, t->block_size);
+    char *plain[] = { "e2fsck", "-fy", "-z", file, t->node, NULL };
+    char *backup[] = { "e2fsck", "-fy", "-z", file, "-b", block, "-B", size, t->node, NULL };
+    char **ext = t->backup ? backup : plain;
     char *xfs[] = { "xfs_repair", t->node, NULL };
     char *fat[] = { "fsck.fat", "-a", "-w", t->node, NULL };
     char **argv = t->type == FS_EXT ? ext : t->type == FS_XFS ? xfs : fat;
@@ -397,9 +491,12 @@ static int do_repair(struct target *t, const char *uuid, int dry_run) {
                t->uuid, t->size / MIB, t->health, t->tool);
         if (undo) printf("UNDO %s in %s (free_mib=%" PRIu64 ")\n", image ? "full copy of the device" : "file with every overwritten block", undo_dir, avail / MIB);
         else printf("UNDO none: too large to copy first. What the repair changes cannot be taken back\n");
+        backup_note(t);
+        if (old) printf("CLEANUP %d saved files of repairs more than %d days ago are deleted (%" PRIu64 " MiB)\n", old, UNDO_DAYS, old_bytes / MIB);
         printf("NOTE a repair can remove damaged files or move them to lost+found. A backup is safer than any undo\n");
         return ULA_EXIT_OK;
     }
+    if (old && old_undo(1, &old_bytes) > 0) printf("CLEANUP saved files of repairs more than %d days ago deleted (%" PRIu64 " MiB)\n", UNDO_DAYS, old_bytes / MIB);
     if (image && copy_device(t, file) != 0) {
         printf("FSCK_FAILED dev=%s: could not save a copy first (%s); nothing was changed\n", t->node, strerror(errno));
         return ULA_EXIT_ERR;
@@ -416,6 +513,9 @@ static int do_repair(struct target *t, const char *uuid, int dry_run) {
         int status = res.status;
         static struct ula_tool_result repair;
         repair = res;
+        /* The main superblock has to be back: e2fsck alone would quietly take a backup again. */
+        uint8_t magic[2] = { 0, 0 };
+        if (t->backup && get(t->fd, 1024 + 0x38, magic, 2) == 0 && magic[0] == 0x53 && magic[1] == 0xef) t->backup = 0;
         const char *state = check_state(t);
         state_line(t, state ? state : "not_verified");
         printf("REPAIR tool=%s status=%d\n", fs_info[t->type].tool, status);

@@ -71,7 +71,9 @@ UNDO file with every overwritten block in /var/lib/ula-fsck (free_mib=16201)
 - A disk that reports it is failing is not repaired. The running system's own disk needs a rescue system.
 - A repair is not stopped half way. If it takes longer than 14 minutes, it goes on in the background. Do not restart ULA or the computer until `ula-fsck check` no longer reports `FSCK_BUSY`.
 
-ULA does not delete the saved files. Remove them yourself, as root, when you no longer need them.
+If the start of an ext file system is destroyed, the assistant can use one of its backup copies. The request then has a `WARN` line. Approve it only if you know that the disk really had an ext file system: such a copy can be left over from an earlier format.
+
+The next repair deletes saved files that are more than 30 days old; the request then has a `CLEANUP` line. To keep one longer, copy it elsewhere. You can delete them yourself, as root, at any time.
 
 ## Loading and unloading drivers
 
