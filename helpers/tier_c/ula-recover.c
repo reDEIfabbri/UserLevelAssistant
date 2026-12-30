@@ -564,10 +564,12 @@ static void supervise(const struct job *j, const char *op, const struct ula_tool
     write_state(j, op, "running", started, -1);
     pid_t self = getpid(), pid = fork();
     if (pid == 0) {
+        setpgid(0, 0); /* the runner, the tool, and whatever the tool starts */
         if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != self) _exit(126);
         if (ula_tool_run(t, &res) != 0) _exit(126);
         _exit(res.running ? 125 : res.status < 0 || res.status > 124 ? 124 : res.status);
     }
+    if (pid > 0) setpgid(pid, pid); /* both, so that it is done before the first kill */
     const char *why = NULL;
     int st = 0, done = pid < 0;
     while (!done) {
@@ -580,7 +582,7 @@ static void supervise(const struct job *j, const char *op, const struct ula_tool
         else if (free_now() < reserve) why = "no_space";
         else if (files_dir && rec_dirs(files_dir) > MAX_FILES / 500) why = "too_many_files"; /* 500 in each */
         if (why) {
-            kill(pid, SIGKILL); /* the tool dies with its parent */
+            kill(-pid, SIGKILL);
             while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
             }
             done = 1;

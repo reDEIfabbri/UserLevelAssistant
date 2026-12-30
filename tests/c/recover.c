@@ -60,7 +60,7 @@ static int still_writes(const char *path) {
 
 int main(int argc, char **argv) {
     char path[PATH_MAX], cmd[PATH_MAX + 200];
-    if (argc != 2 || !realpath(argv[1], root_dir) || chmod(root_dir, 0700) != 0) return 2;
+    if (argc != 2 || !realpath(argv[1], path) || !FMT_OK(root_dir, sizeof(root_dir), "%s", path) || chmod(root_dir, 0700) != 0) return 2;
     if (!freopen("/dev/null", "w", stdout)) return 2;
     umask(077);
     test_mode = 1;
