@@ -147,11 +147,13 @@ deb: build-helpers build-go
 	sh ./packaging/debian/build-deb.sh "$(ULA_VERSION)"
 
 # build/ula-<version>-1-<arch>.pkg.tar.zst, from the last commit. Needs makepkg.
+# SRCDEST is new each time: makepkg's cached clone would stay on an old commit.
 arch:
 	@test -z "$$(git status --porcelain --untracked-files=no)" || echo "NOTE: uncommitted changes are not in the package"
 	mkdir -p build/arch
 	cp packaging/arch/PKGBUILD packaging/arch/ula.install build/arch/
-	cd build/arch && ULA_SOURCE="file://$(CURDIR)" PKGDEST="$(CURDIR)/build" makepkg -f -C
+	d="$$(mktemp -d)" && trap 'rm -rf "$${d:?}"' EXIT && cd build/arch && \
+		SRCDEST="$$d" ULA_SOURCE="file://$(CURDIR)" PKGDEST="$(CURDIR)/build" makepkg -f -C
 
 sync:
 	sh ./scripts/watch-poc.sh --once
