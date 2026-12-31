@@ -37,7 +37,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T25 | open | - | packaging | arch-vm | - | `pacman -Sy` through the broker and the download proxy |
 | T26 | open | - | install | manjaro-vm | - | Install on Manjaro; `ula doctor` must pass, including the display access check |
 | T27 | open | - | packaging | arch-vm | - | AUR: fetch PKGBUILD sources with `ula-fetch`, build offline as `ula`, hand over to `ula-pkg-local` |
-| T28 | review | laptop 2026-12-31 | packaging | vm | T03 | Debian `.deb` |
+| T28 | done | laptop 33baab8 | packaging | vm | T03 | Debian `.deb` |
 | T29 | open | - | packaging | arch-vm | T03 | Arch `PKGBUILD` |
 | T30 | open | - | packaging | vm | T28 T29 | Bootable rescue images |
 | T31 | done | desk db34881 | dashboard | - | - | Text field for the denial reason (`reason` in `POST /api/approve`, feature `deny_reason`): post the contract in the ula-dashboard `docs/SYNC_PLAN.md` |
