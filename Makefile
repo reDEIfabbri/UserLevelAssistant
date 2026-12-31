@@ -61,7 +61,7 @@ TIER_C_BINS := \
 
 ALL_HELPERS := $(TIER_A_BINS) $(TIER_B_BINS) $(TIER_C_BINS)
 
-.PHONY: all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 test-mvp check-portable lint test-race test-sanitize sync watch watch-test docker-up docker-watch clean man man-check docs docs-serve dashboard dashboard-check
+.PHONY: deb all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 test-mvp check-portable lint test-race test-sanitize sync watch watch-test docker-up docker-watch clean man man-check docs docs-serve dashboard dashboard-check
 
 all: build-helpers build-go
 
@@ -73,16 +73,16 @@ $(GO_BIN_DIR):
 build-go: $(GO_BINS)
 
 $(GO_BIN_DIR)/ulad: $(GO_SRCS) | $(GO_BIN_DIR)
-	CGO_ENABLED=0 $(GO) build -ldflags "-X ula/internal/webui.Version=$(ULA_VERSION)" -o $@ ./cmd/ulad
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-X ula/internal/webui.Version=$(ULA_VERSION)" -o $@ ./cmd/ulad
 
 $(GO_BIN_DIR)/ula: $(GO_SRCS) | $(GO_BIN_DIR)
-	CGO_ENABLED=0 $(GO) build -o $@ ./cmd/ula
+	CGO_ENABLED=0 $(GO) build -trimpath -o $@ ./cmd/ula
 
 $(GO_BIN_DIR)/ula-worker: $(GO_SRCS) | $(GO_BIN_DIR)
-	CGO_ENABLED=0 $(GO) build -o $@ ./cmd/ula-worker
+	CGO_ENABLED=0 $(GO) build -trimpath -o $@ ./cmd/ula-worker
 
 $(GO_BIN_DIR)/ula-tierc-broker: $(GO_SRCS) | $(GO_BIN_DIR)
-	CGO_ENABLED=0 $(GO) build -o $@ ./cmd/ula-tierc-broker
+	CGO_ENABLED=0 $(GO) build -trimpath -o $@ ./cmd/ula-tierc-broker
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
@@ -127,6 +127,7 @@ test-mvp: lint check-portable build-helpers build-go test-race
 	bash ./tests/mvp_milestone1_controlplane_test.sh
 	ASAN_OPTIONS=detect_leaks=0 ULA_TEST_CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all" \
 		bash ./tests/security_boundary_test.sh
+	bash ./tests/mvp_milestone5_packaging_test.sh
 	bash ./tests/poc_e2e_test.sh
 
 # Builds the helpers the way Ubuntu's compiler does (buffer checks on) and with
@@ -138,6 +139,11 @@ check-portable:
 	grep -Ev 'LANDLOCK_ACCESS_FS_IOCTL_DEV|LANDLOCK_ACCESS_NET|LANDLOCK_SCOPE' /usr/include/linux/landlock.h > $(PORTABLE_DIR)/include/linux/landlock.h
 	$(MAKE) --no-print-directory -B build-helpers BUILD_DIR=$(PORTABLE_DIR)/bin \
 		CFLAGS="$(CFLAGS) -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -isystem $(PORTABLE_DIR)/include"
+
+# build/ula_<version>_<arch>.deb. It needs at least the C library it was built
+# with: build on the oldest system that should run it.
+deb: build-helpers build-go
+	sh ./packaging/debian/build-deb.sh "$(ULA_VERSION)"
 
 sync:
 	sh ./scripts/watch-poc.sh --once
@@ -216,7 +222,7 @@ lint:
 	@if git grep -nE '\| *grep +-[a-zA-Z]*q' -- 'tests/*.sh' ':!tests/lib/' ':!tests/task_board_test.sh'; then \
 		echo "use grepq (tests/lib/grepq.sh) at the end of a pipeline"; exit 1; fi
 	@if command -v shellcheck >/dev/null 2>&1; then \
-		git grep -lE '^#!.*[/ ](ba|da)?sh$$' -- scripts tests plans deploy | xargs shellcheck -S warning; \
+		git grep -lE '^#!.*[/ ](ba|da)?sh$$' -- scripts tests plans deploy packaging | xargs shellcheck -S warning; \
 	else echo "lint: shellcheck is not installed, skipped"; fi
 
 # The race detector needs cgo; the binaries we ship do not. -short leaves out a

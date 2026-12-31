@@ -32,6 +32,23 @@ The installer:
 - installs the manual pages;
 - enables and starts `ula-worker`, `ula-tierc-broker` and `ulad`.
 
+## Debian package
+
+On Debian, Ubuntu and Kali you can install a package instead, so that `apt` updates and removes ULA. No package is published yet; build it yourself after cloning:
+
+```bash
+make deb
+sudo apt install ./build/ula_*.deb
+```
+
+This does the same as `install.sh`, with these differences:
+
+- `apt` asks before it replaces a changed `/etc/ula/config.toml`.
+- A service that you turned off stays off when you update.
+- An update or removal is refused while a repair, disk copy or package installation of ULA is running.
+
+The package needs at least the C library of the system it was built on, so build it on the oldest system that should use it. Install the new package over an installation made with `install.sh` to switch; after that, `install.sh` refuses to run. The files are in `/usr/local`, as with `install.sh`.
+
 ## Give yourself access
 
 Only members of `ula-operator` can talk to the daemon:
@@ -70,7 +87,9 @@ The API address and model are set with `ulad --llm-url` and `--llm-model` (for e
 
 ## Uninstall
 
-From the source folder:
+If you installed the package, use `sudo apt remove ula`. It keeps the same data as described below; `sudo apt purge ula` deletes it, like `--purge`.
+
+Otherwise, from the source folder:
 
 ```bash
 sudo sh scripts/install.sh --uninstall

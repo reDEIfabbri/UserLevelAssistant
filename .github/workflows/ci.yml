@@ -85,6 +85,10 @@ jobs:
           ULA_REQUIRE_NETNS_TESTS: "1"
         run: make test-sanitize
 
+      - name: Packaging suite
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash ./tests/mvp_milestone5_packaging_test.sh
+
       - name: End-to-end suite
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash ./tests/poc_e2e_test.sh

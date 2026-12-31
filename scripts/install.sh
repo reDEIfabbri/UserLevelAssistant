@@ -5,6 +5,10 @@
 
 set -eu
 
+# packaging/debian/build-deb.sh makes the four scripts of the Debian package
+# from this file by setting PKG_SCRIPT (see package_script below).
+PKG_SCRIPT=""
+
 DRY_RUN=0
 UNINSTALL=0
 PURGE=0
@@ -12,7 +16,7 @@ DESTDIR=""
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 SRC_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
 
-while [ "$#" -gt 0 ]; do
+while [ -z "$PKG_SCRIPT" ] && [ "$#" -gt 0 ]; do
     case "$1" in
         --dry-run)
             DRY_RUN=1; shift ;;
@@ -151,7 +155,7 @@ check_root_jobs() {
     [ "$DRY_RUN" -eq 0 ] || return 0
     for job in ula-fsck ula-recover ula-kmod ula-mount-ctl ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-etc-patch ula-etc-snapsho; do
         if pgrep -u 0 -x "$job" >/dev/null 2>&1; then
-            echo "ERROR: a root job of ULA is still running ($job). Wait until it has finished, then try again. Nothing was removed.$1" >&2
+            echo "ERROR: a root job of ULA is still running ($job). Wait until it has finished, then try again. Nothing was changed.$1" >&2
             [ "$job" != ula-recover ] || echo "A disk copy can take hours. To stop it: /usr/local/libexec/ula/ula-recover status, then ... stop NAME. The copy can be continued later." >&2
             exit 1
         fi
@@ -183,7 +187,8 @@ stop_everything() {
     if [ "$DRY_RUN" -eq 1 ] || [ -d /run/systemd/system ]; then
         for unit in ulad.service ula-tierc-broker.service ula-worker.service ula-l2-egress.service ula-worker.slice; do
             [ "$DRY_RUN" -eq 1 ] || [ -e "/etc/systemd/system/$unit" ] || continue
-            case "$unit" in ulad.service|ula-tierc-broker.service|ula-worker.service) try systemctl disable "$unit" ;; esac
+            # The package keeps this setting until it is purged.
+            [ -n "$PKG_SCRIPT" ] || case "$unit" in ulad.service|ula-tierc-broker.service|ula-worker.service) try systemctl disable "$unit" ;; esac
             try systemctl stop "$unit"
             # One may have started just before its only client, ulad, stopped.
             [ "$unit" != ulad.service ] || check_root_jobs " ulad is stopped; 'systemctl enable --now ulad' starts it again."
@@ -260,6 +265,45 @@ remove_accounts() {
     done
 }
 
+delete_firewall() {
+    for table in "inet ula_egress" "netdev ula_l2_egress"; do
+        # shellcheck disable=SC2086 # two words on purpose
+        if [ "$DRY_RUN" -eq 1 ] || nft list table $table >/dev/null 2>&1; then try nft delete table $table; fi
+    done
+}
+
+remove_runtime() {
+    try rm -rf --one-file-system /run/ula
+    if [ "$DRY_RUN" -eq 1 ] || ! pgrep -x Xvfb >/dev/null 2>&1; then
+        try rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
+    fi
+    if [ "$DRY_RUN" -eq 1 ] || [ -d /run/systemd/system ]; then
+        try systemctl daemon-reload
+        [ "$DRY_RUN" -eq 1 ] || systemctl reset-failed 'ula*' 2>/dev/null || true
+        ! command -v udevadm >/dev/null 2>&1 || try udevadm control --reload
+    fi
+}
+
+service_uids() {
+    for user in ula ulad; do
+        uid="$(id -u "$user" 2>/dev/null)" && printf '%s ' "$user:$uid"
+    done
+    return 0
+}
+
+# A new account could get the same number, and with it these files.
+note_leftovers() {
+    for entry in $1; do
+        left="$(find / /tmp /var /home /dev/shm -xdev -uid "${entry#*:}" -print 2>/dev/null | sort -u | head -n 20)" || true
+        [ -z "$left" ] || printf 'NOTE files of the former user %s are left:\n%s\n' "${entry%%:*}" "$left"
+    done
+}
+
+# Never deleted, also not by --purge: it can be the only copy of a broken disk.
+note_kept_copies() {
+    [ ! -d /var/lib/ula-recover ] || echo "Kept: /var/lib/ula-recover (copies of disks and recovered files). Look through it and delete it yourself."
+}
+
 uninstall() {
     echo "=== UserLevelAssistant Uninstaller (dry_run=$DRY_RUN purge=$PURGE destdir=${DESTDIR:-/}) ==="
     if [ -n "$DESTDIR" ]; then
@@ -271,72 +315,24 @@ uninstall() {
         fi
         stop_everything
         unmount_all "Nothing was removed; 'systemctl enable --now ula-worker ulad' starts ULA again."
-        for table in "inet ula_egress" "netdev ula_l2_egress"; do
-            # shellcheck disable=SC2086 # two words on purpose
-            if [ "$DRY_RUN" -eq 1 ] || nft list table $table >/dev/null 2>&1; then try nft delete table $table; fi
-        done
-        ids=""
-        for user in ula ulad; do
-            uid="$(id -u "$user" 2>/dev/null)" && ids="$ids $user:$uid"
-        done
+        delete_firewall
+        ids="$(service_uids)"
         remove_files ""
-        try rm -rf --one-file-system /run/ula
-        if [ "$DRY_RUN" -eq 1 ] || ! pgrep -x Xvfb >/dev/null 2>&1; then
-            try rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
-        fi
-        if [ "$DRY_RUN" -eq 1 ] || [ -d /run/systemd/system ]; then
-            try systemctl daemon-reload
-            [ "$DRY_RUN" -eq 1 ] || systemctl reset-failed 'ula*' 2>/dev/null || true
-            ! command -v udevadm >/dev/null 2>&1 || try udevadm control --reload
-        fi
+        remove_runtime
         [ "$PURGE" -eq 0 ] || remove_accounts
-        if [ "$PURGE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
-            # A new account could get the same number, and with it these files.
-            for entry in $ids; do
-                left="$(find / /tmp /var /home /dev/shm -xdev -uid "${entry#*:}" -print 2>/dev/null | sort -u | head -n 20)" || true
-                [ -z "$left" ] || printf 'NOTE files of the former user %s are left:\n%s\n' "${entry%%:*}" "$left"
-            done
-        fi
+        if [ "$PURGE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then note_leftovers "$ids"; fi
         if [ "$PURGE" -eq 0 ]; then
             echo "Kept: /etc/ula/config.toml, /var/lib/ula (tasks and SECRETS), /var/lib/ula-net, /var/lib/ula-fsck, /var/log/ula, /var/cache/ula, and the accounts ula and ulad."
             echo "Installing again replaces config.toml; the rest is used again. '--uninstall --purge' deletes all of it."
         fi
-        # Never deleted, also not by --purge: it can be the only copy of a broken disk.
-        [ ! -d /var/lib/ula-recover ] || echo "Kept: /var/lib/ula-recover (copies of disks and recovered files). Look through it and delete it yourself."
+        note_kept_copies
         echo "Not undone: packages installed with ULA, and changes the assistant made to the system."
     fi
     [ "$FAILED" -eq 0 ] || { echo "UNINSTALL_INCOMPLETE see the warnings above" >&2; exit 1; }
     echo "UNINSTALL_OK dry_run=$DRY_RUN purge=$PURGE destdir=${DESTDIR:-/}"
 }
 
-if [ "$UNINSTALL" -eq 1 ]; then
-    uninstall
-    exit 0
-fi
-
-echo "=== UserLevelAssistant Installer (distro=$DISTRO arch=$(uname -m) dry_run=$DRY_RUN destdir=${DESTDIR:-/}) ==="
-
-if [ "$DRY_RUN" -eq 0 ] && [ -z "$DESTDIR" ] && [ "$(id -u)" -ne 0 ]; then
-    echo "ERROR: live installation requires root (use --dry-run or --destdir for unprivileged staging)" >&2
-    exit 1
-fi
-
-[ -n "$DESTDIR" ] || unmount_all "Nothing was changed."
-
-if [ "$DRY_RUN" -eq 1 ] || [ -z "$DESTDIR" ]; then
-    case "$DISTRO" in
-        debian|ubuntu|kali)
-            run_cmd apt-get update
-            run_cmd apt-get install -y --no-install-recommends xvfb i3-wm suckless-tools tmux xterm x11-xserver-utils xauth x11vnc ffmpeg git acl libcap2-bin sudo nftables python3-tk
-            ;;
-        arch|manjaro|artix)
-            run_cmd pacman -Sy --needed --noconfirm xorg-server-xvfb i3-wm dmenu tmux xterm xorg-xsetroot xorg-xauth x11vnc ffmpeg git acl libcap sudo nftables tk
-            ;;
-        *)
-            printf '[INFO] Generic/container target (%s): skipping package manager auto-install\n' "$DISTRO"
-            ;;
-    esac
-
+create_accounts() {
     for grp in ula ula-net ula-operator ula-uinput; do
         run_cmd groupadd -f "$grp"
     done
@@ -370,11 +366,9 @@ if [ "$DRY_RUN" -eq 1 ] || [ -z "$DESTDIR" ]; then
             fi
         done
     fi
-fi
+}
 
-stage_tree "${DESTDIR:-}"
-
-if [ -z "$DESTDIR" ]; then
+set_permissions() {
     LIBEXEC="/usr/local/libexec/ula"
     run_cmd chown -R root:ula "$LIBEXEC"
     run_cmd chown root:root "$LIBEXEC/ula-x11-session" "$LIBEXEC/ula-x11-panel.py" "$LIBEXEC/ula-l2-egress"
@@ -473,6 +467,126 @@ if [ -z "$DESTDIR" ]; then
             rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
         fi
     fi
+}
+
+# The Debian package runs the same steps as this installer, at the points where
+# dpkg calls its scripts. dpkg itself places and removes the files, and keeps a
+# changed /etc/ula/config.toml.
+stop_for_upgrade() {
+    check_root_jobs ""
+    if [ -d /run/systemd/system ]; then
+        for unit in ulad.service ula-tierc-broker.service ula-worker.service; do
+            [ -e "/etc/systemd/system/$unit" ] || continue
+            systemctl stop "$unit"
+            [ "$unit" != ulad.service ] || check_root_jobs ""
+        done
+    fi
+    unmount_all "Nothing was changed."
+}
+
+# $1: "restart", or "start" to leave running services, and a repair that the
+# broker still runs, alone.
+start_enabled() {
+    [ -d /run/systemd/system ] || return 0
+    systemd-tmpfiles --create /etc/tmpfiles.d/ula.conf || true
+    systemctl daemon-reload
+    for unit in $UNITS; do
+        ! systemctl is-enabled --quiet "$unit" || systemctl "$1" "$unit"
+    done
+}
+
+package_script() {
+    UNITS="ula-worker.service ula-tierc-broker.service ulad.service"
+    case "$PKG_SCRIPT:${1:-}" in
+        preinst:install|preinst:upgrade|prerm:upgrade|prerm:failed-upgrade|prerm:deconfigure)
+            stop_for_upgrade ;;
+        prerm:remove)
+            stop_everything
+            unmount_all "Nothing was removed."
+            delete_firewall ;;
+        postinst:configure)
+            check_root_jobs "" # only possible with dpkg-reconfigure
+            create_accounts
+            mkdir -p /var/lib/ula/context /var/lib/ula/workspace /var/lib/ula-net /var/log/ula/tasks
+            rm -f /etc/nftables.d/91-ula-l2-egress.nft
+            set_permissions
+            # Only the first time: a service the operator turned off stays off.
+            # shellcheck disable=SC2086 # a list
+            if [ -z "${2:-}" ] && command -v systemctl >/dev/null 2>&1; then systemctl enable $UNITS; fi
+            start_enabled restart ;;
+        postinst:abort-*)
+            start_enabled start ;;
+        postrm:remove)
+            remove_runtime
+            # Folders of the system that dpkg removes when they are empty.
+            mkdir -p /usr/local/bin /usr/local/sbin /usr/local/share/man
+            echo "Kept: tasks, SECRETS, logs, settings and the accounts ula and ulad. 'apt purge ula' deletes them." ;;
+        postrm:purge)
+            PURGE=1
+            stop_everything
+            ids="$(service_uids)"
+            remove_files ""
+            for unit in $UNITS; do rm -f /etc/systemd/system/*.wants/"$unit"; done
+            rmdir /etc/systemd/system/ula-worker.service.wants 2>/dev/null || true
+            remove_accounts
+            note_leftovers "$ids"
+            note_kept_copies ;;
+    esac
+    [ "$FAILED" -eq 0 ] || exit 1
+}
+
+if [ -n "$PKG_SCRIPT" ]; then
+    package_script "$@"
+    exit 0
+fi
+
+if [ "$DRY_RUN" -eq 0 ] && [ -z "$DESTDIR" ] && command -v dpkg-query >/dev/null 2>&1; then
+    # shellcheck disable=SC2016 # a dpkg-query format
+    case "$(dpkg-query -W -f '${db:Status-Abbrev}' ula 2>/dev/null || true)" in
+        ?n*|?c*|"") ;;
+        *)  echo "ERROR: ULA is installed as the Debian package 'ula'. Use apt to update or remove it (apt remove ula, apt purge ula)." >&2
+            exit 1 ;;
+    esac
+fi
+
+if [ "$UNINSTALL" -eq 1 ]; then
+    uninstall
+    exit 0
+fi
+
+echo "=== UserLevelAssistant Installer (distro=$DISTRO arch=$(uname -m) dry_run=$DRY_RUN destdir=${DESTDIR:-/}) ==="
+
+if [ "$DRY_RUN" -eq 0 ] && [ -z "$DESTDIR" ] && [ "$(id -u)" -ne 0 ]; then
+    echo "ERROR: live installation requires root (use --dry-run or --destdir for unprivileged staging)" >&2
+    exit 1
+fi
+
+if [ -z "$DESTDIR" ]; then
+    check_root_jobs "" # restarting the broker below would kill it
+    unmount_all "Nothing was changed."
+fi
+
+if [ "$DRY_RUN" -eq 1 ] || [ -z "$DESTDIR" ]; then
+    case "$DISTRO" in
+        debian|ubuntu|kali)
+            run_cmd apt-get update
+            run_cmd apt-get install -y --no-install-recommends xvfb i3-wm suckless-tools tmux xterm x11-xserver-utils xauth x11vnc ffmpeg git acl libcap2-bin sudo nftables python3-tk
+            ;;
+        arch|manjaro|artix)
+            run_cmd pacman -Sy --needed --noconfirm xorg-server-xvfb i3-wm dmenu tmux xterm xorg-xsetroot xorg-xauth x11vnc ffmpeg git acl libcap sudo nftables tk
+            ;;
+        *)
+            printf '[INFO] Generic/container target (%s): skipping package manager auto-install\n' "$DISTRO"
+            ;;
+    esac
+
+    create_accounts
+fi
+
+stage_tree "${DESTDIR:-}"
+
+if [ -z "$DESTDIR" ]; then
+    set_permissions
 
     if [ "$DRY_RUN" -eq 1 ] || [ -d /run/systemd/system ]; then
         if [ "$DRY_RUN" -eq 1 ]; then

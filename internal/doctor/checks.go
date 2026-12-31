@@ -43,7 +43,7 @@ func (c *checker) accounts() {
 		a, err := c.sys.User(u.name)
 		if err != nil {
 			a.UID = -1
-			c.fail("user "+u.name, reinstall, "user %s does not exist", u.name)
+			c.fail("user "+u.name, c.reinstall(), "user %s does not exist", u.name)
 		} else if a.UID == 0 {
 			c.fail("user "+u.name, "", "user %s has UID 0", u.name)
 		} else {
@@ -121,7 +121,7 @@ func (c *checker) services() {
 			c.skip(u.unit, "%s: systemd did not answer", u.unit)
 			continue
 		case p["LoadState"] != "loaded":
-			c.fail(u.unit, reinstall, "%s.service is %s", u.unit, p["LoadState"])
+			c.fail(u.unit, c.reinstall(), "%s.service is %s", u.unit, p["LoadState"])
 			continue
 		case p["ActiveState"] != "active":
 			c.fail(u.unit, "sudo systemctl start "+u.unit+"; for the reason: "+logs, "%s is %s (%s)", u.unit, p["ActiveState"], p["SubState"])
@@ -203,7 +203,7 @@ func (c *checker) checkFile(w want, fix string) bool {
 	f, err := c.sys.Stat(w.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		if !w.optional {
-			c.fail(w.path, reinstall, "%s is missing", w.path)
+			c.fail(w.path, c.reinstall(), "%s is missing", w.path)
 		}
 		return false
 	}
@@ -271,7 +271,7 @@ func (c *checker) files() {
 		c.checkFile(w, "")
 	}
 	if _, err := c.sys.Stat("/etc/ula/secrets.vault"); err == nil {
-		c.fail("old vault", "run scripts/install.sh again: it moves the entries to /var/lib/ula/secrets.vault", "/etc/ula/secrets.vault from an old version still holds secrets")
+		c.fail("old vault", "run scripts/install.sh again (package: dpkg-reconfigure ula): it moves the entries to /var/lib/ula/secrets.vault", "/etc/ula/secrets.vault from an old version still holds secrets")
 	}
 
 	var names []string
@@ -289,7 +289,7 @@ func (c *checker) files() {
 		if err != nil {
 			c.unreadable(p+" content", p, err)
 		} else if string(data) != string(shipped) {
-			c.warn(p+" content", "if you did not change it: "+reinstall, "%s differs from the file shipped with this version of ula", p)
+			c.warn(p+" content", "if you did not change it: "+c.reinstall(), "%s differs from the file shipped with this version of ula", p)
 		} else {
 			c.pass(p+" content", "%s is unchanged", p)
 		}
@@ -316,7 +316,7 @@ func (c *checker) helpers() {
 			w.mode = 0o2750
 		}
 		// chown would drop the capabilities, so always point to the installer.
-		if !c.checkFile(w, reinstall) {
+		if !c.checkFile(w, c.reinstall()) {
 			continue
 		}
 		caps, err := c.sys.Caps(p)
@@ -326,12 +326,12 @@ func (c *checker) helpers() {
 		case caps == h.Caps && caps != "":
 			c.pass(p+" capabilities", "%s has %s", p, caps)
 		case caps != h.Caps && caps == "":
-			c.fail(p+" capabilities", reinstall, "%s lacks %s, so it cannot work", p, h.Caps)
+			c.fail(p+" capabilities", c.reinstall(), "%s lacks %s, so it cannot work", p, h.Caps)
 		case caps != h.Caps:
-			c.fail(p+" capabilities", reinstall, "%s has %s, expected %q", p, caps, h.Caps)
+			c.fail(p+" capabilities", c.reinstall(), "%s has %s, expected %q", p, caps, h.Caps)
 		}
 		if h.Group != "" {
-			c.acl(p, "user:ula:r-x", "r-x", reinstall)
+			c.acl(p, "user:ula:r-x", "r-x", c.reinstall())
 		}
 	}
 	for _, n := range helperScripts {

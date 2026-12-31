@@ -1,0 +1,18 @@
+Package: ula
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: UserLevelAssistant <reDEIfabbri@users.noreply.github.com>
+Homepage: https://github.com/reDEIfabbri/UserLevelAssistant
+Section: admin
+Priority: optional
+Installed-Size: @SIZE@
+Depends: libc6 (>= @LIBC@), systemd, passwd, procps, nftables, acl, libcap2-bin, git, libx11-6, libxtst6, xvfb, i3-wm, suckless-tools, tmux, xterm, x11-xserver-utils, xauth, x11vnc, ffmpeg, python3-tk
+Recommends: polkitd, sudo, man-db
+Suggests: lynis, gddrescue, testdisk
+Description: AI system assistant with isolated privileges
+ UserLevelAssistant works on this computer under its own accounts, on its own
+ virtual screen, and through small checked helpers instead of sudo. It asks
+ the operator before it changes the system.
+ .
+ Install it only in a dedicated, single-user virtual machine. Members of the
+ group ula-operator can use it; add yourself after the installation.
