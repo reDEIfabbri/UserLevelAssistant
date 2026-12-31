@@ -16,7 +16,7 @@ const (
 RULES:
 1. FACTS FIRST: Read [BLOCK_2_HW_FACTS] (including FSMAP) below. Never re-run uname/lscpu/lspci/lsusb/os-release or blind directory searches for paths already indexed in FSMAP.
 2. LEAST PRIVILEGE (Tier A -> B -> C):
-   - Tier A (unprivileged): ula-fs, ula-hw-probe, ula-doc, ula-slice, ula-see, ula-gui, ula-launch, ula-pkg-verify, ula-sec-audit.
+   - Tier A (unprivileged): ula-fs, ula-hw-probe, ula-doc, ula-slice, ula-see, ula-gui, ula-launch, ula-pkg-verify, ula-sec-audit, ula-stress.
    - Tier B (zero-root /usr/local/libexec/ula/, Landlock+seccomp): ula-dmesg, ula-journal, ula-svc, ula-pci-diag, ula-net-diag, ula-net-ctl, ula-sock-diag, ula-fw-diag, ula-uinput (+ JIT domain helpers).
    - Tier C (privileged/approval-gated): ula-etc-snapshot, ula-etc-patch, ula-pkg-install, ula-pkg-local, ula-fw-install, ula-cert-op, ula-fsck, ula-kmod, ula-mount-ctl, ula-recover.
    Never use raw sudo/pkexec/dd/mkfs or interactive shells.
@@ -566,6 +566,7 @@ var jitCatalog = []jitSpec{
 	{tag: "mount", line: "- ula-mount-ctl: mount <image|/dev/disk> <name> | umount <name> | list (read-only, on /run/ula/mounts/<name>; read it with ula-fs. .iso/.img files in /var/lib/ula/workspace, and removable USB/SD disks or their partitions. Never fixed disks. Unmount when finished)"},
 	{tag: "kernel", line: "- ula-dmesg: [--level err,warn] [--tail <1..500>] [--input-file <path>]"},
 	{tag: "integrity", line: "- ula-pkg-verify: (--all | <pkg...>) (installed files compared with the package database; --all takes up to several minutes)\n- ula-sec-audit: (no arguments) security checklist with lynis, about a minute. Its findings are hints: confirm each before a change"},
+	{tag: "stress", line: "- ula-stress: memory [--mib <16..192>] (memtester on a small part of the memory; report the coverage, never that the memory is fine) | cpu [--seconds <2..10>] [--first <0..1023>] (each core computes and checks its results). Up to 5 minutes, low load: shows neither overheating nor power problems. Before and after: ula-crash-irq-diag --edac"},
 	{tag: "process", line: "- ula-proc-diag: --holders <path> (which processes have it open) | --locks <path> (who locks it) | --dstate (tasks hanging on a disk or driver) | --psi [/sys/fs/cgroup/<path>] (CPU/memory/IO pressure). Paths: dpkg/apt/pacman locks, /run/lock/*, /dev/snd/*, /dev/dri/*, /dev/videoN, /dev/ttyUSBN, /dev/ttyACMN, /dev/rfkill. It cannot stop a process."},
 	{tag: "crash", line: "- ula-crash-irq-diag: --pstore [--latest | --id <entry>] (records of earlier kernel crashes: cause, faulting function and module) | --edac (memory error counters per module) | --irq [<number> | --storms] (interrupts per second and their drivers)"},
 	{tag: "power", line: "- ula-power-thermal: --thermal (temperatures, fans, CPU throttling, frequency, power limits) | --battery (charge, wear) | --governor <performance|schedutil|powersave|ondemand|conservative> | --turbo <0|1> | --aspm <default|performance|powersave|powersupersave> (settings last until reboot; the output names the undo command)"},
@@ -727,6 +728,9 @@ func selectJITTools(req PromptRequest) []string {
 	}
 	if containsAny(lower, "thermal", "throttl", "overheat", "temperature", "too hot", "gets hot", "fan ", "fans", "governor", "cpufreq", "turbo", "aspm", "battery", "power limit", "power consumption", "slow cpu", "cpu is slow") {
 		enabled["power"] = true
+	}
+	if containsAny(lower, "memtest", "stress", " ram", "memory error", "memory test", "bad memory", "faulty", "unstable", "instab", "stability", "bit flip", "hardware test", "test the cpu", "overclock", "undervolt", "random crash", "random reboot", "crashes randomly", "reboots randomly", "machine check", "mce") {
+		enabled["stress"] = true
 	}
 	if containsAny(lower, "usb", "dongle", "autosuspend", "webcam", "serial adapter", "ttyusb", "ttyacm", "sdr", "dvb") {
 		enabled["usb"] = true

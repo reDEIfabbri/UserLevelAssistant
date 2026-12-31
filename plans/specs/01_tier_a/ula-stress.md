@@ -7,10 +7,10 @@
 | **Binary Path** | `/usr/local/libexec/ula/ula-stress` |
 | **Privilege Tier** | **Tier A — Unprivileged** *(Zero `UID 0`, Zero `setcap`)* |
 | **Owner : Group / Mode** | `root:ula` `0750` |
-| **Cgroup Slice** | `ula-worker.slice` (`CPUQuota=75%`, `MemoryHigh=512M`), unchanged |
+| **Cgroup Slice** | `ula-worker.slice` (`CPUQuota=75%`, `MemoryHigh=512M`); `ula-worker.service` has `LimitMEMLOCK=256M` for `memory` |
 | **Network Egress Policy** | None (socket creation denied) |
 | **Tools** | `memtester`, `stress-ng`; if missing, `TOOL_MISSING` and the missing-tool rule ([ula-pkg-install §4.1](../03_tier_c/ula-pkg-install.md)) |
-| **Status** | Proposal, not implemented. Needs the operator's answers in §8. Moves to `01_tier_a/` once agreed |
+| **Status** | Implemented (2026-12-31) |
 
 ## 2. Purpose & Single Responsibility
 
@@ -22,7 +22,7 @@ It is **not** a load test. It cannot show whether the computer overheats, whethe
 
 ```bash
 ula-stress memory [--mib <16..192>]
-ula-stress cpu [--seconds <2..10>]
+ula-stress cpu [--seconds <2..10>] [--first <0..1023>]
 ```
 
 | Command | Runs | Approval |
@@ -31,29 +31,31 @@ ula-stress cpu [--seconds <2..10>]
 | `cpu` | `stress-ng --cpu 1 --taskset <n> --cpu-method all --verify -t <s> --temp-path <private dir>`, for one core after the other; default 5 s each | Never |
 
 - No other option reaches a tool. `stress-ng` has more than 300 stressors, among them ones that fill disks or exhaust the process table; only `cpu` is ever started.
-- `cpu` tests at most 32 cores in one call and says which ones it left out.
+- `cpu` tests at most 32 cores in one call, for at most 270 s, and names the command for the rest (`--first`).
 - Exit codes: `0` finished, no error found; `1` errors found, not enough free memory, or the tool failed; `2` usage; `4` `TOOL_MISSING`, or the memory cannot be locked.
 
 ## 4. Output
 
 ```text
 MEM_CHECK tested_mib=128 total_mib=15920 coverage=0.8% result=ok
-NEXT only a boot-time test (package memtest86+) covers all memory
 CPU_CHECK cpu=0 seconds=5 result=ok
+TOOL stress-ng: ...
 CPU_CHECK cpu=1 seconds=5 result=FAILED
-CPU_SUMMARY tested=2 failed=1
+CPU_SUMMARY tested=2 failed=1 not_tested=0 left_out=0
 ```
 
 - `result=ok` never appears without `coverage`. The AI must not report "the memory is fine" after a test of 1% of it.
-- The program's own output is not passed on: `memtester` writes 75 KB of progress characters for 64 MiB. Only its exit status counts: `0` good, bit `0x02` or `0x04` memory errors, `0x01` could not start. Because it also reports success after testing less than asked (§6), the helper compares the size with `RLIMIT_MEMLOCK` first and exits `4` if it does not fit.
+- `result` is `ok`, `ERRORS` (memory), `FAILED` (core) or `not_tested`. `NOTE` lines say what the operator should do.
+- `stress-ng` ends with the same status after a wrong result and after a crash, so a failed core comes with its last lines.
+- `memtester`'s own output is not passed on: `memtester` writes 75 KB of progress characters for 64 MiB. Its exit status counts: `0` good, bit `0x02` or `0x04` memory errors, `0x01` could not start. Because it also reports success after testing less than asked (§6), the helper compares the size with `RLIMIT_MEMLOCK` first, and accepts `0` only if the output says that the memory was locked at full size.
 - Memory errors that the hardware corrected, machine checks and throttling are already shown by `ula-crash-irq-diag --edac` and `ula-power-thermal --thermal`. The AI asks for them before and after a check. This helper does not repeat them.
 
 ## 5. Security Model
 
 - Runs as `UID ula`, confined by `helpers/common/ula_tool.c`: no sockets, fixed environment, read-only except for a private temporary directory.
 - The limits of the slice stay as they are, so a check cannot slow down the operator's programs much or use up the memory.
-- `memory` refuses to start if less than the requested size plus 64 MiB is left below `MemoryHigh`. Above that limit the kernel slows down every program in the slice, including the virtual desktop.
-- One check at a time (lock file). Not part of `reproduce.sh`: it changes nothing.
+- `memory` refuses to start if less than the requested size plus 64 MiB is left below `MemoryHigh` (of any cgroup above it; unused file cache counts as free). Above that limit the kernel slows down every program in the slice, including the virtual desktop.
+- One check at a time (a lock on the program's own file). Not part of `reproduce.sh`: it changes nothing.
 
 ## 6. Measured (Debian 13 VM with 2 CPUs and 4 GB, 2026-12-30)
 
@@ -70,7 +72,17 @@ The tools ran as `nobody` with the limits of `ula-worker.slice`.
 | Timeout | `stress-ng` and all its processes are gone |
 | `iperf3` as a user whose IP traffic is dropped, as for `UID ula` | No connection, not even to the same computer |
 
-To be measured before the implementation: how the virtual desktop behaves near `MemoryHigh`, a real or simulated memory error, a CPU with more than 32 cores, one with different kinds of cores, and what installing `memtest86+` changes in the boot menu on Debian and Arch.
+The finished helper, with a complete installation in the VM:
+
+| Test | Result |
+| :--- | :--- |
+| Bits flipped in the memory of the running `memtester` | `result=ERRORS`, exit `1` |
+| `memory --mib 192` | 32 s. `MemoryHigh` was never reached, and `ula-see` on the virtual desktop answered within 14 ms |
+| 300 MiB used by another program of the slice | Not started, exit `1` |
+| The `stress-ng` process of a core crashed | `result=FAILED`, exit `1` |
+| The helper was killed | No tool is left running; an empty directory stays in `/tmp` |
+
+Not checked: a CPU that really computes wrong results, faulty memory modules, more than 32 cores.
 
 ## 7. Left Out
 
@@ -78,14 +90,7 @@ To be measured before the implementation: how the virtual desktop behaves near `
 - **A complete memory test.** Memory that is in use cannot be tested by a running system. `memtest86+` tests all of it at boot.
 - **`iperf3`.** It needs a second computer that runs the server, and the worker has no network. The alternatives are a hole in the egress firewall, or a program that parses network data running as `ulad`, which holds the secrets. Neither is worth a speed figure. The operator can run it directly.
 
-## 8. Questions for the Operator
+## 8. Tests
 
-1. **Locked memory**: `memory` needs `LimitMEMLOCK=256M` in `ula-worker.service` (now 8 MiB). Every program of `UID ula` could then lock that much, still counted within the slice. Without it only `cpu` can be built.
-2. **Full load**: leave it out, as proposed in §7?
-3. **`iperf3`**: leave it out, as proposed in §7?
-
-## 9. Tests
-
-- `tests/milestone1_helpers_test.sh`: ranges, unknown options, `TOOL_MISSING`; a stand-in for each tool that ends with every status; `coverage` in every result.
-- `tests/security_boundary_test.sh`: only the fixed arguments reach the tools.
-- VM: too little locked memory gives exit `4`, never `ok`; the timeout leaves no process; the virtual desktop stays usable during `memory`.
+- `tests/c/stress.c` (run by `tests/security_boundary_test.sh`): only a complete, locked test counts as `ok`; every exit status; the memory left by nested cgroups.
+- `tests/milestone1_helpers_test.sh`: ranges, unknown options, `TOOL_MISSING`, and no result with too little locked memory.

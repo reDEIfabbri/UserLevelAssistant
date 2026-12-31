@@ -45,7 +45,7 @@ assert_exit() {
 
 echo "=== 1. Binary Presence & Non-Empty Check ==="
 HELPERS=(
-    ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit
+    ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit ula-stress
     ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-input-diag ula-gpu-diag ula-rt-test ula-time-ctl ula-fw-diag ula-journal ula-svc ula-uinput
     ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod ula-mount-ctl ula-recover
 )
@@ -849,6 +849,26 @@ if [ -s /var/lib/dpkg/status ] || [ -e /var/lib/pacman/local/ALPM_DB_VERSION ]; 
 fi
 assert_exit 2 "ula-sec-audit takes no arguments" "$BIN_DIR/ula-sec-audit" --forensics
 command -v lynis >/dev/null 2>&1 || assert_exit 4 "ula-sec-audit: lynis is missing" "$BIN_DIR/ula-sec-audit"
+
+# ula-stress: the real tools of this system, as short as possible.
+ST="$BIN_DIR/ula-stress"
+for args in "" "disk" "memory --mib 15" "memory --mib 193" "memory --mib" "memory 64" "memory --seconds 5" "cpu --seconds 11" "cpu --mib 64" "cpu --first -1" "cpu --hdd 1"; do
+    # shellcheck disable=SC2086 # one word per argument
+    assert_exit 2 "ula-stress refuses '$args'" "$ST" $args
+done
+if [ -x /usr/sbin/memtester ] || [ -x /usr/bin/memtester ]; then
+    OUT="$( (ulimit -l 8192; "$ST" memory --mib 16) 2>&1)" && RC=0 || RC=$?
+    if [ "$(id -u)" -eq 0 ] || { [ "$RC" -eq 4 ] && [[ "$OUT" != *result=ok* ]]; }; then
+        echo "[PASS] ula-stress memory: no result without locked memory"; PASS=$((PASS + 1))
+    else
+        echo "[FAIL] ula-stress memory: no result without locked memory (rc=$RC): $OUT"; FAIL=$((FAIL + 1))
+    fi
+else
+    assert_exit 4 "ula-stress memory: memtester is missing" "$ST" memory
+fi
+if ! command -v stress-ng >/dev/null 2>&1; then
+    assert_exit 4 "ula-stress cpu: stress-ng is missing" "$ST" cpu
+fi
 
 # ula-fsck (test mode: image files in ULA_TEST_FSCK_DIR). Needs e2fsprogs.
 FK="$BIN_DIR/ula-fsck"

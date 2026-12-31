@@ -87,6 +87,7 @@ var promptExamples = map[string]struct {
 	// Slow (they read the whole system); run in tests/milestone1_helpers_test.sh.
 	"ula-pkg-verify": {false, [][]string{{"--all"}, {"bash"}}},
 	"ula-sec-audit":  {false, [][]string{{}}},
+	"ula-stress":     {false, [][]string{{"memory", "--mib", "16"}, {"cpu", "--seconds", "2", "--first", "0"}}},
 	"ula-fs-diag":    {true, [][]string{{"--probe", "/dev/sdzz99"}, {"--superblock", "/dev/mapper/nonexistent-lv"}, {"--raid"}, {"--lvm"}}},
 	"ula-sock-diag":  {true, [][]string{{"--listen", "--tcp"}, {"--all", "--udp"}, {"--unix"}}},
 	"ula-fw-diag":    {true, [][]string{{"--nft"}, {"--iptables", "--table", "filter"}, {"--conntrack-summary"}}},
