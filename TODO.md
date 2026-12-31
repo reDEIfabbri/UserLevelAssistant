@@ -41,7 +41,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T29 | open | - | packaging | arch-vm | T03 | Arch `PKGBUILD` |
 | T30 | open | - | packaging | vm | T28 T29 | Bootable rescue images |
 | T31 | done | desk db34881 | dashboard | - | - | Text field for the denial reason (`reason` in `POST /api/approve`, feature `deny_reason`): post the contract in the ula-dashboard `docs/SYNC_PLAN.md` |
-| T32 | open | - | docs | - | - | Shorter `ARCHITECTURE.md`; it repeats the specs |
+| T32 | doing | desk 2026-12-31 | docs | - | - | Shorter `ARCHITECTURE.md`; it repeats the specs |
 | T33 | open | - | docs | - | - | Replace Material for MkDocs before its end of life (2027-05-05), e.g. with Zensical |
 | T34 | open | - | bsd | - | - | Capsicum and `pledge` / `unveil` in `helpers/common/ula_sandbox.c`, so that helpers compile outside Linux |
 | T35 | open | - | bsd | bsd-vm | T34 | `internal/pal/`, `doas`, `pf` and `rc.d` for FreeBSD and OpenBSD (`MVP_PLAN.md` Milestone 4) |
