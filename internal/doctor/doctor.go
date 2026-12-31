@@ -104,7 +104,13 @@ func (c *checker) unreadable(name, path string, err error) {
 	c.fail(name, "", "%s: %v", path, err)
 }
 
-const reinstall = "run scripts/install.sh again (it replaces /etc/ula/config.toml)"
+// reinstall is the fix for a damaged installation.
+func (c *checker) reinstall() string {
+	if _, err := c.sys.Stat("/var/lib/dpkg/info/ula.list"); err == nil {
+		return "run: sudo dpkg-reconfigure ula; if that does not help, install the .deb again with apt-get install --reinstall"
+	}
+	return "run scripts/install.sh again (it replaces /etc/ula/config.toml)"
+}
 
 // startedRecently reports whether a service of ULA began to start in the last
 // few seconds, as after an installation or a boot.
