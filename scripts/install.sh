@@ -6,7 +6,8 @@
 set -eu
 
 # packaging/debian/build-deb.sh makes the four scripts of the Debian package
-# from this file by setting PKG_SCRIPT (see package_script below).
+# from this file by setting PKG_SCRIPT (see package_script below), and
+# packaging/arch/PKGBUILD the script that pacman's hooks and ula.install run.
 PKG_SCRIPT=""
 
 DRY_RUN=0
@@ -469,8 +470,8 @@ set_permissions() {
     fi
 }
 
-# The Debian package runs the same steps as this installer, at the points where
-# dpkg calls its scripts. dpkg itself places and removes the files, and keeps a
+# The packages run the same steps as this installer, at the points where dpkg or
+# pacman calls them. These place and remove the files themselves, and keep a
 # changed /etc/ula/config.toml.
 stop_for_upgrade() {
     check_root_jobs ""
@@ -495,6 +496,20 @@ start_enabled() {
     done
 }
 
+configure_package() {
+    create_accounts
+    mkdir -p /var/lib/ula/context /var/lib/ula/workspace /var/lib/ula-net /var/log/ula/tasks
+    rm -f /etc/nftables.d/91-ula-l2-egress.nft
+    set_permissions
+}
+
+# A hook that fails makes pacman change nothing: run again what was running.
+start_after_failure() {
+    rc=$?
+    [ "$rc" -eq 0 ] || start_enabled start
+    exit "$rc"
+}
+
 package_script() {
     UNITS="ula-worker.service ula-tierc-broker.service ulad.service"
     case "$PKG_SCRIPT:${1:-}" in
@@ -506,10 +521,7 @@ package_script() {
             delete_firewall ;;
         postinst:configure)
             check_root_jobs "" # only possible with dpkg-reconfigure
-            create_accounts
-            mkdir -p /var/lib/ula/context /var/lib/ula/workspace /var/lib/ula-net /var/log/ula/tasks
-            rm -f /etc/nftables.d/91-ula-l2-egress.nft
-            set_permissions
+            configure_package
             # Only the first time: a service the operator turned off stays off.
             # shellcheck disable=SC2086 # a list
             if [ -z "${2:-}" ] && command -v systemctl >/dev/null 2>&1; then systemctl enable $UNITS; fi
@@ -531,6 +543,28 @@ package_script() {
             remove_accounts
             note_leftovers "$ids"
             note_kept_copies ;;
+        pacman:stop_upgrade)
+            trap start_after_failure EXIT
+            stop_for_upgrade ;;
+        pacman:stop_remove)
+            trap start_after_failure EXIT
+            stop_everything
+            unmount_all "Nothing was removed." ;;
+        pacman:post_install)
+            configure_package
+            start_enabled restart
+            echo "Start ULA:           sudo systemctl enable --now $UNITS"
+            echo "Give yourself access: sudo usermod -aG ula-operator YOUR-NAME" ;;
+        pacman:post_upgrade)
+            configure_package
+            start_enabled restart ;;
+        pacman:pre_remove)
+            delete_firewall
+            if [ -d /run/systemd/system ]; then
+                # shellcheck disable=SC2086 # a list
+                try systemctl disable $UNITS
+            fi
+            remove_runtime ;;
     esac
     [ "$FAILED" -eq 0 ] || exit 1
 }
@@ -547,6 +581,11 @@ if [ "$DRY_RUN" -eq 0 ] && [ -z "$DESTDIR" ] && command -v dpkg-query >/dev/null
         *)  echo "ERROR: ULA is installed as the Debian package 'ula'. Use apt to update or remove it (apt remove ula, apt purge ula)." >&2
             exit 1 ;;
     esac
+fi
+
+if [ "$DRY_RUN" -eq 0 ] && [ -z "$DESTDIR" ] && command -v pacman >/dev/null 2>&1 && pacman -Qq ula >/dev/null 2>&1; then
+    echo "ERROR: ULA is installed as the pacman package 'ula'. Use pacman to update or remove it (pacman -U, pacman -R ula)." >&2
+    exit 1
 fi
 
 if [ "$UNINSTALL" -eq 1 ]; then

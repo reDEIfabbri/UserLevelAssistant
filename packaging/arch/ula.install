@@ -1,0 +1,22 @@
+# pacman ignores errors here. What may refuse an update or a removal is in the
+# hooks, which run /usr/share/ula/pacman-script (made from scripts/install.sh).
+post_install() {
+    sh /usr/share/ula/pacman-script post_install
+}
+
+post_upgrade() {
+    sh /usr/share/ula/pacman-script post_upgrade
+}
+
+pre_remove() {
+    sh /usr/share/ula/pacman-script pre_remove
+}
+
+post_remove() {
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        udevadm control --reload
+    fi
+    echo "Kept: tasks, SECRETS, logs and the accounts ula and ulad."
+    echo "To delete them: 'sudo sh scripts/install.sh --uninstall --purge' in a clone of the repository."
+}

@@ -49,6 +49,26 @@ This does the same as `install.sh`, with these differences:
 
 The package needs at least the C library of the system it was built on, so build it on the oldest system that should use it. Install the new package over an installation made with `install.sh` to switch; after that, `install.sh` refuses to run. The files are in `/usr/local`, as with `install.sh`.
 
+## Arch package
+
+On Arch Linux you can build a package for `pacman` as a normal user:
+
+```bash
+sudo pacman -S --needed base-devel git go
+make arch
+sudo pacman -U build/ula-*.pkg.tar.zst
+sudo systemctl enable --now ula-worker ula-tierc-broker ulad
+```
+
+`make arch` packages the last commit of your clone, not uncommitted changes. If `build/` holds packages of several versions, name the one you want.
+
+- As usual on Arch, the package does not turn the services on by itself.
+- `pacman` keeps a changed `/etc/ula/config.toml` and puts the new version next to it as `config.toml.pacnew`.
+- An update or removal is refused while a repair, disk copy or package installation of ULA is running. `pacman` then changes nothing, also not the other packages of the same update.
+- `sudo pacman -R ula` keeps your tasks, secrets, logs and the accounts, and saves a changed `config.toml` as `config.toml.pacsave`. To delete the rest as well, run `sudo sh scripts/install.sh --uninstall --purge` afterwards.
+
+To switch from an installation made with `install.sh`, first run `sudo sh scripts/install.sh --uninstall`, which keeps your data and settings. While the package is installed, `install.sh` refuses to run.
+
 ## Give yourself access
 
 Only members of `ula-operator` can talk to the daemon:

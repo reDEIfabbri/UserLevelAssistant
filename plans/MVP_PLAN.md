@@ -31,7 +31,7 @@
 3. **Packaging, Self-Diagnostics & Bootable ISOs**:
    - **`ula doctor`**: Pre-flight health & security check validating `systemd`/`rc.d` units, `SO_PEERCRED` sockets, `:99` Xvfb + `x11vnc`, absence of any `UID ula` `sudoers`/`doas` entry, `ula-tierc-broker` health, Polkit, `udev`, `nftables`/`pf`, and `setcap`/ACL bits on `/usr/local/libexec/ula/*`.
    - **Hardened `scripts/install.sh`**: Supports `--uninstall`, `--with-egress-firewall`, idempotent upgrades, and FreeBSD/OpenBSD provisioning.
-   - **Native Packages & Bootable ISO Profiles**: Arch `packaging/arch/PKGBUILD`, Debian `packaging/debian/` (done: `make deb`), `deploy/iso/archiso/`, and `deploy/iso/debian-live/` offline-ready rescue images.
+   - **Native Packages & Bootable ISO Profiles**: Arch `packaging/arch/` (done: `make arch`), Debian `packaging/debian/` (done: `make deb`), `deploy/iso/archiso/`, and `deploy/iso/debian-live/` offline-ready rescue images.
 
 ### C. Explicitly Deferred (Post-MVP / Phase 3+)
 - Live AT-SPI2 bus introspection, `tesseract` TSV OCR, and Set-of-Mark (`--som`) vision LLM image attachments inside [`ula-see`](specs/01_tier_a/ula-see.md) (keeps POC `:99` tree/cache/pane perception).
@@ -136,7 +136,7 @@ UserLevelAssistant/
   - **Done:** `ula doctor` in `cmd/ula` + `internal/doctor` (Linux/systemd only; unit tests with a simulated host instead of a shell suite; BSD checks come with Milestone 4). Original scope: (verifying users, sockets, `:99` X11 + `x11vnc`, permissions/ACLs/`setcap`, `/var/lib/ula/docs-offline` `0700 ulad` ownership/permissions, no `UID ula` `sudoers`/`doas` entry + `ula-tierc-broker`, Polkit, `nftables`/`pf`, and unit health).
   - Harden `scripts/install.sh` (`--uninstall [--purge]` **done** on Linux; `--with-egress-firewall`, idempotent upgrades across Linux & BSD).
   - Debian package: done (`packaging/debian/build-deb.sh`, `make deb`). Its files and its four scripts are made from `scripts/install.sh`, so paths, accounts, privileges and removal are described once. It installs to `/usr/local` like the installer, which the Debian archive would not accept.
-  - Create Arch `packaging/arch/PKGBUILD` + `.install`, and offline-capable ISO profiles `deploy/iso/archiso/` and `deploy/iso/debian-live/` (pre-seeding `/var/lib/ula/docs-offline` slices), plus `Makefile` `test-mvp` target.
+  - Arch `packaging/arch/` (done: `PKGBUILD`, `ula.install`, and pacman hooks that refuse an update or removal during a root job), and offline-capable ISO profiles `deploy/iso/archiso/` and `deploy/iso/debian-live/` (pre-seeding `/var/lib/ula/docs-offline` slices), plus `Makefile` `test-mvp` target.
 - **Verification**:
   - `tests/mvp_milestone5_packaging_test.sh` verifying `ula doctor` diagnostics, `install.sh --dry-run` / `--destdir` / `--uninstall` staging, package metadata / `makepkg --printsrcinfo` or `dpkg-deb` validation (when tools present), and ISO profile linting.
 

@@ -1,0 +1,65 @@
+# Maintainer: UserLevelAssistant <reDEIfabbri@users.noreply.github.com>
+# "make arch" builds this from the last commit of your clone. On its own,
+# makepkg takes the newest commit from GitHub.
+pkgname=ula
+pkgver=0
+pkgrel=1
+pkgdesc='AI system assistant with isolated privileges (for a dedicated VM)'
+arch=(x86_64 aarch64)
+url='https://github.com/reDEIfabbri/UserLevelAssistant'
+license=(Apache-2.0)
+depends=(glibc systemd shadow procps-ng nftables acl libcap git libx11 libxtst
+         xorg-server-xvfb i3-wm dmenu tmux xterm xorg-xsetroot xorg-xauth x11vnc
+         ffmpeg python tk)
+makedepends=(go)
+optdepends=('polkit: start and stop services without root'
+            'sudo: run the operator commands that need root'
+            'man-db: read the manual pages'
+            'lynis: security audit'
+            'ddrescue: copy failing disks'
+            'testdisk: find lost partitions and files'
+            'memtester: memory test'
+            'stress-ng: CPU test')
+backup=(etc/ula/config.toml)
+options=(!debug !lto)
+install=ula.install
+source=("ula::git+${ULA_SOURCE:-$url.git}")
+sha256sums=(SKIP)
+
+# v0.2.0-alpha-3-gabc1234 -> 0.2.0alpha.r3.gabc1234, which is older than 0.2.0.
+_version() {
+    local v
+    v="$(sed -E 's/^v//; s/-([0-9]+)-(g[0-9a-f]+)$/.r\1.\2/; s/-//g' <<<"$1")"
+    [[ "$v" == [0-9]*.* ]] || v="0.$v"
+    echo "$v"
+}
+
+pkgver() {
+    cd "$srcdir/ula"
+    _version "$(git describe --tags --always)"
+}
+
+build() {
+    cd "$srcdir/ula"
+    export GOPATH="$srcdir/gopath" GOFLAGS=-modcacherw
+    make build-helpers build-go
+}
+
+package() {
+    cd "$srcdir/ula"
+    local stage="$srcdir/stage"
+    sh scripts/install.sh --destdir "$stage" >/dev/null
+    # Not /var: ula.install creates it, with the right owners.
+    install -dm755 "$pkgdir/usr/local" "$pkgdir/usr/share/ula"
+    cp -r --preserve=mode "$stage/etc" "$pkgdir/"
+    cp -r --preserve=mode "$stage"/usr/local/{bin,sbin,libexec} "$pkgdir/usr/local/"
+    # /usr/local/share/man is a link to this folder.
+    cp -r --preserve=mode "$stage/usr/local/share/man" "$pkgdir/usr/local/"
+    chmod -R u+w,go-w "$pkgdir"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/ula/LICENSE"
+    install -Dm644 packaging/arch/ula-upgrade.hook "$pkgdir/usr/share/libalpm/hooks/ula-upgrade.hook"
+    install -Dm644 packaging/arch/ula-remove.hook "$pkgdir/usr/share/libalpm/hooks/ula-remove.hook"
+    sed 's/^PKG_SCRIPT=""$/PKG_SCRIPT=pacman/' scripts/install.sh > "$pkgdir/usr/share/ula/pacman-script"
+    grep -qx 'PKG_SCRIPT=pacman' "$pkgdir/usr/share/ula/pacman-script"
+    chmod 755 "$pkgdir/usr/share/ula/pacman-script"
+}
