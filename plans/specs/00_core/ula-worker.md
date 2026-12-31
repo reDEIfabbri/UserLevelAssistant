@@ -1,6 +1,6 @@
 # Binary Specification: `ula-worker` (Isolated Worker Executor & `:99` X11 Owner)
 
-> **Parent Architecture**: [ARCHITECTURE.md](../../../ARCHITECTURE.md#L86-L90) | [PRIVILEGE_TIERS.md](../../../PRIVILEGE_TIERS.md#L14-L34) | [os_configs_and_policies.md](../04_system_and_deploy/os_configs_and_policies.md#L52-L60)
+> **Parent Architecture**: [ARCHITECTURE.md](../../../ARCHITECTURE.md#2-components) | [PRIVILEGE_TIERS.md](../../../PRIVILEGE_TIERS.md#L14-L34) | [os_configs_and_policies.md](../04_system_and_deploy/os_configs_and_policies.md#L52-L60)
 
 ---
 
