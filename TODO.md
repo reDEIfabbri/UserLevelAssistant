@@ -68,5 +68,5 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T56 | blocked | laptop | helper | - | - | Test ula-recover on a physical disk: bad sectors, a disk above 1 TB, one that is unplugged during the copy (needs the operator's hardware) **Blocked:** needs hw and operator: a physical disk that may be read, together with T23 |
 | T57 | open | - | core | vm operator | - | `ula-etc-patch`: Wi-Fi profiles for iwd. They are in `/var/lib/iwd`, outside `/etc` and its snapshots, so the operator decides first |
 | T58 | done | desk fc6f31e | webui | - | - | Pin ula-dashboard 8dfa6c9: downloads that ask for approval (D16) |
-| T59 | open | - | core | vm | - | ula-worker enforces the access list of `:99`: check it after the desktop starts, and stop the desktop if other users could connect. The operator decided this on 2026-12-31 (T37) |
+| T59 | doing | desk 2026-12-31 | core | vm | - | ula-worker enforces the access list of `:99`: check it after the desktop starts, and stop the desktop if other users could connect. The operator decided this on 2026-12-31 (T37) |
 | T60 | done | desk 0f34c7b | core | - | - | Extend the secret patterns in `internal/dlp`: private key blocks of every kind and API keys with a well-known prefix |
