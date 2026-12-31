@@ -37,7 +37,26 @@ type Scrubber struct {
 }
 
 var (
-	rePEMBlock = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----`)
+	rePEMBlock = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----`)
+	// A block whose end was cut off: the first line and the key lines after it.
+	rePEMCut = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[ \t\r]*(?:\n[ \t]*(?:[A-Za-z-]+: [^\n]*|[A-Za-z0-9+/=]+)?[ \t\r]*)*`)
+	// API keys that their prefix gives away, wherever they stand.
+	reAPIKey = regexp.MustCompile(`\b(?:` + strings.Join([]string{
+		`sk-[A-Za-z0-9_-]{20,}`, // OpenAI, Anthropic, OpenRouter
+		`[sr]k_live_[A-Za-z0-9]{16,}`,
+		`gsk_[A-Za-z0-9]{40,}`,
+		`xai-[A-Za-z0-9]{40,}`,
+		`hf_[A-Za-z0-9]{30,}`,
+		`AIza[A-Za-z0-9_-]{35,}`, // Google
+		`ya29\.[A-Za-z0-9_-]{20,}`,
+		`GOCSPX-[A-Za-z0-9_-]{20,}`,
+		`gh[opsur]_[A-Za-z0-9]{36,}`, // GitHub
+		`github_pat_[A-Za-z0-9_]{50,}`,
+		`glpat-[A-Za-z0-9_-]{20,}`,
+		`npm_[A-Za-z0-9]{36,}`,
+		`xox[abeoprs]-[A-Za-z0-9-]{10,}`, // Slack
+		`(?:AKIA|ASIA)[A-Z0-9]{16}`,      // AWS
+	}, "|") + `)`)
 	reCrypt    = regexp.MustCompile(`\$(?:1|5|6|y|2[aby]\$\d+)\$[^\s:'",;\]}]+`)
 	reJWT      = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`)
 	reAuthHdr  = regexp.MustCompile(`(?i)((?:authorization\s*:\s*)?(?:bearer|basic)\s+)([A-Za-z0-9._~+/=-]{12,})`)
@@ -277,13 +296,20 @@ func (s *Scrubber) InjectTemplate(tmpl string) (string, []string, error) {
 }
 
 // Scrub redacts registered vault secrets (raw + Base64) via Aho-Corasick and
-// strips PEM private keys, crypt hashes, JWTs, auth bearer tokens, and inline KV passwords.
+// strips PEM and PGP private keys, API keys with a known prefix, crypt hashes, JWTs, auth bearer tokens, and inline KV passwords.
 func (s *Scrubber) Scrub(input string) string {
 	if input == "" {
 		return ""
 	}
 	out := s.replaceKnownSecrets(input)
 	out = rePEMBlock.ReplaceAllString(out, "[REDACTED_PRIVATE_KEY]")
+	out = rePEMCut.ReplaceAllString(out, "[REDACTED_PRIVATE_KEY]\n")
+	out = reAPIKey.ReplaceAllStringFunc(out, func(match string) string {
+		if !strings.ContainsAny(match, "0123456789") {
+			return match // words joined by hyphens, not a key
+		}
+		return "[REDACTED_API_KEY]"
+	})
 	out = reCrypt.ReplaceAllString(out, "[REDACTED_CRYPT_HASH]")
 	out = reJWT.ReplaceAllString(out, "[REDACTED_JWT]")
 	out = reAuthHdr.ReplaceAllStringFunc(out, func(match string) string {
