@@ -31,7 +31,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T19 | done | laptop 004277e | test | vm | - | `ula-fs-diag`: test NTFS, F2FS, ZFS, squashfs, ISO and BitLocker images |
 | T20 | done | laptop 863ebb7 | helper | vm | - | `ula-fsck`: try ext backup superblocks; clean up old undo files; test a repair longer than 14 minutes |
 | T21 | done | laptop e63cd16 | helper | vm | - | Data recovery with `ddrescue` / `testdisk`: spec first |
-| T22 | review | desk 2026-12-30 | helper | vm | - | Memory, load and network tests (`memtester`, `stress-ng`, `iperf3`): spec first |
+| T22 | done | desk 183f928 | helper | vm | - | Memory, load and network tests (`memtester`, `stress-ng`, `iperf3`): spec first |
 | T23 | open | - | test | hw operator | - | `ula-smart-diag`, `ula-fs-diag` and `ula-fsck check` on physical disks |
 | T24 | done | laptop 4799f15 | core | vm | - | `ula-etc-patch`: validators for deb822 `.sources`, `systemd/network/*.network`, `iwd/*.psk` |
 | T25 | open | - | packaging | arch-vm | - | `pacman -Sy` through the broker and the download proxy |
