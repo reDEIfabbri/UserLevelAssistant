@@ -30,10 +30,11 @@ Only a fixed list of helpers can be run: the read\-only diagnostics
 \f[B]ula\-proc\-diag\f[R], \f[B]ula\-dmi\-acpi\f[R],
 \f[B]ula\-crash\-irq\-diag\f[R], \f[B]ula\-journal\f[R],
 \f[B]ula\-net\-diag\f[R], \f[B]ula\-pkg\-verify\f[R],
-\f[B]ula\-sec\-audit\f[R], ...), the GUI helpers (\f[B]ula\-gui\f[R],
-\f[B]ula\-launch\f[R], \f[B]ula\-uinput\f[R]) and a few
-capability\-scoped helpers (\f[B]ula\-net\-ctl\f[R], \f[B]ula\-svc\f[R],
-\f[B]ula\-power\-thermal\f[R], \f[B]ula\-usb\-ctl\f[R], ...).
+\f[B]ula\-sec\-audit\f[R], \f[B]ula\-stress\f[R], ...), the GUI helpers
+(\f[B]ula\-gui\f[R], \f[B]ula\-launch\f[R], \f[B]ula\-uinput\f[R]) and a
+few capability\-scoped helpers (\f[B]ula\-net\-ctl\f[R],
+\f[B]ula\-svc\f[R], \f[B]ula\-power\-thermal\f[R],
+\f[B]ula\-usb\-ctl\f[R], ...).
 A request for any other name, or for a path, is answered with
 \f[B]POLICY_DENY\f[R] and exit code 3.
 Root helpers (Tier C) are not run here with privileges; \f[B]ulad\f[R]
@@ -43,7 +44,7 @@ Before each helper starts, \f[B]LD_PRELOAD\f[R],
 \f[B]LD_LIBRARY_PATH\f[R] and \f[B]ULA_VAULT_PATH\f[R] are removed from
 its environment.
 A helper is killed after its time limit: 20 seconds unless the job asks
-for up to 120.
+for more, at most 600.
 .PP
 With \f[B]\-\-x11\-session\f[R], the worker starts the virtual desktop
 (Xvfb on \f[B]:99\f[R] with i3, tmux and optionally x11vnc) on start\-up

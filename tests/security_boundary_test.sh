@@ -700,6 +700,14 @@ if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/
 else
     fail "ula-recover" "${RC_OUT:-could not compile tests/c/recover.c}"
 fi
+SG_BIN="$WORK_DIR/stress"
+mkdir -p "$WORK_DIR/stress_cg"
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/stress.c" \
+        "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_tool}.c -o "$SG_BIN" -lm -ldl && SG_OUT="$("$SG_BIN" "$WORK_DIR/stress_cg" 2>&1)"; then
+    pass "ula-stress: only a complete test counts as ok, and it stays below the memory limit of the slice"
+else
+    fail "ula-stress" "${SG_OUT:-could not compile tests/c/stress.c}"
+fi
 PV_BIN="$WORK_DIR/pkg_verify"
 if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_verify.c" \
         "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_tool}.c -o "$PV_BIN" -lm -ldl && PV_OUT="$("$PV_BIN" 2>&1)"; then

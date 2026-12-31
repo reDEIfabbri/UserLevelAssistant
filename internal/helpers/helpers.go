@@ -83,6 +83,7 @@ var table = []Helper{
 	{Name: "ula-slice", Tier: A, Area: work, Title: "Shows parts of long task logs"},
 	{Name: "ula-pkg-verify", Tier: A, Area: work, Title: "Installed files compared with the package database"},
 	{Name: "ula-sec-audit", Tier: A, Area: work, Title: "lynis security audit without root"},
+	{Name: "ula-stress", Tier: A, Area: work, Title: "Short memory and CPU checks"},
 	{Name: "ula-hw-probe", Tier: A, Area: work, Title: "Hardware and kernel overview"},
 	{Name: "ula-fs", Tier: A, Area: work, Title: "Files in the workspace",
 		Replay: &Replay{Subs: []string{"mkdir", "write", "append", "cp", "mv", "rm", "symlink", "hardlink"}}},

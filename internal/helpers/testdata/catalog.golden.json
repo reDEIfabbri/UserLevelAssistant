@@ -57,6 +57,14 @@
       "replay": false
     },
     {
+      "name": "ula-stress",
+      "tier": "A",
+      "area": "Workspace and virtual desktop",
+      "title": "Short memory and CPU checks",
+      "privilege": "none",
+      "replay": false
+    },
+    {
       "name": "ula-hw-probe",
       "tier": "A",
       "area": "Workspace and virtual desktop",

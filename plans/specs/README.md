@@ -65,6 +65,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ula-fs` | Filesystem / Workspace | Safe directory listing, bounded file reads & Layer 1/workspace-confined copies, dirs, symlinks & hardlinks | [ula-fs.md](01_tier_a/ula-fs.md) |
 | `ula-pkg-verify` | Packages / Integrity | Installed files compared with the package database (`dpkg --verify` / `pacman -Qkk`) | [ula-pkg-verify.md](01_tier_a/ula-pkg-verify.md) |
 | `ula-sec-audit` | Security | `lynis` audit without root; findings as hints | [ula-sec-audit.md](01_tier_a/ula-sec-audit.md) |
+| `ula-stress` | Hardware checks | Short memory check (`memtester`) and a check of each CPU core (`stress-ng --verify`); not a load test | [ula-stress.md](01_tier_a/ula-stress.md) |
 
 ### C. Tier B Zero-Root Scoped Helpers (`02_tier_b/`) — 6 Domains
 *(Installed in `/usr/local/libexec/ula/`, zero `UID 0`, `PR_SET_NO_NEW_PRIVS` + Landlock LSM + `seccomp-bpf`)*
@@ -119,8 +120,3 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | :--- | :--- | :--- |
 | OS Configs & Policies | `/etc/ula/config.toml`, `secrets.vault`, Tier C root broker, Polkit, `udev`, `nftables`, `systemd` units, `:99` X11 startup | [os_configs_and_policies.md](04_system_and_deploy/os_configs_and_policies.md) |
 | Deployment Targets | `install.sh` / `install.ps1`, `archiso` & Debian `live-build` ISOs, Docker image & compose | [deployment_targets.md](04_system_and_deploy/deployment_targets.md) |
-
-### F. Proposals (`05_proposed/`)
-Not agreed yet and not counted above. The operator decides.
-
-- [ula-stress.md](05_proposed/ula-stress.md): short memory check with `memtester`, and a check of each CPU core with `stress-ng`
