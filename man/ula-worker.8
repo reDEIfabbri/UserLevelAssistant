@@ -51,6 +51,10 @@ With \f[B]\-\-x11\-session\f[R], the worker starts the virtual desktop
 and stops it on exit.
 Each finished step is echoed into the desktop\(aqs tmux pane, so a
 person watching the stream sees what ran.
+The worker checks every few seconds who may connect to the desktop.
+If anyone but its own user could connect without the cookie, for example
+after \f[B]xhost +\f[R], it stops the desktop and writes the reason to
+the journal; helpers that need no display keep working.
 .PP
 Normally \f[B]ula\-worker\f[R] is started by systemd
 (\f[I]ula\-worker.service\f[R]), which first loads the egress firewall

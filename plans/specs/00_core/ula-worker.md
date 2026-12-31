@@ -22,6 +22,7 @@
 1. **Virtual Display `:99` Lifecycle Ownership (`--x11-session`)**:
    - Invokes `/usr/local/libexec/ula/ula-x11-session start --run-dir <x11-run-dir>` inside `ExecStart=`'s own cgroup (preventing `systemd` `ExecStartPre=` cgroup cleanup from killing forked `Xvfb`, `i3`, `xterm`, `ula-x11-panel.py`, or `x11vnc`).
    - Stops the X11 session cleanly on `SIGINT`/`SIGTERM` via `ula-x11-session stop --run-dir <x11-run-dir>` (backed by `ExecStopPost=` in `ula-worker.service`).
+   - Reads the X access list with the session's cookie after the start and every 5 s (`internal/x11`). If anyone but its own user may connect without the cookie, or the list cannot be read after the start, it stops the desktop, logs `SECURITY: ...` and keeps running helpers that need no display. This catches mistakes such as `xhost +` in a start-up file, not a hostile process with the same UID.
 2. **Authenticated Job Long-Polling Over `AF_UNIX`**:
    - Polls `/run/ula/worker.sock` (`GET http://unix/v1/jobs/next`, `35s` client timeout) authenticated by `ulad` via kernel `SO_PEERCRED` (`UID ula` / `root` only) and posts results to `POST http://unix/v1/jobs/result`.
    - Allows only explicitly allowlisted single-purpose helper basenames under `/usr/local/libexec/ula/` (`ula-*`).

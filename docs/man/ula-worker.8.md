@@ -26,7 +26,7 @@ Only a fixed list of helpers can be run: the read-only diagnostics (**ula-see**,
 
 Before each helper starts, **LD_PRELOAD**, **LD_LIBRARY_PATH** and **ULA_VAULT_PATH** are removed from its environment. A helper is killed after its time limit: 20 seconds unless the job asks for more, at most 600.
 
-With **\-\-x11-session**, the worker starts the virtual desktop (Xvfb on **:99** with i3, tmux and optionally x11vnc) on start-up and stops it on exit. Each finished step is echoed into the desktop's tmux pane, so a person watching the stream sees what ran.
+With **\-\-x11-session**, the worker starts the virtual desktop (Xvfb on **:99** with i3, tmux and optionally x11vnc) on start-up and stops it on exit. Each finished step is echoed into the desktop's tmux pane, so a person watching the stream sees what ran. The worker checks every few seconds who may connect to the desktop. If anyone but its own user could connect without the cookie, for example after **xhost +**, it stops the desktop and writes the reason to the journal; helpers that need no display keep working.
 
 Normally **ula-worker** is started by systemd (*ula-worker.service*), which first loads the egress firewall and refuses to start the worker if that fails.
 

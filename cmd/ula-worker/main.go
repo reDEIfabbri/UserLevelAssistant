@@ -67,14 +67,19 @@ func main() {
 		if startErr != nil {
 			log.Fatalf("x11-session start failed: %v", startErr)
 		}
-		defer func() {
+		stopDesktop := func() {
 			stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			stopCmd := exec.CommandContext(stopCtx, *x11Session, "stop", "--run-dir", *x11RunDir)
 			if stopOut, stopErr := stopCmd.CombinedOutput(); stopErr != nil {
 				log.Printf("x11-session stop warning: %v (%s)", stopErr, strings.TrimSpace(string(stopOut)))
 			}
-		}()
+		}
+		defer stopDesktop()
+		// Without its desktop the worker still runs all other helpers.
+		if guard := newDesktopGuard(*x11RunDir, stopDesktop); guard.first() {
+			go guard.watch(ctx)
+		}
 	}
 
 	client := ipc.NewUnixClient(*sockPath)
