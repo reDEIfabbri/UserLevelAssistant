@@ -109,6 +109,9 @@ func (c *checker) reinstall() string {
 	if _, err := c.sys.Stat("/var/lib/dpkg/info/ula.list"); err == nil {
 		return "run: sudo dpkg-reconfigure ula; if that does not help, install the .deb again with apt-get install --reinstall"
 	}
+	if _, err := c.sys.Stat("/usr/share/ula/pacman-script"); err == nil {
+		return "install the package again: sudo pacman -U ula-*.pkg.tar.zst"
+	}
 	return "run scripts/install.sh again (it replaces /etc/ula/config.toml)"
 }
 

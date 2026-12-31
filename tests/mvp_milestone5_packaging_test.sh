@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the Debian package and checks its contents and scripts. Installing,
-# upgrading and removing it needs a VM: docs/getting-started/test-vm.md.
+# Checks the contents and scripts of the Arch and Debian packages. Installing,
+# upgrading and removing them needs a VM: docs/getting-started/test-vm.md.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,10 +11,60 @@ FAIL=0
 pass() { echo "  [PASS] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1 -- $2"; FAIL=$((FAIL + 1)); }
 
+echo "=== MVP Milestone 5: Arch package ==="
+# Runs the functions of the PKGBUILD directly, so that it needs no makepkg.
+ARCH="$ROOT_DIR/packaging/arch"
+mkdir -p "$WORK_DIR/arch/src" "$WORK_DIR/arch/pkg"
+ln -s "$ROOT_DIR" "$WORK_DIR/arch/src/ula"
+pkgbuild() { # shellcheck disable=SC1091,SC2034 # makepkg sets these
+    (set -e; srcdir="$WORK_DIR/arch/src"; pkgdir="$WORK_DIR/arch/pkg"; . "$ARCH/PKGBUILD"; "$@"); }
+
+V="$(for v in v0.2.0-alpha-3-gabc1234 v0.2.0-alpha v0.2.0-1-gabc1234 v0.2.0 gabc1234; do pkgbuild _version "$v"; done | tr '\n' ' ')"
+if [[ "$V" == "0.2.0alpha.r3.gabc1234 0.2.0alpha 0.2.0.r1.gabc1234 0.2.0 0.gabc1234 " ]]; then
+    pass "the version comes from git, without characters that pacman refuses"
+else
+    fail "version" "$V"
+fi
+
+if pkgbuild package; then :; else fail "package()" "failed"; fi
+P="$WORK_DIR/arch/pkg"
+sh "$ROOT_DIR/scripts/install.sh" --destdir "$WORK_DIR/arch/staged" >/dev/null
+if D="$(diff <(cd "$WORK_DIR/arch/staged" && find etc usr -type f | sed 's|local/share/man|local/man|' | sort) \
+             <(cd "$P" && find . -type f ! -path './usr/share/*' | sed 's|^\./||' | sort))"; then
+    pass "it holds the same files as install.sh, and no data folders"
+else
+    fail "package contents" "$D"
+fi
+BAD="$(find "$P" ! -type l -perm /6022; find "$P/usr/local/libexec/ula" -type f -name 'ula-*' ! -name 'ula-x11-*' ! -name 'ula-l2-*' -perm /007)"
+if [[ -z "$BAD" ]]; then
+    pass "nothing is setuid or writable by others, and no helper can be run before its privileges are set"
+else
+    fail "modes" "$BAD"
+fi
+
+BAD=""
+CALLS="$(sed -n '/^#/d; s|.*/usr/share/ula/pacman-script ||p' "$ARCH/ula.install" "$P"/usr/share/libalpm/hooks/*.hook | sort | tr '\n' ' ')"
+[[ "$CALLS" == "post_install post_upgrade pre_remove stop_remove stop_upgrade " ]] || BAD="calls: $CALLS"
+for c in $CALLS; do grep -q "^        pacman:$c)" "$P/usr/share/ula/pacman-script" || BAD="$BAD $c"; done
+[[ "$(grep -lx AbortOnFail "$P"/usr/share/libalpm/hooks/*.hook | wc -l)" == 2 ]] || BAD="$BAD AbortOnFail"
+if ! bash -n "$ARCH/ula.install" || ! sh -n "$P/usr/share/ula/pacman-script" ||
+   [[ -n "$(sh "$P/usr/share/ula/pacman-script" no-such-action 2>&1)" ]]; then BAD="$BAD syntax"; fi
+if [[ -z "$BAD" ]]; then pass "the hooks can refuse an update or removal, and every script step exists"; else fail "package scripts" "$BAD"; fi
+
+BAD=""
+# shellcheck disable=SC2016 # expanded inside pkgbuild
+HAVE=" $(pkgbuild eval 'echo "${depends[*]} ${optdepends[*]%%:*}"') "
+for p in $(sed -n 's/.*pacman -Sy --needed --noconfirm //p' "$ROOT_DIR/scripts/install.sh"); do
+    [[ "$HAVE" == *" $p "* ]] || BAD="$BAD $p"
+done
+if [[ -z "$BAD" ]]; then pass "it names every package that install.sh installs"; else fail "dependencies" "$BAD"; fi
+
 echo "=== MVP Milestone 5: Debian package ==="
 if ! command -v dpkg-deb >/dev/null || ! command -v objdump >/dev/null; then
     echo "  [SKIP] dpkg-deb or objdump is not installed"
-    exit 0
+    echo "=== Packaging Summary: PASS=$PASS FAIL=$FAIL ==="
+    [[ "$FAIL" -eq 0 ]]
+    exit
 fi
 
 build() { sh "$ROOT_DIR/packaging/debian/build-deb.sh" "$1" | sed -n 's/^DEB_OK //p'; }

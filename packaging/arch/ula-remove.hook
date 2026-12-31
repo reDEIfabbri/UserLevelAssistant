@@ -1,0 +1,10 @@
+[Trigger]
+Type = Package
+Operation = Remove
+Target = ula
+
+[Action]
+Description = Stopping UserLevelAssistant...
+When = PreTransaction
+Exec = /usr/share/ula/pacman-script stop_remove
+AbortOnFail

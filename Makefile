@@ -62,7 +62,7 @@ TIER_C_BINS := \
 
 ALL_HELPERS := $(TIER_A_BINS) $(TIER_B_BINS) $(TIER_C_BINS)
 
-.PHONY: deb all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 test-mvp check-portable lint test-race test-sanitize sync watch watch-test docker-up docker-watch clean man man-check docs docs-serve dashboard dashboard-check
+.PHONY: deb arch all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 test-mvp check-portable lint test-race test-sanitize sync watch watch-test docker-up docker-watch clean man man-check docs docs-serve dashboard dashboard-check
 
 all: build-helpers build-go
 
@@ -145,6 +145,13 @@ check-portable:
 # with: build on the oldest system that should run it.
 deb: build-helpers build-go
 	sh ./packaging/debian/build-deb.sh "$(ULA_VERSION)"
+
+# build/ula-<version>-1-<arch>.pkg.tar.zst, from the last commit. Needs makepkg.
+arch:
+	@test -z "$$(git status --porcelain --untracked-files=no)" || echo "NOTE: uncommitted changes are not in the package"
+	mkdir -p build/arch
+	cp packaging/arch/PKGBUILD packaging/arch/ula.install build/arch/
+	cd build/arch && ULA_SOURCE="file://$(CURDIR)" PKGDEST="$(CURDIR)/build" makepkg -f -C
 
 sync:
 	sh ./scripts/watch-poc.sh --once
