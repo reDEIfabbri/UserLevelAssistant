@@ -24,7 +24,7 @@ systemctl mask mdcheck_start.timer mdcheck_continue.timer mdmonitor-oneshot.time
 systemctl mask apt-daily.timer apt-daily-upgrade.timer lynis.timer man-db.timer
 # Would delay ULA for a minute when there is no network.
 systemctl disable NetworkManager-wait-online.service
-systemctl enable ula-rescue-acl.service
+systemctl enable ula-rescue-acl.service ula-rescue-profile.service
 
 # squashfs keeps capabilities, but not ACLs. Save those that the ULA package
 # set; ula-rescue-acl.service puts them back.
@@ -32,7 +32,12 @@ mkdir -p /usr/lib/ula-rescue
 (cd / && getfacl --recursive --skip-base usr/local/libexec/ula) > /usr/lib/ula-rescue/acl
 grep -q '^user:ula:' /usr/lib/ula-rescue/acl
 
-# Nothing secret or unique may be the same in every copy of the image.
+# A profile that is built in is for root only, not for UID ula.
+for f in /usr/lib/ula-rescue/profile.age /usr/lib/ula-rescue/profile.tar; do
+    if [ -e "$f" ]; then chown root:root "$f"; chmod 0600 "$f"; fi
+done
+
+# Apart from that, nothing secret or unique may be in the image.
 for f in /var/lib/ula/secrets.vault /etc/machine-id /var/lib/dbus/machine-id; do
     if [ -s "$f" ] && [ ! -L "$f" ]; then echo "ERROR: $f is not empty" >&2; exit 1; fi
 done

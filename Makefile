@@ -147,8 +147,9 @@ deb: build-helpers build-go
 	sh ./packaging/debian/build-deb.sh "$(ULA_VERSION)"
 
 # build/iso/ula-rescue_<version>_amd64.iso. Needs Debian, root and live-build.
+# PROFILE=folder builds settings in, encrypted unless UNENCRYPTED=1.
 iso-debian: deb
-	sudo sh ./deploy/iso/debian-live/build.sh "$$(ls -t build/ula_*_amd64.deb | head -n 1)" build/iso
+	sudo sh ./deploy/iso/debian-live/build.sh "$$(ls -t build/ula_*_amd64.deb | head -n 1)" build/iso $(if $(PROFILE),"$(PROFILE)" $(if $(UNENCRYPTED),--unencrypted))
 
 # build/ula-<version>-1-<arch>.pkg.tar.zst, from the last commit. Needs makepkg.
 # SRCDEST is new each time: makepkg's cached clone would stay on an old commit.

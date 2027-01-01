@@ -12,7 +12,7 @@ No image is published yet. You build it yourself.
 You need Debian 13 on `amd64` (a [test VM](test-vm.md) will do), about 6 GB of free disk space and the internet:
 
 ```bash
-sudo apt install live-build make gcc golang-go
+sudo apt install live-build age make gcc golang-go
 git clone https://github.com/reDEIfabbri/UserLevelAssistant.git
 cd UserLevelAssistant
 make iso-debian
@@ -21,6 +21,50 @@ make iso-debian
 The result is `build/iso/ula-rescue_<version>_amd64.iso`, about 1 GB. The folders `build/iso/build-*` are no longer needed; delete them as root.
 
 Write the file to a USB stick with a tool such as GNOME Disks, balenaEtcher or Rufus (choose *DD mode*). Copying the file onto the stick does not work, and neither does starting the file from a folder on another disk.
+
+## Prepare it for your own place
+
+For an office, a home lab or a server room, you can build the logins and settings into the image. Then nobody has to type them at the broken computer. Make a folder, the **profile**, with any of these:
+
+| File | Content |
+| :--- | :--- |
+| `settings` | Lines such as `KEYBOARD=hu`, see below |
+| `secrets` | Lines `NAME=VALUE` for ULA's [secret vault](../guide/secrets.md), for example `openrouter_api_key=...` |
+| `config.toml` | ULA's configuration (**ula-config**(5)), for example another approval policy |
+| `network/*.nmconnection` | NetworkManager connections: Wi-Fi (also company logins), fixed addresses, WireGuard |
+| `network/certs/*` | Certificates and keys for these connections. They end up in `/etc/NetworkManager/certs/` |
+| `ca/*.crt` | Certificates of your own certificate authority |
+
+`settings` knows `KEYBOARD`, `TIMEZONE`, `HOSTNAME`, and for the AI model `BACKEND`, `LLM_URL` and `LLM_MODEL`:
+
+```text
+KEYBOARD=hu
+TIMEZONE=Europe/Budapest
+HOSTNAME=office-rescue
+BACKEND=openrouter
+```
+
+For a model server of your own, use `BACKEND=local_lan` and `LLM_URL=http://192.168.1.20:11434/v1`.
+
+On a computer with NetworkManager, you can copy a connection that works from `/etc/NetworkManager/system-connections/`. Remove the lines `interface-name=` and `mac-address=`, because the other computer has different ones.
+
+Then build:
+
+```bash
+make iso-debian PROFILE=~/office-profile
+```
+
+You are asked for a passphrase. The image asks for it on its first console and then loads the profile. Without it, the image works as if it had no profile. `sudo ula-rescue-profile unlock` asks again.
+
+!!! warning
+    - **The passphrase protects your logins if the stick is lost or copied,** so make it long. Nothing limits how often someone can guess.
+    - Use an API key only for these sticks, with a spending limit, so that you can cancel it.
+    - Delete the profile folder, or keep it as safe as a password.
+    - Never publish an image with a profile. Its name ends in `_private.iso`.
+
+`make iso-debian PROFILE=... UNENCRYPTED=1` leaves out the encryption, for a server room where nobody can type. **Everyone who gets hold of the image or the stick can read the logins in it.** Delete `build/iso/build-*` afterwards: it also holds a copy.
+
+Loading an encrypted profile needs about 300 MB of free memory.
 
 ## Start it
 

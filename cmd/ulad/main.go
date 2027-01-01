@@ -1239,12 +1239,36 @@ func validPrefKey(k string) bool {
 	return true
 }
 
+// selectBackend switches to another model provider by name. A named
+// provider has its own URL, so the one from --llm-url is not used for it unless
+// ulad was started with that provider.
+func (d *Daemon) selectBackend(name string) error {
+	name = strings.ToLower(strings.TrimSpace(name))
+	switch name {
+	case "demo", "gemini", "openai", "openrouter", "http_api", "local_lan", "cli_bridge", "oauth_device":
+	default:
+		return fmt.Errorf("unknown backend %q (demo, gemini, openai, openrouter, http_api, local_lan, cli_bridge or oauth_device)", name)
+	}
+	next := webui.BrainConfig{Backend: name, StrictLocalLLM: d.cfg.StrictLocalLLM}
+	if name == "http_api" || name == "local_lan" || strings.EqualFold(d.cfg.Backend, name) {
+		next.BaseURL, next.Model = d.cfg.LLMURL, d.cfg.LLMModel
+	}
+	// Choosing the current one again keeps what was set in the Web UI.
+	if cur := d.BrainStatus(); cur.Provider == name || cur.Provider == "" && cur.Backend == name {
+		next = cur
+	}
+	return d.ConfigureBrain(next)
+}
+
 func (d *Daemon) SetPref(key, value string) error {
 	if !validPrefKey(key) {
 		return fmt.Errorf("invalid preference key %q (lowercase letters, digits and _ only)", key)
 	}
 	if strings.ContainsAny(value, ",[]\r\n") {
 		return fmt.Errorf("preference value may not contain ',', '[', ']' or line breaks")
+	}
+	if key == "backend" {
+		return d.selectBackend(value)
 	}
 	d.mu.Lock()
 	d.prefs[key] = d.scrubber.Scrub(value)

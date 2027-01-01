@@ -75,7 +75,7 @@ LIST="$ISO/config/package-lists/ula-rescue.list.chroot"
 HOOK="$ISO/config/hooks/normal/9100-ula-rescue.hook.chroot"
 INC="$ISO/config/includes.chroot_after_packages"
 BAD=""
-for f in "$ISO/build.sh" "$HOOK" "$INC/usr/lib/live/boot/9999-ula-media.sh"; do sh -n "$f" || BAD="$BAD $f"; done
+for f in "$ISO/build.sh" "$HOOK" "$INC/usr/sbin/ula-rescue-profile" "$INC/etc/profile.d/ula-rescue.sh" "$INC/usr/lib/live/boot/9999-ula-media.sh"; do sh -n "$f" || BAD="$BAD $f"; done
 python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$ISO/boot-test.py" || BAD="$BAD boot-test.py"
 if [[ -z "$BAD" ]]; then pass "its scripts are valid"; else fail "scripts" "$BAD"; fi
 
@@ -98,6 +98,22 @@ for p in $(sed -n 's/^\(Recommends\|Suggests\): //p' "$ROOT_DIR/packaging/debian
     grep -qx "$p" "$LIST" || BAD="$BAD $p"
 done
 if [[ -z "$BAD" ]]; then pass "it has every optional tool that the Debian package names"; else fail "packages" "$BAD"; fi
+
+P="$WORK_DIR/profile"
+mkdir -p "$P/network"
+printf '# office\nKEYBOARD=hu\nTIMEZONE=Europe/Budapest\nLLM_URL=http://10.0.0.2:11434/v1\n' > "$P/settings"
+printf 'llm_api_key=a=b $c\n' > "$P/secrets"
+printf '[connection]\nid=x\n' > "$P/network/x.nmconnection"
+profile() { sh "$INC/usr/sbin/ula-rescue-profile" check "$P" >/dev/null 2>&1; }
+BAD=""
+profile || BAD="a good profile is refused;"
+touch "$P/secret"; if profile; then BAD="$BAD unknown file;"; fi; rm "$P/secret"
+ln -s /etc/passwd "$P/network/y.nmconnection"; if profile; then BAD="$BAD link;"; fi; rm "$P/network/y.nmconnection"
+for l in 'KEYBORD=hu' 'HOSTNAME=' 'HOSTNAME=a b' 'TIMEZONE=../x' 'LLM_URL=http://a"b' $'KEYBOARD=hu\r'; do
+    printf '%s\n' "$l" > "$P/settings"
+    if profile; then BAD="$BAD $l;"; fi
+done
+if [[ -z "$BAD" ]]; then pass "a profile with a mistake is refused"; else fail "profile" "$BAD"; fi
 
 echo "=== MVP Milestone 5: Debian package ==="
 if ! command -v dpkg-deb >/dev/null || ! command -v objdump >/dev/null; then

@@ -1,0 +1,166 @@
+#!/bin/sh
+# The settings that were built into a rescue image: network, AI provider, ULA.
+#   ula-rescue-profile check DIR   is this folder a valid profile? (build.sh)
+#   ula-rescue-profile unlock      ask for the passphrase and load the profile
+#   ula-rescue-profile boot        load a profile that is not encrypted
+# The format is described in docs/getting-started/rescue-image.md.
+set -eu
+umask 077
+
+LIB=/usr/lib/ula-rescue
+DONE=/run/ula-rescue-profile.loaded
+
+bad() { echo "ERROR: profile: $*" >&2; exit 2; }
+
+setting() { sed -n "s/^$1=//p" "$dir/settings" 2>/dev/null | tail -n 1; }
+
+# Refuse what would be ignored: a typo must not show up only at the broken
+# computer.
+check() {
+    dir="$1"
+    [ -d "$dir" ] || bad "$dir is not a folder"
+    odd="$(find "$dir" ! -type f ! -type d)"
+    [ -z "$odd" ] || bad "only files and folders are allowed: $odd"
+    (cd "$dir" && find . -type f) | while IFS= read -r f; do
+        case "${f#./}" in
+            settings|secrets|config.toml) ;;
+            network/*/*/*) bad "unknown file $f" ;;
+            network/certs/*|network/*.nmconnection) ;;
+            ca/*/*) bad "unknown file $f" ;;
+            ca/*.crt) ;;
+            *) bad "unknown file $f" ;;
+        esac
+    done
+    for f in "$dir/settings" "$dir/secrets"; do
+        if [ -f "$f" ] && grep -q "$(printf '\r')" "$f"; then bad "$f has Windows line ends"; fi
+    done
+    if [ -f "$dir/settings" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            value="${line#*=}"
+            case "$line" in
+                ''|'#'*) continue ;;
+                KEYBOARD=*|HOSTNAME=*) allowed='A-Za-z0-9_-' ;;
+                TIMEZONE=*) allowed='A-Za-z0-9_+/-' ;;
+                BACKEND=*) allowed='a-z_' ;;
+                LLM_URL=*|LLM_MODEL=*) allowed='A-Za-z0-9_.:/@+-' ;;
+                *) bad "settings: unknown line: $line" ;;
+            esac
+            case "$value" in
+                ''|-*|*..*) bad "settings: wrong value: $line" ;;
+            esac
+            [ -z "$(printf %s "$value" | tr -d "$allowed")" ] || bad "settings: wrong value: $line"
+        done < "$dir/settings"
+    fi
+    if [ -f "$dir/secrets" ]; then
+        n=0
+        while IFS= read -r line || [ -n "$line" ]; do
+            n=$((n + 1))
+            case "$line" in
+                ''|'#'*) continue ;;
+                [A-Za-z]*=?*) ;;
+                *) bad "secrets: line $n is not NAME=VALUE" ;;
+            esac
+            case "${line%%=*}" in *[!A-Za-z0-9_]*) bad "secrets: wrong name in line $n" ;; esac
+        done < "$dir/secrets"
+    fi
+    for f in "$dir"/network/*.nmconnection; do
+        [ ! -e "$f" ] || grep -q '^\[connection\]' "$f" || bad "$f is not a NetworkManager connection"
+    done
+}
+
+try() { "$@" || { echo "WARNING: failed: $1 $2" >&2; failed=1; }; }
+
+apply() {
+    failed=0
+    check "$dir"
+    v="$(setting KEYBOARD)"
+    [ -z "$v" ] || try loadkeys --quiet --console /dev/tty1 "$v"
+    v="$(setting TIMEZONE)"
+    [ -z "$v" ] || try timedatectl set-timezone "$v"
+    v="$(setting HOSTNAME)"
+    if [ -n "$v" ]; then
+        printf '127.0.1.1\t%s\n' "$v" >> /etc/hosts
+        try hostnamectl set-hostname "$v"
+    fi
+    for f in "$dir"/ca/*.crt; do
+        [ ! -e "$f" ] || try install -m 0644 "$f" /usr/local/share/ca-certificates/
+    done
+    [ ! -d "$dir/ca" ] || try update-ca-certificates >/dev/null 2>&1
+    if [ -d "$dir/network" ]; then
+        (umask 022; mkdir -p /etc/NetworkManager/certs)
+        for f in "$dir"/network/certs/*; do
+            [ ! -e "$f" ] || try install -m 0600 "$f" /etc/NetworkManager/certs/
+        done
+        for f in "$dir"/network/*.nmconnection; do
+            [ ! -e "$f" ] || try install -m 0600 "$f" /etc/NetworkManager/system-connections/
+        done
+        try nmcli connection reload
+    fi
+
+    [ ! -f "$dir/config.toml" ] || try install -m 0644 "$dir/config.toml" /etc/ula/config.toml
+    dropin=/run/systemd/system/ulad.service.d
+    (umask 022; mkdir -p "$dropin")
+    {
+        echo "[Service]"
+        for key in BACKEND LLM_URL LLM_MODEL; do
+            v="$(setting "$key")"
+            [ -z "$v" ] || echo "Environment=ULA_$key=$v"
+        done
+    } > "$dropin/rescue-profile.conf"
+    chmod 0644 "$dropin/rescue-profile.conf"
+    if [ -f "$dir/secrets" ]; then
+        try wait_for_ulad "is ULA running?"
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in ''|'#'*) continue ;; esac
+            # On standard input: the arguments of a program are visible to all.
+            printf %s "${line#*=}" | ula secret set "${line%%=*}" --stdin >/dev/null ||
+                { echo "WARNING: could not store the secret ${line%%=*}" >&2; failed=1; }
+        done < "$dir/secrets"
+    fi
+    systemctl daemon-reload
+    try systemctl restart ulad.service
+    try wait_for_ulad "is ULA running?"
+    : > "$DONE"
+    if [ "$failed" -eq 0 ]; then echo "The profile is loaded."; else echo "The profile is loaded, but not completely (see above)." >&2; fi
+    return "$failed"
+}
+
+wait_for_ulad() {
+    i=0
+    until ula status >/dev/null 2>&1; do
+        i=$((i + 1))
+        [ "$i" -lt 30 ] || return 1
+        sleep 1
+    done
+}
+
+unpack() {
+    dir="$(mktemp -d /run/ula-rescue-profile.XXXXXX)"
+    trap 'rm -rf "${dir:?}"' EXIT
+    trap 'exit 130' INT TERM
+    tar -x --no-same-owner -C "$dir"
+}
+
+case "${1:-}" in
+    check)
+        [ "$#" -eq 2 ] || bad "usage: check DIR"
+        check "$2" ;;
+    unlock)
+        [ "$(id -u)" -eq 0 ] || bad "use sudo"
+        [ -f "$LIB/profile.age" ] || bad "this image has no encrypted profile"
+        [ ! -e "$DONE" ] || { echo "The profile is already loaded."; exit 0; }
+        plain="$(mktemp /run/ula-rescue-profile.tar.XXXXXX)"
+        trap 'rm -f "$plain"' EXIT
+        trap 'exit 130' INT TERM
+        # age checks that the file was not changed, before tar reads it.
+        age --decrypt "$LIB/profile.age" > "$plain" || exit 1
+        unpack < "$plain"
+        trap 'rm -rf "${dir:?}"; rm -f "$plain"' EXIT
+        apply ;;
+    boot)
+        [ -f "$LIB/profile.tar" ] && [ ! -e "$DONE" ] || exit 0
+        unpack < "$LIB/profile.tar"
+        apply ;;
+    *)
+        bad "usage: ula-rescue-profile check DIR | unlock | boot" ;;
+esac
