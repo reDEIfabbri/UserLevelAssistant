@@ -147,13 +147,19 @@ Secrets are stored in the vault (*/var/lib/ula/secrets.vault*, mode 0600, owned 
 **auth login** *provider*
 :   Run an RFC 8628 OAuth 2.0 device-authorization login. This is meant for headless machines. **ula** prints *OAUTH_USER_CODE=... VERIFICATION_URI=...* to standard error. Open the URI on any device, enter the code, and **ula** polls until the login completes or 5 minutes have passed. The issued tokens are stored straight into the vault as *PROVIDER_oauth_access_token* and *PROVIDER_oauth_refresh_token* and are never printed.
 
+    **ulad** renews the login by itself, shortly before the access token ends or when the provider refuses it, as long as the provider issued a refresh token. If the provider no longer accepts the login, the task's error says so and asks you to run this command again. Logins made with a version that did not renew them have to be made once more.
+
+    To use the login, run **ula pref set backend oauth_device**. It uses the most recent login. A provider other than **openai**, **gemini** and **openrouter** also needs **\-\-llm-url** in **ulad**(8).
+
+    Most providers accept only client IDs that are registered with them, so you usually need **\-\-client-id**. Providers whose token endpoint also wants a client secret, such as Google, are not supported; use an API key there.
+
     Built-in endpoint presets exist for **github**, **openai**, **gemini** (alias **google**), and **openrouter**. Any other provider name needs **\-\-device-url** and **\-\-token-url**.
 
 **\-\-device-url** *url*
 :   Device-authorization endpoint.
 
 **\-\-token-url** *url*
-:   Token endpoint.
+:   Token endpoint. It must use HTTPS, except on this computer, because **ulad** sends the refresh token to it.
 
 **\-\-client-id** *id*
 :   OAuth client ID. Defaults to **ULA_OAUTH_CLIENT_ID** or, if that is unset, **ula-cli-device**.

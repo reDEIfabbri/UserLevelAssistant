@@ -201,7 +201,7 @@ The model connection lives in `ulad` only. API keys and OAuth tokens are in the 
 | Transport | For |
 | :--- | :--- |
 | `http_api` | OpenAI-compatible APIs: Gemini, OpenAI, OpenRouter and others |
-| `oauth_device` | Subscriptions with a device-code login, for machines without a browser (`ula auth login`) |
+| `oauth_device` | Subscriptions with a device-code login, for machines without a browser (`ula auth login`); `ulad` renews the tokens itself and sends the refresh token only to the token endpoint of the login |
 | `cli_bridge` | Official CLIs of flat-rate subscriptions (`agy`, `claude`, `codex`), and `ollama run` |
 | `local_lan` | Ollama, llama.cpp, vLLM or LM Studio on this machine or in the local network |
 

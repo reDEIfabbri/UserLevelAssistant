@@ -362,9 +362,12 @@ func (b *DemoBrain) decide(_ context.Context, req Request) (Decision, error) {
 
 // HTTPConfig configures an OpenAI-compatible HTTP backend (http_api or local_lan).
 type HTTPConfig struct {
-	Name           string
-	BaseURL        string
-	APIKey         string
+	Name    string
+	BaseURL string
+	APIKey  string
+	// Token replaces APIKey for a login whose token changes. It gets the token
+	// that the provider has just refused, or "".
+	Token          func(ctx context.Context, rejected string) (string, error)
 	Model          string
 	StrictLocalLLM bool
 	MaxRPM         int
@@ -588,22 +591,17 @@ func (h *HTTPBrain) Decide(ctx context.Context, req Request) (Decision, error) {
 	}
 
 	endpoint := ResolveChatCompletionsURL(h.cfg.BaseURL)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	sentTo, err := url.Parse(endpoint)
 	if err != nil {
 		return Decision{}, err
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	if h.cfg.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+h.cfg.APIKey)
-	}
-
-	resp, err := h.cfg.Client.Do(httpReq)
+	resp, err := h.post(ctx, endpoint, body)
 	if err != nil {
 		return Decision{}, err
 	}
 	defer resp.Body.Close()
 	if req.OnTime != nil { // before reading the body, which can take long
-		if hint, ok := timehint.FromResponse(resp, httpReq.URL.Hostname()); ok {
+		if hint, ok := timehint.FromResponse(resp, sentTo.Hostname()); ok {
 			req.OnTime(hint)
 		}
 	}
@@ -638,6 +636,34 @@ func (h *HTTPBrain) Decide(ctx context.Context, req Request) (Decision, error) {
 		return Decision{}, errors.New("LLM response contained zero choices")
 	}
 	return ParseDecision(parsed.Choices[0].Message.Content)
+}
+
+// post sends the request, and once more with a renewed token if the provider
+// refuses the one of a login.
+func (h *HTTPBrain) post(ctx context.Context, endpoint string, body []byte) (*http.Response, error) {
+	key, rejected := h.cfg.APIKey, ""
+	for {
+		if h.cfg.Token != nil {
+			var err error
+			if key, err = h.cfg.Token(ctx, rejected); err != nil {
+				return nil, err
+			}
+		}
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		if key != "" {
+			httpReq.Header.Set("Authorization", "Bearer "+key)
+		}
+		resp, err := h.cfg.Client.Do(httpReq)
+		if err != nil || resp.StatusCode != http.StatusUnauthorized || h.cfg.Token == nil || rejected != "" {
+			return resp, err
+		}
+		resp.Body.Close()
+		rejected = key
+	}
 }
 
 func parseRetryAfter(hdr string) time.Duration {
