@@ -218,7 +218,7 @@ Providers, model rotation and CLI flags: [ulad.md](plans/specs/00_core/ulad.md).
 1. **Installer**: [`scripts/install.sh`](scripts/install.sh) for the Debian and Arch families; it can run again and can uninstall.
 2. **Packages**: for Debian and Arch, built from [`packaging/`](packaging).
 3. **Container**: [`deploy/docker/`](deploy/docker), a sandbox for trying ULA and for development.
-4. **Bootable images**: planned (Arch and Debian live).
+4. **Bootable images**: a Debian rescue image, built from [`deploy/iso/debian-live/`](deploy/iso/debian-live); an Arch image is planned.
 
 Details: [deployment_targets.md](plans/specs/04_system_and_deploy/deployment_targets.md). Roadmap and status: [plans/MVP_PLAN.md](plans/MVP_PLAN.md).
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Checks the contents and scripts of the Arch and Debian packages. Installing,
 # upgrading and removing them needs a VM: docs/getting-started/test-vm.md.
+# Also checks the rescue image's profile; deploy/iso/debian-live/boot-test.py
+# boots a built image.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -58,6 +60,36 @@ for p in $(sed -n 's/.*pacman -Sy --needed --noconfirm //p' "$ROOT_DIR/scripts/i
     [[ "$HAVE" == *" $p "* ]] || BAD="$BAD $p"
 done
 if [[ -z "$BAD" ]]; then pass "it names every package that install.sh installs"; else fail "dependencies" "$BAD"; fi
+
+echo "=== MVP Milestone 5: rescue image profile ==="
+ISO="$ROOT_DIR/deploy/iso/debian-live"
+LIST="$ISO/config/package-lists/ula-rescue.list.chroot"
+HOOK="$ISO/config/hooks/normal/9100-ula-rescue.hook.chroot"
+INC="$ISO/config/includes.chroot_after_packages"
+BAD=""
+for f in "$ISO/build.sh" "$HOOK" "$INC/usr/lib/live/boot/9999-ula-media.sh"; do sh -n "$f" || BAD="$BAD $f"; done
+python3 -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$ISO/boot-test.py" || BAD="$BAD boot-test.py"
+if [[ -z "$BAD" ]]; then pass "its scripts are valid"; else fail "scripts" "$BAD"; fi
+
+BAD=""
+for o in systemd.swap=0 systemd.gpt_auto=0 raid=noautodetect noresume; do grep -q "^args=.*$o" "$ISO/build.sh" || BAD="$BAD $o"; done
+grep -qx 'echo "AUTO -all" > /etc/mdadm/mdadm.conf' "$HOOK" || BAD="$BAD mdadm"
+grep -q 'auto_activation_volume_list = \[\]' "$INC/etc/lvm/lvmlocal.conf" || BAD="$BAD lvm"
+FS="$(modprobe() { :; }; . "$INC/usr/lib/live/boot/9999-ula-media.sh"
+    for t in ext4 xfs btrfs vfat ntfs ""; do if is_supported_fs "$t"; then echo "$t"; fi; done)"
+[[ -z "$FS" ]] || BAD="$BAD mounts:$FS"
+if [[ -z "$BAD" ]]; then pass "starting it leaves the disks alone"; else fail "disks" "$BAD"; fi
+
+BAD=""
+for u in rescue root; do grep -qx "passwd --lock $u" "$HOOK" || BAD="$BAD $u"; done
+if grep -E '^(openssh-server|ssh|task-.*)$' "$LIST"; then BAD="$BAD ssh"; fi
+if [[ -z "$BAD" ]]; then pass "no password and no SSH server"; else fail "login" "$BAD"; fi
+
+BAD=""
+for p in $(sed -n 's/^\(Recommends\|Suggests\): //p' "$ROOT_DIR/packaging/debian/control.in" | tr -d ','); do
+    grep -qx "$p" "$LIST" || BAD="$BAD $p"
+done
+if [[ -z "$BAD" ]]; then pass "it has every optional tool that the Debian package names"; else fail "packages" "$BAD"; fi
 
 echo "=== MVP Milestone 5: Debian package ==="
 if ! command -v dpkg-deb >/dev/null || ! command -v objdump >/dev/null; then

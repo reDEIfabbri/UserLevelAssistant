@@ -1,0 +1,14 @@
+[Unit]
+Description=Restore the ACLs of the ULA helpers (squashfs does not keep them)
+Before=ula-worker.service ula-tierc-broker.service ulad.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/
+# The overlay takes an ACL only for a file that it has already copied up.
+ExecStartPre=/bin/sh -c "sed -n 's/^# file: //p' /usr/lib/ula-rescue/acl | xargs touch --no-create"
+ExecStart=/usr/bin/setfacl --restore=/usr/lib/ula-rescue/acl
+
+[Install]
+RequiredBy=ula-worker.service
