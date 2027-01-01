@@ -57,7 +57,8 @@ Score per task: solved (0 or 1), share of valid answers, share of steps with an 
 
 ## 5. Models and limits
 
-- **One named model per night, in turn**: `z-ai/glm-5.3:free` and `google/gemma-4-31b-it:free`. Not `openrouter/free`, which picks a model at random, and not a `~…-latest` name: a score is comparable only for the same model. The fallback models of `ulad` are off.
+- **Main model**: `nvidia/nemotron-3.5-super-vl:free`, every night, all scenarios. **Second model**: `google/gemma-4-31b-it:free`, every night after it, only scenarios 2 and 7, to tell a weak prompt from a weak model. The operator chose both (2027-01-02).
+- Not `openrouter/free`, which picks a model at random, and not a `~…-latest` name: a score is comparable only for the same model. The fallback models of `ulad` are off.
 - **At most 40 requests per run.** OpenRouter allows 50 a day and 20 a minute for free models without bought credits, for the whole account; failed requests count too. The proxy waits 4 seconds between requests and refuses the 41st.
 - HTTP 429, 5xx or a used-up limit: the remaining tasks are reported as **not evaluated**, neither solved nor failed.
 - One run says little, because answers vary. The report shows the average of the last 7 runs of the same model. Compare prompts only on that basis, or with several runs by hand.
