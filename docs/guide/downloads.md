@@ -83,7 +83,7 @@ On Arch Linux, the assistant can build a package from the [AUR](https://wiki.arc
 ```toml
 [fetch]
 mode = "sources"
-allowed_hosts = ["aur.archlinux.org", "github.com", "objects.githubusercontent.com"]
+allowed_hosts = ["aur.archlinux.org", "ftp.gnu.org"]
 ```
 
 Or use `mode = "any"` with `ask_unlisted = true` to decide for each download.

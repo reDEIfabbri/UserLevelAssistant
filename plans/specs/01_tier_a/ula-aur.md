@@ -68,6 +68,7 @@ What remains: a malicious package can build a malicious archive. Only the operat
 | The same package leaves processes in their own sessions | Ended; the build is reported at once |
 | The helper killed during a build | No process left |
 | A snapshot written by `ula` | Not accepted |
+| A complete task with a scripted model: fetch, plan, fetch the source, read the `PKGBUILD`, build, approval, install | `hello` installed after the approval |
 
 Not checked: large builds. Compiling something like a browser exceeds the time and memory limits.
 
