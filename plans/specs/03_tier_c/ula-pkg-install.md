@@ -39,7 +39,7 @@ ula-pkg-install install [--dry-run] -- <pkg1> [<pkg2> ...]   # at most 64 packag
 | Result | Exit |
 | :--- | :--- |
 | `PKG_CHECK`, `PKG_PLAN` (sizes, free space, index age), `PKG_ALL`: can be installed | `0` |
-| `PKG_UNAVAILABLE`, `PKG_BLOCKED` (dependencies), `PKG_NO_SPACE` | `1` |
+| `PKG_UNAVAILABLE`, `PKG_BLOCKED` (dependencies, or pending upgrades on Arch), `PKG_NO_SPACE` | `1` |
 | A source without a verified signature (pacman: `Validated By` without a signature; apt: a source marked `trusted=yes`), or removal of an essential package | `3` |
 | No package manager or no index yet | `4` |
 
@@ -48,7 +48,7 @@ ula-pkg-install install [--dry-run] -- <pkg1> [<pkg2> ...]   # at most 64 packag
 ## 5. Hardcoded Safety Denylists & Boundaries
 
 - **Mandatory Dry-Run Cascade Guard**: Internally runs `apt-get -s install ...` (Debian/Ubuntu) or `pacman -Sp` + dependency solver check (Arch) before installing, and **aborts (exit `3`)** if the plan proposes removing any essential package (`systemd`, active `linux-image-$(uname -r)` / `linux`, `sudo`, `openssh-server`, `network-manager`, `nftables`, `libc6`/`glibc`).
-- **No Partial Upgrades on Arch**: Blocks `pacman -Sy <pkg>` without full `-Syu` synchronization to prevent shared-library breakage.
+- **No Partial Upgrades on Arch**: `update` first fetches the index into `/var/cache/ula/pacman-db` (as `checkupdates` does). If an installed package is then outdated, it reports `PKG_BLOCKED` (exit `1`) and leaves the system's index alone, so later installs still match the installed libraries. `check` and `install` refuse in the same way while `pacman -Qu` lists upgrades. Packages held back with `IgnorePkg` do not count. Only the operator runs `pacman -Syu`.
 - **Flag Injection Block**: Rejects `-o APT::Update::Pre-Invoke=...`, `--force-*` overrides outside safe `-o Dpkg::Options::=--force-confdef --force-confold`.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
