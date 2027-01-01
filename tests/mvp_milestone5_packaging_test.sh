@@ -28,6 +28,14 @@ else
     fail "version" "$V"
 fi
 
+# The owner of a file in the workspace tells whether ulad downloaded it.
+OWN="$(sh "$ROOT_DIR/scripts/install.sh" --dry-run | grep -E 'chown' | grep -E '/var/lib/ula( |$)|/var/lib/ula/workspace' || true)"
+if [[ "$OWN" == *"/var/lib/ula -path /var/lib/ula/workspace -prune "* ]] && ! grep -qE 'chown.* -R.*/var/lib/ula(/workspace)?( |$)' <<<"$OWN"; then
+    pass "installing again keeps the owners of the files in the workspace"
+else
+    fail "owners in the workspace" "$OWN"
+fi
+
 if pkgbuild package; then :; else fail "package()" "failed"; fi
 P="$WORK_DIR/arch/pkg"
 sh "$ROOT_DIR/scripts/install.sh" --destdir "$WORK_DIR/arch/staged" >/dev/null

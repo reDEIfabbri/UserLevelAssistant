@@ -250,6 +250,8 @@ func (c *checker) files() {
 	}
 	docs := dir("/var/lib/ula/docs-offline", 0o700, "ulad", "ula-net")
 	docs.optional = true // created with the first page
+	downloads := dir("/var/lib/ula/workspace/downloads", 0o755, "ulad", "ula-net")
+	downloads.optional = true // created with the first ula-fetch, which fails if ulad does not own it
 	for _, w := range []want{
 		x("/usr/local/sbin/ulad"), x("/usr/local/sbin/ula-worker"), x("/usr/local/sbin/ula-tierc-broker"), x("/usr/local/bin/ula"),
 		dir("/etc/ula", 0o755, "root", "root"), etc("/etc/ula/config.toml"), etc("/etc/ula/i3.conf"),
@@ -259,6 +261,7 @@ func (c *checker) files() {
 		docs,
 		dir("/var/lib/ula/config-history.git", 0o700, "root", "root"),
 		dir("/var/lib/ula/workspace", 0o770, "ula", "ula-net"),
+		downloads,
 		dir("/var/lib/ula-net", 0o700, "ulad", "ula-net"),
 		dir("/var/cache/ula/pkg-local", 0o711, "root", "root"),
 		dir("/var/cache/ula/fw-stage", 0o711, "root", "root"),
