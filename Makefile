@@ -62,7 +62,7 @@ TIER_C_BINS := \
 
 ALL_HELPERS := $(TIER_A_BINS) $(TIER_B_BINS) $(TIER_C_BINS)
 
-.PHONY: deb arch all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 test-mvp check-portable lint test-race test-sanitize sync watch watch-test docker-up docker-watch clean man man-check docs docs-serve dashboard dashboard-check
+.PHONY: deb iso-debian arch all build-helpers build-go test-milestone1 test-milestone2 test-security test-poc test-mvp-m1 test-mvp check-portable lint test-race test-sanitize sync watch watch-test docker-up docker-watch clean man man-check docs docs-serve dashboard dashboard-check
 
 all: build-helpers build-go
 
@@ -145,6 +145,10 @@ check-portable:
 # with: build on the oldest system that should run it.
 deb: build-helpers build-go
 	sh ./packaging/debian/build-deb.sh "$(ULA_VERSION)"
+
+# build/iso/ula-rescue_<version>_amd64.iso. Needs Debian, root and live-build.
+iso-debian: deb
+	sudo sh ./deploy/iso/debian-live/build.sh "$$(ls -t build/ula_*_amd64.deb | head -n 1)" build/iso
 
 # build/ula-<version>-1-<arch>.pkg.tar.zst, from the last commit. Needs makepkg.
 # SRCDEST is new each time: makepkg's cached clone would stay on an old commit.

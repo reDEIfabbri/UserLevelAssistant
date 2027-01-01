@@ -1,0 +1,19 @@
+
+ULA rescue system. It has not changed the disks of this computer.
+Everything you set up here is gone after a restart.
+
+  Keyboard:    sudo loadkeys hu           (or de, fr, ...)
+  Network:     nmtui                      (cable works by itself)
+  AI model:    ula secret set openrouter_api_key
+               ula pref set backend openrouter
+                                          (or openai, gemini; see: man ulad)
+  Check ULA:   sudo ula doctor
+  Ask:         ula ask "Why does the disk in this computer not boot?"
+  Approve:     ula status, then ula approve TASK-ID
+
+To copy a broken disk, first mount a large empty one:
+               sudo mkdir -p /var/lib/ula-recover
+               sudo mount /dev/sdX1 /var/lib/ula-recover
+
+Switch off:    sudo poweroff
+

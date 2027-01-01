@@ -70,7 +70,7 @@ UNDO file with every overwritten block in /var/lib/ula-fsck (free_mib=16201)
 
 - ext: everything the repair overwrites is saved in `/var/lib/ula-fsck`. The result shows the `e2undo` command that puts it back.
 - XFS and FAT: a full copy is saved if the file system is at most 2 GiB. Above that there is no undo, and the request says so.
-- A disk that reports it is failing is not repaired. The running system's own disk needs a rescue system.
+- A disk that reports it is failing is not repaired. The running system's own disk needs a rescue system, such as the [rescue image](../getting-started/rescue-image.md).
 - A repair is not stopped half way. If it takes longer than 14 minutes, it goes on in the background. Do not restart ULA or the computer until `ula-fsck check` no longer reports `FSCK_BUSY`.
 
 If the start of an ext file system is destroyed, the assistant can use one of its backup copies. The request then has a `WARN` line. Approve it only if you know that the disk really had an ext file system: such a copy can be left over from an earlier format.
@@ -106,7 +106,7 @@ WARN the disk reports that it is failing, and every read can make it worse. For 
 - **The assistant sees only numbers,** such as how many pictures were found. Look at the files yourself, as root, in `/var/lib/ula-recover/<name>/files-<time>/`. Names, folders and dates are lost, and some files may be damaged.
 - ULA never deletes the copies, not even when you uninstall it with `--purge`. They hold everything from that disk: delete them when you no longer need them.
 
-The running system's own disk needs a rescue system. SSDs usually return nothing for files that were deleted.
+The running system's own disk needs a rescue system, such as the [rescue image](../getting-started/rescue-image.md). SSDs usually return nothing for files that were deleted.
 
 ## Loading and unloading drivers
 

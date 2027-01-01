@@ -1,0 +1,45 @@
+#!/bin/sh
+# Runs in the image after all packages are installed and after live-build's own
+# clean-up (8040 deletes mdadm.conf).
+set -eu
+
+# The person at the computer. No password, so that UID ula cannot become this
+# user with su: Debian Live's own user has the known password "live".
+useradd --create-home --shell /bin/bash --comment "ULA rescue" --groups ula-operator rescue
+passwd --lock rescue
+passwd --lock root
+chmod 0440 /etc/sudoers.d/rescue
+visudo -cq
+
+# Leave the disks of the computer alone: start no RAID array (this also goes
+# into the initramfs; the LVM part is in /etc/lvm/lvmlocal.conf).
+mkdir -p /etc/mdadm
+echo "AUTO -all" > /etc/mdadm/mdadm.conf
+# These start background work on disks, or move the crash records that the
+# firmware keeps into RAM, where they would be lost.
+systemctl mask mdcheck_start.timer mdcheck_continue.timer mdmonitor-oneshot.timer \
+    mdmonitor.service e2scrub_all.timer e2scrub_reap.service fstrim.timer \
+    xfs_scrub_all.timer smartmontools.service systemd-pstore.service
+# Nothing should go to the internet or use the processor on its own.
+systemctl mask apt-daily.timer apt-daily-upgrade.timer lynis.timer man-db.timer
+# Would delay ULA for a minute when there is no network.
+systemctl disable NetworkManager-wait-online.service
+systemctl enable ula-rescue-acl.service
+
+# squashfs keeps capabilities, but not ACLs. Save those that the ULA package
+# set; ula-rescue-acl.service puts them back.
+mkdir -p /usr/lib/ula-rescue
+(cd / && getfacl --recursive --skip-base usr/local/libexec/ula) > /usr/lib/ula-rescue/acl
+grep -q '^user:ula:' /usr/lib/ula-rescue/acl
+
+# Nothing secret or unique may be the same in every copy of the image.
+for f in /var/lib/ula/secrets.vault /etc/machine-id /var/lib/dbus/machine-id; do
+    if [ -s "$f" ] && [ ! -L "$f" ]; then echo "ERROR: $f is not empty" >&2; exit 1; fi
+done
+if [ -n "$(find /etc/ssh /var/lib/ula /var/lib/ula-net /run -name '*.token' -o -name 'ssh_host_*' -o -name '*.key')" ]; then
+    echo "ERROR: a token or key is in the image" >&2
+    exit 1
+fi
+if command -v sshd >/dev/null; then echo "ERROR: the image must not have an SSH server" >&2; exit 1; fi
+
+update-initramfs -u -k all

@@ -17,15 +17,36 @@
   6. Enable and start `ula-worker.slice`, `ula-worker.service` (which owns `ula-x11-session` `:99` under `/run/ula/x11`), `/etc/tmpfiles.d/ula.conf`, and `ulad.service`, then compile initial `hw_static.kv` & `os_state.kv`.
 - **Windows (`install.ps1`) & macOS (`install-macos.sh`)**: Provisions hidden/local `ula` user, installs `ulad` & `ulad-svc.exe` / `launchd` XPC helpers, initializes DPAPI/Keychain vault, configures Mode W1/W2/M1/M2 virtual display, and installs WFP/PF egress rules.
 
-## 2. Deliverable #2 — Prepackaged Linux Live / Install ISOs (`archiso` & `live-build`)
+## 2. Deliverable #2 — Bootable Rescue Images
 
-- **Profiles**:
-  - `deploy/iso/archiso/` — Minimal Arch Linux Live/Install ISO (`i686` / `x86_64`).
-  - `deploy/iso/debian-live/` — Debian `live-build` ISO (`amd64` / `i386` for legacy DDR2/DDR3/BIOS systems).
-- **Prepackaged Contents**:
-  - Full UNIX toolbelt (`ulad` / `ula-worker` / `ula-tierc-broker` / `ula` + all Tier A/B/C helpers) pre-installed and active on boot.
-  - Offline kernel headers, DKMS toolchain (`gcc`, `make`, `dkms`, `linux-headers`), `linux-firmware` blobs, and offline snapshots of `man-pages`, Arch Wiki (`arch-wiki-docs`), and Debian Wiki caches so `ula` can diagnose hardware and repair drivers even **without an internet connection**.
-  - Optional local quantized LLM sidecar (`llama-server` + small 1.5B–3B GGUF model) or auto-discovery of a LAN inference server (`local_lan`), plus `127.0.0.1:8420` Web UI & `:5900` VNC / `/stream.ts` available from first boot.
+| Profile | Status |
+| :--- | :--- |
+| `deploy/iso/debian-live/`: Debian 13, `amd64`, BIOS, UEFI and Secure Boot (`live-build`) | Built by `make iso-debian`, tested with `boot-test.py` |
+| `deploy/iso/archiso/`: Arch Linux, `x86_64` | Planned |
+| `i386` images | Open: Debian 13 has no `i386` kernel any more |
+
+Nothing is published: a release is the operator's decision. User guide: [rescue-image.md](../../../docs/getting-started/rescue-image.md).
+
+### 2.1 Security decisions
+
+| Question | Decision | Reason |
+| :--- | :--- | :--- |
+| Who is the operator? | Whoever sits at the computer: every console logs in as `rescue`, in `ula-operator`, with `sudo` without a password | They could read and change the disks with any other stick anyway |
+| Passwords | `rescue` and `root` are locked. Debian Live's own user with the known password `live` is not created | `UID ula` could otherwise use `su` to become the operator, and then root |
+| Network | No SSH server; Web UI and VNC on loopback, as in every installation | No password protects the image |
+| Disks at boot | Not written to, not mounted, no swap, no RAID or LVM start, no background checks. Crash records stay in the firmware (`systemd-pstore` is masked) | The disk may be failing, or be evidence |
+| Looking for the boot medium | Only ISO 9660 is mounted (`9999-ula-media.sh`) | `live-boot` tries every file system on every disk, and a read-only mount replays the journal, which writes |
+| Repairs and copies | The same helpers, approval rules and defaults (`tier_c_all`) as an installation | A rescue system is no reason to ask less |
+| Secrets | None in the image: the build stops if it finds a key, token, machine ID or vault entry. At run time they exist only in RAM | Every copy of the image is the same |
+| Persistence | None | A vault on a stick would need encryption and a passphrase first |
+
+squashfs does not store ACLs. The build saves those that the package set, and `ula-rescue-acl.service` restores them before ULA starts, so the rules stay in `scripts/install.sh` alone.
+
+### 2.2 Not in the image
+
+- Kernel headers, DKMS and offline wiki snapshots: ULA cannot repair an installed system from outside yet (no helper works on a mounted root), and packages would only be installed in RAM.
+- A local LLM: too large for the default image. `local_lan` finds a model server on the network.
+- A desktop with a browser for the operator.
 
 ## 3. Deliverable #3 — Container Image (`Dockerfile`, `docker-compose.yml` & Auto-Rebuild Watcher)
 
@@ -37,5 +58,5 @@
 ## 4. Verification Checklist
 
 1. Fresh Debian 12/Kali and Arch VM `install.sh` smoke test (`ula status`, `vlc http://<ip>:8420/stream.ts`, `visudo -c`, `getcap /usr/local/libexec/ula/*`).
-2. ISO boot verification in QEMU (`-m 512M` legacy BIOS and UEFI) confirming `Xvfb :99`, `ulad`, and offline `ula-doc` work with zero network attached.
+2. `deploy/iso/debian-live/boot-test.py IMAGE WORK-DIR` boots the image in QEMU without a network, next to disks with an unclean file system, swap, RAID and LVM. ULA and `ula doctor` must pass, and the disks must be unchanged byte for byte. BIOS, UEFI and Secure Boot start from the boot menu.
 3. `docker compose up` health check verifying Web UI `:8420` and `/stream.ts` render `:99` with `-draw_mouse 1`.

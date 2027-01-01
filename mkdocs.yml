@@ -53,6 +53,7 @@ nav:
       - Installation: getting-started/installation.md
       - A test VM: getting-started/test-vm.md
       - Your first task: getting-started/first-task.md
+      - Rescue image: getting-started/rescue-image.md
   - Guide:
       - Secrets: guide/secrets.md
       - Approvals and rollback: guide/approvals-and-rollback.md
