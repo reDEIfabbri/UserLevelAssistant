@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -51,6 +52,9 @@ func TestQuery(t *testing.T) {
 			num = n
 		}
 	}
+	if num == 0 { // never :0, which is the desktop of whoever runs this
+		t.Fatal("no free display from :80 to :98; remove old /tmp/.X11-unix/X* and /tmp/.X*-lock files")
+	}
 	display, auth := ":"+strconv.Itoa(num), filepath.Join(t.TempDir(), "xauth")
 	if out, err := exec.Command("xauth", "-q", "-f", auth, "add", display, ".", strings.Repeat("5a", 16)).CombinedOutput(); err != nil {
 		t.Fatalf("xauth: %v %s", err, out)
@@ -60,7 +64,8 @@ func TestQuery(t *testing.T) {
 	if err := srv.Start(); err != nil {
 		t.Skip(err)
 	}
-	defer func() { _ = srv.Process.Kill(); _ = srv.Wait() }()
+	// Not Kill: the server must remove its socket and lock file.
+	defer func() { _ = srv.Process.Signal(syscall.SIGTERM); _ = srv.Wait() }()
 
 	var a Access
 	err := os.ErrNotExist
