@@ -80,3 +80,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T68 | done | laptop 00e8802 | packaging | arch-vm | - | Installing again (install.sh, packages) gives workspace/downloads to ula, so every later ula-fetch fails until the folder is removed |
 | T69 | open | - | security | operator | - | ula-fetch cannot download GitHub releases: the redirect carries GitHub's own short-lived token, which the DLP patterns refuse. Check redirects only for stored secrets? |
 | T70 | open | - | daemon | - | - | The model chosen with `ula pref set backend` or in the Web UI is not used again after `ulad` restarts: save its URL and model too, and load them. Never send prompts to another host than the one that was chosen |
+| T71 | open | - | daemon | - | - | The built-in OpenRouter models no longer exist (`anthropic/claude-3.7-sonnet` and both `:free` ones): use current ones, and add a check that compares the built-in models with the public model list |
