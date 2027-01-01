@@ -33,6 +33,8 @@ int main(int argc, char **argv) {
     expect("apt sizes", sum_field(show, "Size: ", 1) == 1167900 && sum_field(show, "Installed-Size: ", 1024) == 4323 * 1024);
     long long sz = sum_pacman_size("Download Size   : 1.50 KiB\nInstalled Size  : 2.00 MiB\nDownload Size   : 512.00 B\n", "Download Size");
     expect("pacman sizes", sz == 2048);
+    expect("nothing outdated", count_outdated("") == 0);
+    expect("outdated, without held packages", count_outdated("a 1-1 -> 1-2\nlinux 6.1-1 -> 6.2-1 [ignored]\nb 2-1 -> 3-1") == 2);
     char v[64];
     expect("policy field", field("x:\n  Installed: (none)\n  Candidate: 1.2-3\n", "Candidate", v, sizeof(v)) && strcmp(v, "1.2-3") == 0);
 

@@ -225,6 +225,62 @@ static int unavailable(const char *pkg) {
     return ULA_EXIT_ERR;
 }
 
+/* ---- Arch: no partial upgrades ------------------------------------------
+ * A package from a newer index can need newer libraries than the installed
+ * ones, and pacman does not notice. So the system's index only moves when
+ * nothing is outdated, and nothing is installed while upgrades are pending. */
+
+#define PACMAN_PRIVATE_DB "/var/cache/ula/pacman-db"
+
+/* Counts the lines of "pacman -Qu". Packages the operator holds back
+ * ("[ignored]") do not count. */
+static int count_outdated(const char *text) {
+    int n = 0;
+    for (const char *l = text; *l; ) {
+        size_t len = strcspn(l, "\n");
+        if (memmem(l, len, " -> ", 4) && !memmem(l, len, " [", 2)) n++;
+        l += len + (l[len] == '\n');
+    }
+    return n;
+}
+
+static int pacman_outdated(const char *dbpath) {
+    setenv("LC_ALL", "C", 1);
+    char *a[] = { "/usr/bin/pacman", "-Qu", "--dbpath", (char *)dbpath, NULL };
+    /* Exit 1 without output: nothing is outdated. */
+    return query(a) == 0 ? count_outdated(big) : 0;
+}
+
+static int refuse_partial_upgrade(int outdated, const char *effect) {
+    printf("PKG_BLOCKED %d installed packages are outdated, and Arch does not support partial upgrades. %s\n"
+           "NOTE only the operator can upgrade the system: sudo pacman -Syu. Ask for it, or make another plan\n", outdated, effect);
+    return ULA_EXIT_ERR;
+}
+
+/* Fetches the index into a private folder first (as checkupdates does), and
+ * into the system's only if that leaves nothing outdated. */
+static int update_pacman(void) {
+    if ((mkdir(PACMAN_PRIVATE_DB, 0755) != 0 && errno != EEXIST) || chmod(PACMAN_PRIVATE_DB, 0755) != 0 ||
+        (symlink("/var/lib/pacman/local", PACMAN_PRIVATE_DB "/local") != 0 && errno != EEXIST)) {
+        perror(PACMAN_PRIVATE_DB);
+        return ULA_EXIT_ERR;
+    }
+    char *a[] = { "/usr/bin/pacman", "-Sy", "--noconfirm", "--dbpath", PACMAN_PRIVATE_DB, "--logfile", "/dev/null", NULL };
+    int rc = ula_exec_status(a[0], a);
+    if (rc == 0) {
+        int outdated = pacman_outdated(PACMAN_PRIVATE_DB);
+        if (outdated > 0) return refuse_partial_upgrade(outdated, "The package index was left as it is.");
+        char *s[] = { "/usr/bin/pacman", "-Sy", "--noconfirm", NULL };
+        rc = ula_exec_status(s[0], s);
+    }
+    if (rc != 0) {
+        fprintf(stderr, "package index update failed rc=%d\n", rc);
+        return ULA_EXIT_ERR;
+    }
+    printf("PKG_OK action=update manager=pacman dry_run=false\n");
+    return ULA_EXIT_OK;
+}
+
 static int check_packages(const char *const *pkgs, int n) {
     setenv("LC_ALL", "C", 1);
     int mgr = detect_pkg_mgr();
@@ -258,6 +314,10 @@ static int check_packages(const char *const *pkgs, int n) {
             int there = query(q) == 0;
             printf("PKG_CHECK manager=pacman package=%s version=%s source=%s installed=%s\n", pkgs[i], ver, src, there ? "yes" : "no");
         }
+    }
+    if (mgr == 2) {
+        int outdated = pacman_outdated("/var/lib/pacman");
+        if (outdated > 0) return refuse_partial_upgrade(outdated, "Nothing can be installed until then.");
     }
     fflush(stdout);
 
@@ -400,21 +460,20 @@ int main(int argc, char **argv) {
         if (mgr == 0) return ULA_EXIT_UNAVAIL;
         force_noninteractive_env();
 
-        int rc = -1;
-        if (mgr == 1) {
-            /* Error-Mode=any: apt otherwise exits 0 when index downloads fail
-             * (e.g. refused by the fetch proxy); older apt ignores the option. */
-            char *uargs[] = { "/usr/bin/apt-get", "update", "-q", "-o", "APT::Update::Error-Mode=any", NULL };
-            rc = ula_exec_status("/usr/bin/apt-get", uargs);
-        } else {
-            char *uargs[] = { "/usr/bin/pacman", "-Sy", "--noconfirm", NULL };
-            rc = ula_exec_status("/usr/bin/pacman", uargs);
+        if (mgr == 2) {
+            int urc = update_pacman();
+            return fflush(stdout) == 0 ? urc : ULA_EXIT_ERR;
         }
+
+        /* Error-Mode=any: apt otherwise exits 0 when index downloads fail
+         * (e.g. refused by the fetch proxy); older apt ignores the option. */
+        char *uargs[] = { "/usr/bin/apt-get", "update", "-q", "-o", "APT::Update::Error-Mode=any", NULL };
+        int rc = ula_exec_status("/usr/bin/apt-get", uargs);
         if (rc != 0) {
             fprintf(stderr, "package index update failed rc=%d\n", rc);
             return ULA_EXIT_ERR;
         }
-        printf("PKG_OK action=update manager=%s dry_run=false\n", mgr == 1 ? "apt" : "pacman");
+        printf("PKG_OK action=update manager=apt dry_run=false\n");
         return ULA_EXIT_OK;
     }
 
@@ -538,6 +597,12 @@ int main(int argc, char **argv) {
         return ULA_EXIT_OK;
     }
 
+    int outdated = pacman_outdated("/var/lib/pacman");
+    if (outdated > 0) {
+        int orc = refuse_partial_upgrade(outdated, "Nothing was installed.");
+        return fflush(stdout) == 0 ? orc : ULA_EXIT_ERR;
+    }
+
     /* Mandatory pacman -Sp dry-run resolution & cascade check prior to -S */
     char *pdry_args[76];
     int pdk = 0;
@@ -570,7 +635,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < pkg_count; i++) pdl_args[pdlk++] = (char *)pkgs[i];
     pdl_args[pdlk] = NULL;
     if (ula_exec_status("/usr/bin/pacman", pdl_args) != 0) {
-        fprintf(stderr, "package download failed\n");
+        fprintf(stderr, "package download failed. If the mirrors no longer have this version: run ula-pkg-install update\n");
         return ULA_EXIT_ERR;
     }
 

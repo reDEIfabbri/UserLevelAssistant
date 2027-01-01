@@ -53,6 +53,8 @@ PKG_ALL libinih1=59-1 xfsprogs=6.13.0-2
 
 `disk` is an upper limit; for upgrades, the space of the old version is not subtracted.
 
+On Arch Linux, a new package can break programs when the rest of the system is older. So while upgrades are pending, the assistant gets `PKG_BLOCKED` and installs nothing. It cannot upgrade the system itself: run `sudo pacman -Syu`, then let it try again. Packages you hold back with `IgnorePkg` do not count.
+
 ## Repairing file systems
 
 The assistant can check an unmounted ext, XFS, FAT or Btrfs file system without asking: that changes nothing. A repair (ext, XFS and FAT) always asks. The request names the file system by its UUID and says whether the repair can be undone:

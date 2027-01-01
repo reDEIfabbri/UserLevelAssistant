@@ -403,7 +403,7 @@ A platform's privileged part may start only when its rows in §4 have no open **
 | G5 sandbox | Capsicum / pledge fail-closed test | Seatbelt fail-closed or no privileged helpers | no privileges on `ula` token; `ula-tierb-svc` verbs |
 | G6 docs | §5 contradictions fixed for the platform | same | same |
 
-**Order:** BSD first. It reuses the broker, X11 stack and POSIX helpers, and forces the §6 refactors. macOS second. Windows last: it needs a new IPC transport, service broker, display mode and egress backend.
+**Order:** BSD first. It reuses the broker, X11 stack and POSIX helpers, and forces the §6 refactors. macOS second. Windows last: it needs a new IPC transport, service broker, display mode and egress backend. It is tested on a real Windows installation, not in a VM (operator, 2027-01-01); ask the operator before each test there.
 
 ## 8. Owner decisions
 
