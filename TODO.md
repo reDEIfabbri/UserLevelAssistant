@@ -39,7 +39,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T27 | open | - | packaging | arch-vm | - | AUR: fetch PKGBUILD sources with `ula-fetch`, build offline as `ula`, hand over to `ula-pkg-local` |
 | T28 | done | laptop 33baab8 | packaging | vm | T03 | Debian `.deb` |
 | T29 | done | laptop 28b890a | packaging | arch-vm | T03 | Arch `PKGBUILD` |
-| T30 | open | - | packaging | vm | T28 T29 | Bootable rescue images |
+| T30 | doing | desk 2027-01-01 | packaging | vm | T28 T29 | Bootable rescue images |
 | T31 | done | desk db34881 | dashboard | - | - | Text field for the denial reason (`reason` in `POST /api/approve`, feature `deny_reason`): post the contract in the ula-dashboard `docs/SYNC_PLAN.md` |
 | T32 | done | desk 4c1a5ed | docs | - | - | Shorter `ARCHITECTURE.md`; it repeats the specs |
 | T33 | open | - | docs | - | - | Replace Material for MkDocs before its end of life (2027-05-05), e.g. with Zensical |
