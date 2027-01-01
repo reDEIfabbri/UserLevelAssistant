@@ -424,13 +424,20 @@ set_permissions() {
         [ ! -x "$LIBEXEC/ula-journal" ] || { ! getent group systemd-journal >/dev/null 2>&1 || chgrp systemd-journal "$LIBEXEC/ula-journal"; chmod 2750 "$LIBEXEC/ula-journal"; setfacl -m u:ula:rx "$LIBEXEC/ula-journal" || true; }
     fi
 
-    run_cmd chown -R ulad:ula-net /var/lib/ula /var/lib/ula-net
+    # Not the files in the workspace: their owner tells what ulad downloaded and
+    # what the AI wrote. ula-fetch can only save to a folder that ulad owns; the
+    # AI may have put a link there instead.
+    run_cmd find /var/lib/ula -path /var/lib/ula/workspace -prune -o -execdir chown -h ulad:ula-net '{}' +
+    run_cmd chown -R ulad:ula-net /var/lib/ula-net
     run_cmd chmod 0755 /var/lib/ula
     run_cmd chmod 0700 /var/lib/ula-net
     run_cmd mkdir -p /var/lib/ula/config-history.git
     run_cmd chown root:root /var/lib/ula/config-history.git
     run_cmd chmod 0700 /var/lib/ula/config-history.git
-    run_cmd chown -R ula:ula-net /var/lib/ula/workspace
+    run_cmd chown -h ula:ula-net /var/lib/ula/workspace
+    if [ -d /var/lib/ula/workspace/downloads ] && [ ! -L /var/lib/ula/workspace/downloads ]; then
+        run_cmd chown -h ulad:ula-net /var/lib/ula/workspace/downloads
+    fi
     # ula-pkg-local / ula-fw-install copy a file here (root-owned) before
     # hashing and installing it, so the AI cannot swap it after approval.
     run_cmd mkdir -p /var/cache/ula/pkg-local /var/cache/ula/fw-stage
