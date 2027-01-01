@@ -75,7 +75,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T63 | open | - | packaging | vm | T62 | Rescue image: export the settings of a running system to an encrypted profile, and import one |
 | T64 | open | - | daemon | - | - | Optional prompt history for audits: keep the complete scrubbed prompts and model answers of each task, off by default, with a retention time; include them in `ula export`. Spec first |
 | T65 | open | - | packaging | vm | T30 | Rescue image: optional dashboard on the computer itself (a browser without a desktop, started by the operator). Measure size and memory first |
-| T66 | doing | desk 2027-01-01 | daemon | - | - | `ulad` renews OAuth access tokens with the stored refresh token: `RefreshAccessToken` is never called, so an `ula auth login` session ends when its first token expires |
+| T66 | review | desk 2027-01-01 | daemon | - | - | `ulad` renews OAuth access tokens with the stored refresh token: `RefreshAccessToken` is never called, so an `ula auth login` session ends when its first token expires |
 | T67 | open | - | daemon | - | - | Guided login for AI subscriptions: start the login of the official CLI (`agy`, `claude`, `codex`) as `ulad` with its own home directory, instead of copying login folders. Check the terms of each provider first; spec first |
 | T68 | done | laptop 00e8802 | packaging | arch-vm | - | Installing again (install.sh, packages) gives workspace/downloads to ula, so every later ula-fetch fails until the folder is removed |
 | T69 | open | - | security | operator | - | ula-fetch cannot download GitHub releases: the redirect carries GitHub's own short-lived token, which the DLP patterns refuse. Check redirects only for stored secrets? |
