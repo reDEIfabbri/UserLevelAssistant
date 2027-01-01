@@ -2969,7 +2969,7 @@ func helperTimeoutSec(toolBase string, args []string) int {
 		return 30
 	}
 	switch toolBase { // slow, and they stop at least 20 s earlier themselves
-	case "ula-pkg-verify":
+	case "ula-pkg-verify", "ula-aur":
 		return 600
 	case "ula-sec-audit", "ula-stress":
 		return 300

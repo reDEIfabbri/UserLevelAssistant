@@ -14,7 +14,7 @@
 
 ## 2. Purpose & Single Responsibility
 
-Installs one package archive that `UID ula` built without privileges (a DKMS `.deb`, an AUR `.pkg.tar.zst`), after showing the operator what it contains. The AI builds as `ula` (`makepkg` without `-s`/`-i`, `dpkg-buildpackage -b -uc`, ...), installs any build or runtime dependencies from the repositories with `ula-pkg-install`, then calls `ula-pkg-local inspect` and `ula-pkg-local install`.
+Installs one package archive that `UID ula` built without privileges (a DKMS `.deb`, an AUR `.pkg.tar.zst`), after showing the operator what it contains. The AI builds as `ula` ([`ula-aur`](../01_tier_a/ula-aur.md) for the AUR, `dpkg-buildpackage -b -uc`, ...), installs any build or runtime dependencies from the repositories with `ula-pkg-install`, then calls `ula-pkg-local inspect` and `ula-pkg-local install`.
 
 An earlier draft had a `PACMAN=` shim so that `makepkg -si` could install as `ula`. It is dropped: the shim would have been a second way into root package installs, and splitting "dependencies from repos" (`ula-pkg-install`) from "this one archive" (`ula-pkg-local`) keeps each approval about one thing.
 

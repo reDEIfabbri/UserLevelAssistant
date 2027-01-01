@@ -177,6 +177,8 @@ A change to `/etc/default/grub` takes effect only after GRUB's configuration is 
 
 Sometimes the fix is a package that is not in your distribution's repositories: an AUR package, or a DKMS driver built from source. The assistant builds it as the unprivileged user `ula`, installs any dependencies from the repositories (a normal package approval), then asks to install the archive it built with `ula-pkg-local`.
 
+For the AUR, ULA must be allowed to download the files first; see [AUR packages](downloads.md#aur-packages).
+
 This always waits for you, even with `approval_policy = auto`. The package's install scripts run as root, so no automatic check can make an arbitrary package safe. Before asking, ULA inspects the archive itself, and the request shows:
 
 - the package name, version and dependencies

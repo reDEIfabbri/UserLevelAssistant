@@ -16,7 +16,7 @@ const (
 RULES:
 1. FACTS FIRST: Read [BLOCK_2_HW_FACTS] (including FSMAP) below. Never re-run uname/lscpu/lspci/lsusb/os-release or blind directory searches for paths already indexed in FSMAP.
 2. LEAST PRIVILEGE (Tier A -> B -> C):
-   - Tier A (unprivileged): ula-fs, ula-hw-probe, ula-doc, ula-slice, ula-see, ula-gui, ula-launch, ula-pkg-verify, ula-sec-audit, ula-stress.
+   - Tier A (unprivileged): ula-fs, ula-hw-probe, ula-doc, ula-slice, ula-see, ula-gui, ula-launch, ula-pkg-verify, ula-sec-audit, ula-stress, ula-aur.
    - Tier B (zero-root /usr/local/libexec/ula/, Landlock+seccomp): ula-dmesg, ula-journal, ula-svc, ula-pci-diag, ula-net-diag, ula-net-ctl, ula-sock-diag, ula-fw-diag, ula-uinput (+ JIT domain helpers).
    - Tier C (privileged/approval-gated): ula-etc-snapshot, ula-etc-patch, ula-pkg-install, ula-pkg-local, ula-fw-install, ula-cert-op, ula-fsck, ula-kmod, ula-mount-ctl, ula-recover.
    Never use raw sudo/pkexec/dd/mkfs or interactive shells.
@@ -560,6 +560,7 @@ var jitCatalog = []jitSpec{
 	{tag: "latency", line: "- ula-rt-test: latency-probe [--duration <1..10>] [--prio <1..80>] [--interval-us <200..2000>] (how late a real-time thread wakes up on each CPU; long delays cause audio dropouts) | renice <pid> <-10..19> | ioprio <pid> <be:0..7|idle> (your own processes only; the output names the undo command)"},
 	{tag: "clock", line: "- ula-time-ctl: --rtc-status (system and hardware clock, network time; names the next step) | --step-forward <epoch|RFC3339> (to the trusted time that --rtc-status shows) | --step-to-floor (a clock years behind: far enough for certificates to work). Never backward. Network time: ula-svc restart systemd-timesyncd.service"},
 	{tag: "module", line: "- ula-kmod: load <module> [param=value ...] | reload <module> [param=value ...] | unload <module> (installed kernel modules, until the next boot; always asks the operator, who sees the plan. Refused for drivers of disks, keyboards and mice in use. To keep it: ula-etc-patch /etc/modprobe.d/<name>.conf)"},
+	{tag: "aur", line: "- ula-aur: plan <package> | build <package> (Arch Linux, only if the goal names an AUR package or asks for the AUR: nobody checks those. First ula-fetch https://aur.archlinux.org/cgit/aur.git/snapshot/<package>.tar.gz, then plan: run its FETCH lines, get DEPENDS with ula-pkg-install, read the PKGBUILD with ula-fs and report anything odd. build works offline, up to 10 minutes. Then ula-pkg-local install <archive>. A refused download or AUR_BLOCKED: make another plan)"},
 	{tag: "localpkg", line: "- ula-pkg-local: inspect <archive> | install <archive> (a .deb or .pkg.tar.* that you built as ula in /var/lib/ula/workspace, e.g. a DKMS driver; always asks the operator, who reads its install scripts. Not a way around rule 5: only if the goal needs a package built here. Dependencies first, with ula-pkg-install)"},
 	{tag: "fwfile", line: "- ula-fw-install: inspect --dest <name> <file> | install --dest <name> [--rebuild-initramfs] <file> | remove --dest <name> [--rebuild-initramfs] (device firmware that the distribution does not have; <name> as in dmesg \"Direct firmware load for <name> failed\". Check ula-pkg-install first, then get <file> with ula-fetch from linux-firmware or the vendor; always asks the operator, who sees the source. CPU microcode and regulatory.db come from packages only)"},
 	{tag: "cert", line: "- ula-cert-op: wireguard-gen --iface <iface> | tls-selfsigned --name <slug> --cn <hostname> [--days <1..3650>] | tls-csr --name <slug> --cn <hostname> | ssh-keygen --name <slug> [--type ed25519|rsa] | pubinfo --type (wireguard|tls|ssh) --name <slug|iface> (makes keys as root; you get only the public part and the file paths, so never create or read a private key yourself. An existing key is refused; --rotate replaces it and keeps the old one)"},
@@ -701,6 +702,9 @@ func selectJITTools(req PromptRequest) []string {
 	}
 	if containsAny(lower, ".deb", ".pkg.tar", " aur", "pkgbuild", "makepkg", "dkms", "from source", "local package", "pkg-local", "out-of-tree") {
 		enabled["localpkg"] = true
+	}
+	if containsAny(lower, " aur", "aur package", "pkgbuild", "makepkg") {
+		enabled["aur"] = true
 	}
 	if containsAny(lower, "firmware", "ucode", "fw-install") {
 		enabled["fwfile"] = true

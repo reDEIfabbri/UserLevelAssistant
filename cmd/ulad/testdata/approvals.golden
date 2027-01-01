@@ -8,6 +8,8 @@ ula-pkg-verify                                     -          -          -
 ula-sec-audit                                      -          -          -
 ula-stress memory                                  -          -          -
 ula-stress cpu                                     -          -          -
+ula-aur plan hello                                 -          -          -
+ula-aur build hello                                -          -          -
 ula-hw-probe --kv                                  -          -          -
 ula-fs write                                       -          -          -
 ula-dmesg                                          -          -          -

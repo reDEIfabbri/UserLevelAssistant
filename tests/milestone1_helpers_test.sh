@@ -45,7 +45,7 @@ assert_exit() {
 
 echo "=== 1. Binary Presence & Non-Empty Check ==="
 HELPERS=(
-    ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit ula-stress
+    ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit ula-stress ula-aur
     ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-input-diag ula-gpu-diag ula-rt-test ula-time-ctl ula-fw-diag ula-journal ula-svc ula-uinput
     ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod ula-mount-ctl ula-recover
 )
@@ -868,6 +868,38 @@ else
 fi
 if ! command -v stress-ng >/dev/null 2>&1; then
     assert_exit 4 "ula-stress cpu: stress-ng is missing" "$ST" cpu
+fi
+
+# ula-aur: a real build of a tiny package, where makepkg exists (Arch Linux).
+AU="$BIN_DIR/ula-aur"
+for args in "" "plan" "fetch hello" "plan hello --syncdeps" "build -S"; do
+    # shellcheck disable=SC2086 # one word per argument
+    assert_exit 2 "ula-aur refuses '$args'" "$AU" $args
+done
+assert_exit 3 "ula-aur refuses a path as a package name" "$AU" plan ../hello
+assert_exit 3 "ula-aur refuses shell characters" "$AU" plan 'hello;id'
+if ! command -v makepkg >/dev/null 2>&1 || ! command -v pacman >/dev/null 2>&1; then
+    assert_exit 4 "ula-aur: no makepkg" "$AU" plan hello
+elif [ "$(id -u)" -ne 0 ] && ! getent passwd ulad >/dev/null && pacman -T base-devel >/dev/null 2>&1; then
+    AW="$TMP_DIR/aurws"; mkdir -p "$AW/downloads" "$TMP_DIR/ula-t"
+    printf 'pkgname=ula-t\npkgver=1\npkgrel=1\narch=(any)\nsource=(x.txt::https://example.invalid/x)\nsha256sums=(%s)\nbuild() { setsid sleep 300 & }\npackage() { install -Dm644 x.txt "$pkgdir/usr/share/ula-t/x"; }\n' \
+        "$(printf x | sha256sum | cut -d' ' -f1)" >"$TMP_DIR/ula-t/PKGBUILD"
+    printf 'pkgbase = ula-t\n\tarch = any\n\tsource = x.txt::https://example.invalid/x\n\npkgname = ula-t\n' >"$TMP_DIR/ula-t/.SRCINFO"
+    tar -C "$TMP_DIR" -czf "$AW/downloads/ula-t.tar.gz" ula-t
+    A1="$(ULA_FS_WRITE_ROOT="$AW" "$AU" build ula-t 2>&1)" && R1=0 || R1=$?
+    printf x >"$AW/downloads/x.txt"
+    A2="$(ULA_FS_WRITE_ROOT="$AW" timeout 120 "$AU" build ula-t 2>&1)" && R2=0 || R2=$?
+    printf y >"$AW/downloads/x.txt"
+    A3="$(ULA_FS_WRITE_ROOT="$AW" timeout 120 "$AU" build ula-t 2>&1)" && R3=0 || R3=$?
+    if [ "$R1" -eq 1 ] && [[ "$A1" == *"FETCH ula-fetch https://example.invalid/x --out x.txt"* ]] &&
+        [ "$R2" -eq 0 ] && [[ "$A2" == *"AUR_OK archive="*"/ula-t-1-1-any.pkg.tar"* ]] &&
+        [ "$R3" -eq 1 ] && [[ "$A3" == *AUR_FAILED* ]]; then
+        echo "[PASS] ula-aur: names missing files, builds offline, refuses a wrong checksum"; PASS=$((PASS + 1))
+    else
+        echo "[FAIL] ula-aur build (rc=$R1,$R2,$R3): $A1 | $A2 | $A3"; FAIL=$((FAIL + 1))
+    fi
+else
+    echo "[SKIP] ula-aur build: needs base-devel, no root and no installed ULA"
 fi
 
 # ula-fsck (test mode: image files in ULA_TEST_FSCK_DIR). Needs e2fsprogs.
