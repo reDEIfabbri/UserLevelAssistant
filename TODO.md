@@ -36,7 +36,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T24 | done | laptop 4799f15 | core | vm | - | `ula-etc-patch`: validators for deb822 `.sources`, `systemd/network/*.network`, `iwd/*.psk` |
 | T25 | done | laptop f5d7446 | packaging | arch-vm | - | `pacman -Sy` through the broker and the download proxy |
 | T26 | open | - | install | manjaro-vm | - | Install on Manjaro; `ula doctor` must pass, including the display access check |
-| T27 | doing | laptop 2027-01-01 | packaging | arch-vm | - | AUR: fetch PKGBUILD sources with `ula-fetch`, build offline as `ula`, hand over to `ula-pkg-local` |
+| T27 | review | laptop 2027-01-01 | packaging | arch-vm | - | AUR: fetch PKGBUILD sources with `ula-fetch`, build offline as `ula`, hand over to `ula-pkg-local` |
 | T28 | done | laptop 33baab8 | packaging | vm | T03 | Debian `.deb` |
 | T29 | done | laptop 28b890a | packaging | arch-vm | T03 | Arch `PKGBUILD` |
 | T30 | done | desk 2863696 | packaging | vm | T28 T29 | Bootable rescue images |
