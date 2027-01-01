@@ -77,5 +77,5 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T65 | open | - | packaging | vm | T30 | Rescue image: optional dashboard on the computer itself (a browser without a desktop, started by the operator). Measure size and memory first |
 | T66 | open | - | daemon | - | - | `ulad` renews OAuth access tokens with the stored refresh token: `RefreshAccessToken` is never called, so an `ula auth login` session ends when its first token expires |
 | T67 | open | - | daemon | - | - | Guided login for AI subscriptions: start the login of the official CLI (`agy`, `claude`, `codex`) as `ulad` with its own home directory, instead of copying login folders. Check the terms of each provider first; spec first |
-| T68 | open | - | packaging | arch-vm | - | Installing again (install.sh, packages) gives workspace/downloads to ula, so every later ula-fetch fails until the folder is removed |
+| T68 | doing | laptop 2027-01-01 | packaging | arch-vm | - | Installing again (install.sh, packages) gives workspace/downloads to ula, so every later ula-fetch fails until the folder is removed |
 | T69 | open | - | security | operator | - | ula-fetch cannot download GitHub releases: the redirect carries GitHub's own short-lived token, which the DLP patterns refuse. Check redirects only for stored secrets? |
