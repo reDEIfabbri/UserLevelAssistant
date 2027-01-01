@@ -708,6 +708,13 @@ if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/
 else
     fail "ula-stress" "${SG_OUT:-could not compile tests/c/stress.c}"
 fi
+AU_BIN="$WORK_DIR/aur"
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/aur.c" \
+        "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_tool}.c -o "$AU_BIN" -lm -ldl && AU_OUT="$("$AU_BIN" 2>&1)"; then
+    pass "ula-aur: only single files as sources, and a build leaves no process behind"
+else
+    fail "ula-aur" "${AU_OUT:-could not compile tests/c/aur.c}"
+fi
 PV_BIN="$WORK_DIR/pkg_verify"
 if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/pkg_verify.c" \
         "$ROOT_DIR"/helpers/common/{ula_sandbox,ula_tool}.c -o "$PV_BIN" -lm -ldl && PV_OUT="$("$PV_BIN" 2>&1)"; then

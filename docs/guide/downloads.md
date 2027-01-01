@@ -76,6 +76,22 @@ If a site redirects to a CDN, the CDN host must be allowed too.
 mode = "off"
 ```
 
+## AUR packages
+
+On Arch Linux, the assistant can build a package from the [AUR](https://wiki.archlinux.org/title/Arch_User_Repository) if your task asks for one. By default ULA refuses the downloads, because the AUR is not one of your package sources. Allow it, and the hosts the package takes its files from:
+
+```toml
+[fetch]
+mode = "sources"
+allowed_hosts = ["aur.archlinux.org", "ftp.gnu.org"]
+```
+
+Or use `mode = "any"` with `ask_unlisted = true` to decide for each download.
+
+The build runs as the unprivileged user `ula`, without network access, and can write only to its own folder below `/var/lib/ula/workspace/aur`. That protects your system during the build, not afterwards: nobody checks AUR packages, and an installed package can do anything its author wants. ULA asks before it installs one; read the `PKGBUILD` and the install scripts first.
+
+What does not work: packages that fetch their sources with Git (most `-git` packages), builds that download more while they run, and builds that take longer than 9 minutes. PGP signatures of the sources are not checked, only their checksums. The kernel must be Linux 6.12 or newer.
+
 ## Documentation pages
 
 The assistant reads the manuals installed on the machine first. For wiki pages, the daemon contacts five fixed sites over HTTPS: `wiki.archlinux.org`, `wiki.debian.org`, `wiki.gentoo.org`, `docs.freebsd.org` and `manpages.debian.org`. This works in `sources` mode without listing them in `allowed_hosts`.

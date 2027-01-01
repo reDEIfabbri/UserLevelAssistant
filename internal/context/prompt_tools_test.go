@@ -50,6 +50,7 @@ var promptExamples = map[string]struct {
 	"ula-recover": {false, [][]string{{"image", "/dev/sdb", "old"}, {"image", "--dry-run", "/dev/sdb", "old"}, {"retry", "/dev/sdb", "old"}, {"partitions", "old"},
 		{"files", "old"}, {"files", "--dry-run", "--types", "jpg,pdf", "old"}, {"status", "old"}, {"status"}, {"stop", "old"}}},
 	"ula-mount-ctl":  {false, [][]string{{"mount", "/dev/sdb1", "stick"}, {"umount", "stick"}, {"list"}}},
+	"ula-aur":        {false, [][]string{{"plan", "hello"}, {"build", "hello"}}},
 	"ula-pkg-local":  {false, [][]string{{"inspect", "/var/lib/ula/workspace/a.deb"}, {"install", "/var/lib/ula/workspace/a.deb"}}},
 	"ula-fw-install": {false, [][]string{{"inspect", "--dest", "a.bin", "/tmp/ula-work/a.bin"}, {"install", "--dest", "a.bin", "/tmp/ula-work/a.bin"}, {"remove", "--dest", "a.bin"}}},
 	"ula-cert-op": {false, [][]string{
@@ -277,6 +278,8 @@ func TestRootHelpersAppearOnDemand(t *testing.T) {
 	for _, c := range []struct{ goal, tool string }{
 		{"build the rtl8821ce DKMS driver and install it", "ula-pkg-local"},
 		{"install ./foo_1.0_amd64.deb", "ula-pkg-local"},
+		{"install yay from the AUR", "ula-aur"},
+		{"install yay from the AUR", "ula-pkg-local"},
 		{"wifi: Direct firmware load for iwlwifi-cc-a0-77.ucode failed", "ula-fw-install"},
 		{"set up nginx with a self-signed certificate", "ula-cert-op"},
 		{"create a WireGuard tunnel to my server", "ula-cert-op"},

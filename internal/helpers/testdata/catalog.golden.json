@@ -65,6 +65,14 @@
       "replay": false
     },
     {
+      "name": "ula-aur",
+      "tier": "A",
+      "area": "Workspace and virtual desktop",
+      "title": "Build an AUR package (without installing it)",
+      "privilege": "none",
+      "replay": false
+    },
+    {
       "name": "ula-hw-probe",
       "tier": "A",
       "area": "Workspace and virtual desktop",

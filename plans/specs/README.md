@@ -66,6 +66,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | `ula-pkg-verify` | Packages / Integrity | Installed files compared with the package database (`dpkg --verify` / `pacman -Qkk`) | [ula-pkg-verify.md](01_tier_a/ula-pkg-verify.md) |
 | `ula-sec-audit` | Security | `lynis` audit without root; findings as hints | [ula-sec-audit.md](01_tier_a/ula-sec-audit.md) |
 | `ula-stress` | Hardware checks | Short memory check (`memtester`) and a check of each CPU core (`stress-ng --verify`); not a load test | [ula-stress.md](01_tier_a/ula-stress.md) |
+| `ula-aur` | Packages | Offline, confined build of an AUR package from files `ulad` downloaded (`makepkg`) | [ula-aur.md](01_tier_a/ula-aur.md) |
 
 ### C. Tier B Zero-Root Scoped Helpers (`02_tier_b/`) — 6 Domains
 *(Installed in `/usr/local/libexec/ula/`, zero `UID 0`, `PR_SET_NO_NEW_PRIVS` + Landlock LSM + `seccomp-bpf`)*

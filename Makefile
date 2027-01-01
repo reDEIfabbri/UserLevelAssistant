@@ -23,6 +23,7 @@ TIER_A_BINS := \
 	$(BUILD_DIR)/ula-pkg-verify \
 	$(BUILD_DIR)/ula-sec-audit \
 	$(BUILD_DIR)/ula-stress \
+	$(BUILD_DIR)/ula-aur \
 	$(BUILD_DIR)/ula-hw-probe \
 	$(BUILD_DIR)/ula-fs
 
@@ -89,7 +90,7 @@ $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
 # These run a stock tool (ula_tool.c).
-$(BUILD_DIR)/ula-pkg-verify $(BUILD_DIR)/ula-sec-audit $(BUILD_DIR)/ula-stress: $(BUILD_DIR)/%: helpers/tier_a/%.c helpers/common/ula_tool.c helpers/common/ula_tool.h $(SANDBOX_SRC) $(SANDBOX_HDR) | $(BUILD_DIR)
+$(BUILD_DIR)/ula-pkg-verify $(BUILD_DIR)/ula-sec-audit $(BUILD_DIR)/ula-stress $(BUILD_DIR)/ula-aur: $(BUILD_DIR)/%: helpers/tier_a/%.c helpers/common/ula_tool.c helpers/common/ula_tool.h $(SANDBOX_SRC) $(SANDBOX_HDR) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $< helpers/common/ula_tool.c $(SANDBOX_SRC) -o $@ $(LDFLAGS)
 
 $(BUILD_DIR)/%: helpers/tier_a/%.c $(SANDBOX_SRC) $(SANDBOX_HDR) | $(BUILD_DIR)
