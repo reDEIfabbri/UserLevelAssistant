@@ -76,3 +76,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T64 | open | - | daemon | - | - | Optional prompt history for audits: keep the complete scrubbed prompts and model answers of each task, off by default, with a retention time; include them in `ula export`. Spec first |
 | T65 | open | - | packaging | vm | T30 | Rescue image: optional dashboard on the computer itself (a browser without a desktop, started by the operator). Measure size and memory first |
 | T66 | open | - | daemon | - | - | `ulad` renews OAuth access tokens with the stored refresh token: `RefreshAccessToken` is never called, so an `ula auth login` session ends when its first token expires |
+| T67 | open | - | daemon | - | - | Guided login for AI subscriptions: start the login of the official CLI (`agy`, `claude`, `codex`) as `ulad` with its own home directory, instead of copying login folders. Check the terms of each provider first; spec first |
