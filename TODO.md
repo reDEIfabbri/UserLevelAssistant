@@ -75,3 +75,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T63 | open | - | packaging | vm | T62 | Rescue image: export the settings of a running system to an encrypted profile, and import one |
 | T64 | open | - | daemon | - | - | Optional prompt history for audits: keep the complete scrubbed prompts and model answers of each task, off by default, with a retention time; include them in `ula export`. Spec first |
 | T65 | open | - | packaging | vm | T30 | Rescue image: optional dashboard on the computer itself (a browser without a desktop, started by the operator). Measure size and memory first |
+| T66 | open | - | daemon | - | - | `ulad` renews OAuth access tokens with the stored refresh token: `RefreshAccessToken` is never called, so an `ula auth login` session ends when its first token expires |
