@@ -34,7 +34,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T22 | done | desk 183f928 | helper | vm | - | Memory, load and network tests (`memtester`, `stress-ng`, `iperf3`): spec first |
 | T23 | open | - | test | hw operator | - | `ula-smart-diag`, `ula-fs-diag` and `ula-fsck check` on physical disks |
 | T24 | done | laptop 4799f15 | core | vm | - | `ula-etc-patch`: validators for deb822 `.sources`, `systemd/network/*.network`, `iwd/*.psk` |
-| T25 | doing | laptop 2027-01-01 | packaging | arch-vm | - | `pacman -Sy` through the broker and the download proxy |
+| T25 | review | laptop 2027-01-01 | packaging | arch-vm | - | `pacman -Sy` through the broker and the download proxy |
 | T26 | open | - | install | manjaro-vm | - | Install on Manjaro; `ula doctor` must pass, including the display access check |
 | T27 | open | - | packaging | arch-vm | - | AUR: fetch PKGBUILD sources with `ula-fetch`, build offline as `ula`, hand over to `ula-pkg-local` |
 | T28 | done | laptop 33baab8 | packaging | vm | T03 | Debian `.deb` |
