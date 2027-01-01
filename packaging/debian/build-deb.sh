@@ -42,7 +42,8 @@ chmod -R u+w,go-w "$ROOT"
 
 libc="$(objdump -T "$ROOT"/usr/local/libexec/ula/ula-* 2>/dev/null | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -n 1)"
 [ -n "$libc" ] || { echo "ERROR: no C library version found in the helpers" >&2; exit 1; }
-size="$(du -sk --exclude=DEBIAN "$ROOT" | cut -f1)"
+# Not the disk blocks: their number can change until the files are written out.
+size="$(du -sk --apparent-size --exclude=DEBIAN "$ROOT" | cut -f1)"
 sed -e "s/@VERSION@/$version/; s/@ARCH@/$arch/; s/@SIZE@/$size/; s/@LIBC@/${libc#GLIBC_}/" \
     "$SRC/packaging/debian/control.in" > "$ROOT/DEBIAN/control"
 echo /etc/ula/config.toml > "$ROOT/DEBIAN/conffiles"
