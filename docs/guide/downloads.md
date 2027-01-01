@@ -41,9 +41,9 @@ allowed_hosts = ["github.com"]      # no question for these
 
 Each `ula-fetch` download from a host that is not in `allowed_hosts` then waits for your approval, even with `approval_policy = auto`. The request shows the full address and the host. Nothing is sent before you approve. Look at the whole address: anything written in it reaches that host.
 
-An approval covers one download from one host. If the site redirects to another unlisted host, the download is refused and the assistant can ask again for the new address. GitHub release files, for example, come from a second host, so expect two questions or list both hosts.
+An approval covers one download from one host. If the site redirects to another unlisted host, the download is refused and the assistant can ask again for the new address. Files of GitHub releases are an exception: they come from `release-assets.githubusercontent.com`, at an address that only GitHub can create. List that host in `allowed_hosts`; the assistant cannot ask for it.
 
-In every mode, only downloads are possible: uploads (POST, PUT) are refused, redirects are checked again, and URLs containing a stored secret are refused. Addresses on your local network are refused unless you list the host in `allowed_hosts`.
+In every mode, only downloads are possible: uploads (POST, PUT) are refused, redirects are checked again, and URLs that contain a stored secret, or something that looks like a password or token, are refused. Only the second check is skipped when `github.com` redirects to its own download server, because that address contains a temporary token of GitHub. Addresses on your local network are refused unless you list the host in `allowed_hosts`.
 
 ## Examples
 
@@ -64,7 +64,7 @@ allow_plain_http = false
 ```toml
 [fetch]
 mode = "sources"
-allowed_hosts = ["github.com", "objects.githubusercontent.com"]
+allowed_hosts = ["github.com", "release-assets.githubusercontent.com"]
 ```
 
 If a site redirects to a CDN, the CDN host must be allowed too.

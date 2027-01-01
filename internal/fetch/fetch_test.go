@@ -61,6 +61,8 @@ max_bytes = 1
 
 type fakeScrubber struct{ secret string }
 
+func (f fakeScrubber) ContainsSecret(s string) bool { return f.Scrub(s) != s }
+
 func (f fakeScrubber) Scrub(s string) string {
 	return strings.ReplaceAll(s, f.secret, "{{ULA_SECRET:x}}")
 }

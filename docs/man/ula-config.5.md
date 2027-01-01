@@ -63,7 +63,7 @@ The worker has no network access. **ulad** downloads on its behalf in two ways:
 - Package managers started by **ula-tierc-broker** use a proxy run by **ulad** on **proxy_listen**.
 - The assistant's **ula-fetch** *url* tool saves a file to */var/lib/ula/workspace/downloads*.
 
-Both follow the rules below. Only GET and HEAD requests are allowed, plus CONNECT for HTTPS. Every redirect is checked again. URLs that contain a vault secret are refused. Loopback and private addresses are refused unless the host is listed in **allowed_hosts**.
+Both follow the rules below. Only GET and HEAD requests are allowed, plus CONNECT for HTTPS. Every redirect is checked again. URLs that contain a vault secret, or text that looks like a credential, are refused; the redirect from *github.com* to its download server is searched for vault secrets only. Loopback and private addresses are refused unless the host is listed in **allowed_hosts**.
 
 **mode** = "*mode*"
 :   What may be downloaded:
@@ -132,7 +132,7 @@ Use the configured package sources plus one extra download site:
 ```
 [fetch]
 mode = "sources"
-allowed_hosts = ["github.com", "objects.githubusercontent.com"]
+allowed_hosts = ["github.com", "release-assets.githubusercontent.com"]
 ```
 
 ## FILES

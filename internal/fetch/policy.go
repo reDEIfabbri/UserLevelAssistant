@@ -176,6 +176,7 @@ func normalizeHost(h string) string {
 // Scrubber is the subset of the DLP scrubber the policy needs.
 type Scrubber interface {
 	Scrub(string) string
+	ContainsSecret(string) bool
 }
 
 // Policy decides which destinations may be fetched.

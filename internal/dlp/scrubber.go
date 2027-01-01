@@ -295,6 +295,12 @@ func (s *Scrubber) InjectTemplate(tmpl string) (string, []string, error) {
 	return out, injected, nil
 }
 
+// ContainsSecret reports whether input contains a registered secret (raw or
+// Base64). Unlike Scrub it does not look for text that resembles a credential.
+func (s *Scrubber) ContainsSecret(input string) bool {
+	return s.replaceKnownSecrets(input) != input
+}
+
 // Scrub redacts registered vault secrets (raw + Base64) via Aho-Corasick and
 // strips PEM and PGP private keys, API keys with a known prefix, crypt hashes, JWTs, auth bearer tokens, and inline KV passwords.
 func (s *Scrubber) Scrub(input string) string {

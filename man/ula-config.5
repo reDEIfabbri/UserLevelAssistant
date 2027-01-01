@@ -90,7 +90,9 @@ to \f[I]/var/lib/ula/workspace/downloads\f[R].
 Both follow the rules below.
 Only GET and HEAD requests are allowed, plus CONNECT for HTTPS.
 Every redirect is checked again.
-URLs that contain a vault secret are refused.
+URLs that contain a vault secret, or text that looks like a credential,
+are refused; the redirect from \f[I]github.com\f[R] to its download
+server is searched for vault secrets only.
 Loopback and private addresses are refused unless the host is listed in
 \f[B]allowed_hosts\f[R].
 .TP
@@ -204,7 +206,7 @@ Use the configured package sources plus one extra download site:
 .EX
 [fetch]
 mode = \(dqsources\(dq
-allowed_hosts = [\(dqgithub.com\(dq, \(dqobjects.githubusercontent.com\(dq]
+allowed_hosts = [\(dqgithub.com\(dq, \(dqrelease\-assets.githubusercontent.com\(dq]
 .EE
 .SH FILES
 .TP
