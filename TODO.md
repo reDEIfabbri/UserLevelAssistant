@@ -71,3 +71,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T59 | done | desk d864af6 | core | vm | - | ula-worker enforces the access list of `:99`: check it after the desktop starts, and stop the desktop if other users could connect. The operator decided this on 2026-12-31 (T37) |
 | T60 | done | desk 0f34c7b | core | - | - | Extend the secret patterns in `internal/dlp`: private key blocks of every kind and API keys with a well-known prefix |
 | T61 | open | - | packaging | operator | - | pacman: also allow the hosts of mirror lists that `pacman.conf` includes from other files (EndeavourOS, CachyOS); widens the egress rules, so the operator decides |
+| T62 | open | - | packaging | vm | T30 | Rescue image: optional profile built into the image (network, AI provider, ULA settings, keyboard), encrypted with a passphrase; unencrypted only on request. Operator decided 2027-01-01; the pull request waits for the operator |
