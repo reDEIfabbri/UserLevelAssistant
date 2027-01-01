@@ -59,6 +59,9 @@ nvme-cli
 gddrescue
 testdisk
 
+# Settings built into an image
+age
+
 # Checks
 pciutils
 usbutils

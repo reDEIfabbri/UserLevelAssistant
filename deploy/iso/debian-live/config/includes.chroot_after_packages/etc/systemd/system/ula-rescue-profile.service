@@ -1,0 +1,12 @@
+[Unit]
+Description=Load the unencrypted profile of this ULA rescue image
+ConditionPathExists=/usr/lib/ula-rescue/profile.tar
+After=ulad.service NetworkManager.service dbus.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/ula-rescue-profile boot
+
+[Install]
+WantedBy=multi-user.target

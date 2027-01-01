@@ -37,12 +37,21 @@ Nothing is published: a release is the operator's decision. User guide: [rescue-
 | Disks at boot | Not written to, not mounted, no swap, no RAID or LVM start, no background checks. Crash records stay in the firmware (`systemd-pstore` is masked) | The disk may be failing, or be evidence |
 | Looking for the boot medium | Only ISO 9660 is mounted (`9999-ula-media.sh`) | `live-boot` tries every file system on every disk, and a read-only mount replays the journal, which writes |
 | Repairs and copies | The same helpers, approval rules and defaults (`tier_c_all`) as an installation | A rescue system is no reason to ask less |
-| Secrets | None in the image: the build stops if it finds a key, token, machine ID or vault entry. At run time they exist only in RAM | Every copy of the image is the same |
+| Secrets | None in the image, unless the operator builds in a profile (§2.2): the build stops if it finds a key, token, machine ID or vault entry. At run time they exist only in RAM | Every copy of the image is the same |
 | Persistence | None | A vault on a stick would need encryption and a passphrase first |
 
 squashfs does not store ACLs. The build saves those that the package set, and `ula-rescue-acl.service` restores them before ULA starts, so the rules stay in `scripts/install.sh` alone.
 
-### 2.2 Not in the image
+### 2.2 Profiles
+
+A profile is a folder with network connections, certificates, vault secrets, ULA's configuration and basic settings ([format](../../../docs/getting-started/rescue-image.md#prepare-it-for-your-own-place)). `ula-rescue-profile` checks it at build time and loads it in the running image, so the format is described in one program. A file or setting it does not know is an error.
+
+- **Encrypted with `age` and a passphrase** (scrypt, authenticated). It is loaded only when the operator types the passphrase on a console; nothing waits for it. `--unencrypted` must be asked for, and the build warns.
+- Only root can read either form in the running image, and secrets reach `ulad` on standard input. The unpacked copy is in a `0700` folder in RAM and is deleted after loading.
+- The model is set with a systemd drop-in in `/run`. An HTTP proxy is not supported, because `ulad` would use it only for the model.
+- Planned (T63): export a running system to the same format, and import one without a new image.
+
+### 2.3 Not in the image
 
 - Kernel headers, DKMS and offline wiki snapshots: ULA cannot repair an installed system from outside yet (no helper works on a mounted root), and packages would only be installed in RAM.
 - A local LLM: too large for the default image. `local_lan` finds a model server on the network.

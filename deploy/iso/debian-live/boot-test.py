@@ -3,6 +3,8 @@
 
 Usage: boot-test.py IMAGE.iso WORK-DIR [MEMORY-MIB]
 
+For an image with an encrypted profile, set RESCUE_PASSPHRASE.
+
 1. The image sets up test disks (image files): a file system with an unwritten
    journal, swap, RAID and LVM. Then the power is cut.
 2. It boots again with those disks. ULA must work, and the disks must be
@@ -29,7 +31,7 @@ def check(name, ok, detail=""):
 
 
 class VM:
-    def __init__(self, work, iso, memory, kernel, initrd, append):
+    def __init__(self, work, iso, memory, kernel, initrd, append, passphrases=()):
         sock = os.path.join(work, "serial.sock")
         if os.path.exists(sock):
             os.unlink(sock)
@@ -54,7 +56,17 @@ class VM:
             except OSError:
                 time.sleep(0.2)
         self.sock.settimeout(1)
-        self.expect(rb"rescue@ula-rescue:~\$ ", 600)
+        self.profile = ""
+        while True:
+            _, m = self.expect(rb"rescue@[\w-]+:~\$ |Load it\? \[Y/n\] |Enter passphrase: ", 600)
+            if m.group(0).startswith(b"rescue@"):
+                break
+            if m.group(0).startswith(b"Load"):
+                self.sock.sendall(b"y\n" if passphrases else b"n\n")
+            else:
+                self.sock.sendall(passphrases.pop(0).encode() + b"\n")
+                _, m = self.expect(rb"(The profile is loaded[^\r\n]*|age: error[^\r\n]*)[\r\n]", 120)
+                self.profile += m.group(1).decode() + "\n"
         self.run("bind 'set enable-bracketed-paste off'; export TERM=dumb PAGER=cat; PS1=; stty -echo cols 250")
 
     def expect(self, pattern, timeout):
@@ -165,7 +177,9 @@ def main():
     extract(kernel, "vmlinuz")
     extract(kernel.replace("vmlinuz", "initrd.img"), "initrd.img")
     append = options.replace("quiet", "").replace("findiso=${iso_path}", "") + " console=ttyS0"
-    boot = lambda: VM(work, iso, memory, work + "/vmlinuz", work + "/initrd.img", append)
+
+    def boot(*passphrases):
+        return VM(work, iso, memory, work + "/vmlinuz", work + "/initrd.img", append, list(passphrases))
 
     vm = boot()
     machine = vm.run("cat /etc/machine-id")[1]
@@ -177,7 +191,13 @@ def main():
     vm.cut_power()
     before = digests(work)
 
-    vm = boot()
+    secret = os.environ.get("RESCUE_PASSPHRASE")
+    vm = boot("wrong", secret) if secret else boot()
+    if secret:
+        check("the profile needs the right passphrase", re.fullmatch(r"age: error.*\nThe profile is loaded\.\n", vm.profile) is not None, vm.profile)
+        check("UID ula cannot read the profile", vm.run("sudo runuser -u ula -- cat /usr/lib/ula-rescue/profile.age")[0] != 0)
+        rc, out = vm.run("sudo find /run /tmp -xdev -name 'ula-rescue-profile.*' ! -name '*.loaded' 2>/dev/null")
+        check("no copy of the profile is left", out == "", out)
     rc, out = vm.run("for i in $(seq 60); do systemctl is-system-running | grep -qE 'running|degraded' && break; sleep 1; done; "
                      "systemctl is-active ulad ula-worker ula-tierc-broker")
     check("ULA is running", out.split() == ["active"] * 3, out)
@@ -187,6 +207,8 @@ def main():
     check("each boot has its own machine ID", vm.run("cat /etc/machine-id")[1] != machine)
     rc, out = vm.run("sudo ula doctor 2>&1")
     check("ula doctor finds no failure", rc == 0 and "ula" in out, out)
+    if secret:
+        vm.run("ula pref set backend demo")  # there is no network for the one in the profile
     rc, out = vm.run("id=$(ula ask 'check the disks' | sed -n 's/^TASK_ID=\\([^ ]*\\).*/\\1/p'); for i in $(seq 60); do "
                      "ula status $id | grep -qE 'state=(done|failed|denied|awaiting)' && break; sleep 2; done; ula status $id", 300)
     check("a task runs without a network", "state=done" in out, out)
