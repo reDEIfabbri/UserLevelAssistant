@@ -45,6 +45,11 @@ Each option can also be set with the environment variable shown. A command-line 
     **http_api**
     :   Any OpenAI-compatible endpoint given with **\-\-llm-url**. The API key is the vault secret **llm_api_key**.
 
+    **gemini**, **openai**, **openrouter**
+    :   These providers, with the vault secret **gemini_api_key**, **openai_api_key** or **openrouter_api_key**. Without **\-\-llm-model** a built-in model is used; if it is unavailable, **gemini** and **openrouter** try another one of the same provider.
+
+        **openrouter** uses paid models unless the chosen model's name ends in **:free**, for example *~z-ai/glm-latest:free*. It never changes from a paid model to a free one by itself, because providers of free models may keep prompts or train on them. Do not use free models on a machine whose logs and settings are confidential.
+
     **local_lan**
     :   A model server on loopback or the local network. Implies **\-\-strict-local-llm**.
 

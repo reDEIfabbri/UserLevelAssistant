@@ -57,6 +57,22 @@ Needs no network or key; for testing.
 Any OpenAI\-compatible endpoint given with \f[B]\-\-llm\-url\f[R].
 The API key is the vault secret \f[B]llm_api_key\f[R].
 .TP
+\f[B]gemini\f[R], \f[B]openai\f[R], \f[B]openrouter\f[R]
+These providers, with the vault secret \f[B]gemini_api_key\f[R],
+\f[B]openai_api_key\f[R] or \f[B]openrouter_api_key\f[R].
+Without \f[B]\-\-llm\-model\f[R] a built\-in model is used; if it is
+unavailable, \f[B]gemini\f[R] and \f[B]openrouter\f[R] try another one
+of the same provider.
+.RS
+\f[B]openrouter\f[R] uses paid models unless the chosen model\(aqs name
+ends in \f[B]:free\f[R], for example
+\f[I]\(tiz\-ai/glm\-latest:free\f[R].
+It never changes from a paid model to a free one by itself, because
+providers of free models may keep prompts or train on them.
+Do not use free models on a machine whose logs and settings are
+confidential.
+.RE
+.TP
 \f[B]local_lan\f[R]
 A model server on loopback or the local network.
 Implies \f[B]\-\-strict\-local\-llm\f[R].

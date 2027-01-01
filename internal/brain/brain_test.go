@@ -231,11 +231,11 @@ func TestResolveChatCompletionsURLAndProviderDefaults(t *testing.T) {
 	}
 
 	gURL, gModel, gSec, gStrict := ProviderDefaults("gemini")
-	if gURL != "https://generativelanguage.googleapis.com/v1beta/openai" || gModel != "gemini-2.5-flash" || gSec != "gemini_api_key" || gStrict {
+	if gURL != "https://generativelanguage.googleapis.com/v1beta/openai" || gModel != "gemini-3.8-flash" || gSec != "gemini_api_key" || gStrict {
 		t.Fatalf("unexpected gemini defaults: url=%s model=%s sec=%s strict=%v", gURL, gModel, gSec, gStrict)
 	}
 	oURL, oModel, oSec, oStrict := ProviderDefaults("openai")
-	if oURL != "https://api.openai.com/v1" || oModel != "gpt-4o-mini" || oSec != "openai_api_key" || oStrict {
+	if oURL != "https://api.openai.com/v1" || oModel != "gpt-6-luna" || oSec != "openai_api_key" || oStrict {
 		t.Fatalf("unexpected openai defaults: url=%s model=%s sec=%s strict=%v", oURL, oModel, oSec, oStrict)
 	}
 	orURL, orModel, orSec, orStrict := ProviderDefaults("openrouter")
@@ -252,16 +252,14 @@ func TestProviderModelBucketsAndSubscriptionCLIPresets(t *testing.T) {
 	buckets := ProviderModelBuckets("gemini", "gemini-2.5-pro")
 	want := []string{
 		"gemini-2.5-pro",
-		"gemini-2.5-flash",
-		"gemini-2.5-flash-lite",
-		"gemini-2.0-flash",
-		"gemini-2.0-flash-lite",
+		"gemini-3.8-flash",
+		"gemini-3.5-flash-lite",
 	}
 	if !reflect.DeepEqual(buckets, want) {
 		t.Fatalf("ProviderModelBuckets(gemini, gemini-2.5-pro) = %v, want %v", buckets, want)
 	}
-	if single := ProviderModelBuckets("openai", ""); !reflect.DeepEqual(single, []string{"gpt-4o-mini"}) {
-		t.Fatalf("ProviderModelBuckets(openai, empty) = %v, want [gpt-4o-mini]", single)
+	if single := ProviderModelBuckets("openai", ""); !reflect.DeepEqual(single, []string{"gpt-6-luna"}) {
+		t.Fatalf("ProviderModelBuckets(openai, empty) = %v, want [gpt-6-luna]", single)
 	}
 
 	// Simulate bucket 1 hitting HTTP 429 daily quota and rotating cleanly to bucket 2.
@@ -300,7 +298,7 @@ func TestProviderModelBucketsAndSubscriptionCLIPresets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected bucket failover to succeed, got %v", err)
 	}
-	if fb.LastBackend != "http_api:gemini:gemini-2.5-flash" || dec.Tool != "ula-fs" {
+	if fb.LastBackend != "http_api:gemini:gemini-3.8-flash" || dec.Tool != "ula-fs" {
 		t.Fatalf("unexpected bucket failover result: backend=%s dec=%+v", fb.LastBackend, dec)
 	}
 

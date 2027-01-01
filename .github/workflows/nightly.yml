@@ -1,0 +1,30 @@
+name: Nightly
+
+# Checks that depend on services outside this repository. They never run for a
+# pull request, so a provider's change cannot block one.
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go 1.22
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.22'
+
+      - name: The built-in models still exist
+        env:
+          ULA_ONLINE_TESTS: "1"
+          CGO_ENABLED: "0"
+        run: go test ./internal/brain -run TestBuiltInModelsExist -count=1 -v

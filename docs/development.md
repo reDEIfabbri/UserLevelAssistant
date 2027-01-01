@@ -18,6 +18,14 @@ make dashboard DASHBOARD_DIR=../ula-dashboard   # build a local checkout while d
 
 To update it, change `DASHBOARD_REF`, run `make dashboard`, and commit the Makefile together with `internal/webui/dist/`; CI rebuilds the pinned commit and fails if the two differ.
 
+## Nightly checks
+
+`.github/workflows/nightly.yml` runs checks that depend on other services, so they never block a pull request. It compares the built-in models (`ProviderDefaults` and `ProviderModelBuckets` in `internal/brain/brain.go`) with OpenRouter's public list and fails when one is gone or has an end date. To run it yourself:
+
+```bash
+ULA_ONLINE_TESTS=1 go test ./internal/brain -run TestBuiltInModelsExist -count=1 -v
+```
+
 ## Editing this documentation
 
 The site is built with [MkDocs](https://www.mkdocs.org/) and the Material theme from the `docs/` folder. The manual pages are written in Markdown in `docs/man/` and converted to `man/*.1`, `*.5` and `*.8` with pandoc, so the website and `man` always show the same text.
