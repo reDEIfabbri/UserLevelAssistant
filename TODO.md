@@ -46,7 +46,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T34 | open | - | bsd | - | - | Capsicum and `pledge` / `unveil` in `helpers/common/ula_sandbox.c`, so that helpers compile outside Linux |
 | T35 | open | - | bsd | bsd-vm | T34 | `internal/pal/`, `doas`, `pf` and `rc.d` for FreeBSD and OpenBSD (`MVP_PLAN.md` Milestone 4) |
 | T36 | open | - | windows | windows-vm | T35 | IPC with caller checks, and a test of the screen options (`CROSS_PLATFORM_PLAN.md`) |
-| T37 | open | - | core | operator | - | Decide: should `ula-worker` enforce the access list of `:99`, or is the `ula doctor` check enough? |
+| T37 | doing | desk 2027-01-01 | core | operator | - | Decide: should `ula-worker` enforce the access list of `:99`, or is the `ula doctor` check enough? |
 | T38 | open | - | later | operator | - | Dashboard remote operation (`CROSS_PLATFORM_PLAN.md` §4.7.2) |
 | T39 | open | - | later | operator | - | macOS Network Extension egress filter (§4.12) |
 | T40 | open | - | later | operator | - | Local models; Tailscale access to remote models and the dashboard |
