@@ -506,15 +506,15 @@ func ResolveChatCompletionsURL(baseURL string) string {
 func ProviderDefaults(provider string) (baseURL, defaultModel, vaultSecretName string, strictLocal bool) {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "gemini":
-		return "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash", "gemini_api_key", false
+		return "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.8-flash", "gemini_api_key", false
 	case "openai":
-		return "https://api.openai.com/v1", "gpt-4o-mini", "openai_api_key", false
+		return "https://api.openai.com/v1", "gpt-6-luna", "openai_api_key", false
 	case "openrouter":
-		return "https://openrouter.ai/api/v1", "anthropic/claude-3.7-sonnet", "openrouter_api_key", false
+		return "https://openrouter.ai/api/v1", "~anthropic/claude-sonnet-latest", "openrouter_api_key", false
 	case "local_lan":
 		return "http://127.0.0.1:11434/v1", "qwen2.5-coder:7b", "llm_api_key", true
 	default:
-		return "", "gpt-4o-mini", "llm_api_key", false
+		return "", "gpt-6-luna", "llm_api_key", false
 	}
 }
 
@@ -526,17 +526,14 @@ func ProviderModelBuckets(provider, primaryModel string) []string {
 	var defaults []string
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "gemini":
-		defaults = []string{
-			"gemini-2.5-flash",
-			"gemini-2.5-flash-lite",
-			"gemini-2.5-pro",
-			"gemini-2.0-flash",
-			"gemini-2.0-flash-lite",
-		}
+		defaults = []string{"gemini-3.8-flash", "gemini-3.5-flash-lite"}
 	case "openrouter":
-		defaults = []string{
-			"google/gemini-2.0-flash-exp:free",
-			"meta-llama/llama-3.3-70b-instruct:free",
+		// Providers of free models may log prompts or train on them, so a paid
+		// model is never replaced by a free one, nor a free one by a paid one.
+		if strings.HasSuffix(primaryModel, ":free") {
+			defaults = []string{"~z-ai/glm-latest:free", "google/gemma-4-31b-it:free"}
+		} else {
+			defaults = []string{"~anthropic/claude-sonnet-latest", "~anthropic/claude-haiku-latest"}
 		}
 	}
 	var out []string
@@ -581,9 +578,13 @@ func (h *HTTPBrain) Decide(ctx context.Context, req Request) (Decision, error) {
 	}
 
 	payload := map[string]any{
-		"model":       h.cfg.Model,
-		"temperature": 0.1,
-		"messages":    msgs,
+		"model":    h.cfg.Model,
+		"messages": msgs,
+	}
+	// Current models of the cloud providers refuse a temperature; local ones
+	// need a low one to keep to the answer format.
+	if ValidateLocalEndpoint(h.cfg.BaseURL) == nil {
+		payload["temperature"] = 0.1
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {

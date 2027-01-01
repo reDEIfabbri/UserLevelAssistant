@@ -539,7 +539,7 @@ func normalizeBrainConfig(cfg webui.BrainConfig) (webui.BrainConfig, string) {
 		if strings.TrimSpace(cfg.BaseURL) == "" {
 			cfg.BaseURL = defURL
 		}
-		if strings.TrimSpace(cfg.Model) == "" {
+		if m := strings.TrimSpace(cfg.Model); m == "" || m == "default" { // the value of --llm-model when it is not given
 			cfg.Model = defModel
 		}
 		cfg.StrictLocalLLM = cfg.StrictLocalLLM || strict
@@ -569,7 +569,7 @@ func normalizeBrainConfig(cfg webui.BrainConfig) (webui.BrainConfig, string) {
 		if strings.TrimSpace(cfg.BaseURL) == "" && defURL != "" {
 			cfg.BaseURL = defURL
 		}
-		if strings.TrimSpace(cfg.Model) == "" && defModel != "" {
+		if m := strings.TrimSpace(cfg.Model); m == "" || m == "default" && defURL != "" {
 			cfg.Model = defModel
 		}
 		cfg.Provider = oauthProv
