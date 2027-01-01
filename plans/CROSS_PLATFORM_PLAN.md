@@ -78,7 +78,7 @@ Each cell says how the invariant is met, or marks **GAP** with the reduced featu
 | Who may call | `UID ulad` | `UID ulad` (`_ulad`) | `NT SERVICE\ulad` (virtual service account) |
 | AI account has no root path | no `doas` rule for Tier C; Tier B `doas` only with pinned `args` or a ULA helper (`3e49b8c`) | no `sudoers` entry; `ula` not in `admin` | `ula` not in Administrators; no `SeImpersonate`, `SeAssignPrimaryToken`, `SeLoadDriver`, `SeDebug`, `SeBackup`/`SeRestore`, `SeTakeOwnership` or `SeTcb` on its token (each one is a known route to SYSTEM) |
 | `Ask: Always` (`internal/helpers`) | same (in `ulad`) | same | same; `kmod` and `fw-install` (driver) verbs always approved |
-| Separate daemon account | `_ulad` | `_ulad` | virtual service account `NT SERVICE\ulad`; worker as a separate local user `ula` |
+| Separate daemon account | `_ulad` | `_ulad`; `ula` is a hidden user (`dscl` / `sysadminctl`, `IsHidden 1`) | virtual service account `NT SERVICE\ulad`; worker as a separate local user `ula` |
 
 ### 4.2 Service management (I3)
 

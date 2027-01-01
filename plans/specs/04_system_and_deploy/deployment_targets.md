@@ -1,6 +1,6 @@
 # System Specification: Deployment Targets (`install.sh`, Prepackaged ISOs & Docker)
 
-> **Scope**: Specification for the three project deliverables defined in [ARCHITECTURE.md §9](../../../ARCHITECTURE.md#L452-L471): automated GitHub setup scripts, bootable Live/Install Linux ISOs, and containerized edge-case images.
+> **Scope**: Specification for the three project deliverables defined in [ARCHITECTURE.md §9](../../../ARCHITECTURE.md#9-deployment): automated GitHub setup scripts, bootable Live/Install Linux ISOs, and containerized edge-case images.
 
 ---
 
