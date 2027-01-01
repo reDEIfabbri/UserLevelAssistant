@@ -284,6 +284,7 @@ kill "$MOCK_PID" 2>/dev/null || true; wait "$MOCK_PID" 2>/dev/null || true; MOCK
 
 if [[ "$OAUTH_OUT" == *"OAUTH_OK provider=openai"* && "$OAUTH_OUT" != *"$OAUTH_ATOK"* && "$OAUTH_OUT" != *"$OAUTH_RTOK"* ]] && \
    grep -q "openai_oauth_access_token=$OAUTH_ATOK" "$STATE_DIR/secrets.vault" && \
+   grep -q "127.0.0.1:${OAUTH_PORT}/token" "$STATE_DIR/oauth-sessions.json" && \
    [[ "$LIST_AFTER_OAUTH" == *"openai_oauth_access_token"* ]]; then
     pass "RFC 8628 ula auth login stored OAuth tokens into vault & reloaded ulad without echoing secrets"
 else

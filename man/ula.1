@@ -315,6 +315,22 @@ The issued tokens are stored straight into the vault as
 \f[I]PROVIDER_oauth_access_token\f[R] and
 \f[I]PROVIDER_oauth_refresh_token\f[R] and are never printed.
 .RS
+\f[B]ulad\f[R] renews the login by itself, shortly before the access
+token ends or when the provider refuses it, as long as the provider
+issued a refresh token.
+If the provider no longer accepts the login, the task\(aqs error says so
+and asks you to run this command again.
+Logins made with a version that did not renew them have to be made once
+more.
+To use the login, run \f[B]ula pref set backend oauth_device\f[R].
+It uses the most recent login.
+A provider other than \f[B]openai\f[R], \f[B]gemini\f[R] and
+\f[B]openrouter\f[R] also needs \f[B]\-\-llm\-url\f[R] in
+\f[B]ulad\f[R](8).
+Most providers accept only client IDs that are registered with them, so
+you usually need \f[B]\-\-client\-id\f[R].
+Providers whose token endpoint also wants a client secret, such as
+Google, are not supported; use an API key there.
 Built\-in endpoint presets exist for \f[B]github\f[R], \f[B]openai\f[R],
 \f[B]gemini\f[R] (alias \f[B]google\f[R]), and \f[B]openrouter\f[R].
 Any other provider name needs \f[B]\-\-device\-url\f[R] and
@@ -326,6 +342,8 @@ Device\-authorization endpoint.
 .TP
 \f[B]\-\-token\-url\f[R] \f[I]url\f[R]
 Token endpoint.
+It must use HTTPS, except on this computer, because \f[B]ulad\f[R] sends
+the refresh token to it.
 .TP
 \f[B]\-\-client\-id\f[R] \f[I]id\f[R]
 OAuth client ID.

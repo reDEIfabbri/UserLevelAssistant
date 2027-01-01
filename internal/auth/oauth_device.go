@@ -229,9 +229,10 @@ func PollDeviceToken(ctx context.Context, cfg DeviceConfig, deviceCode string, i
 }
 
 // RefreshAccessToken exchanges an OAuth refresh_token for a new access_token.
+// It returns ErrLoginExpired when the provider does not accept it any more.
 func RefreshAccessToken(ctx context.Context, cfg DeviceConfig, refreshToken string) (TokenResponse, error) {
-	if strings.TrimSpace(cfg.TokenURL) == "" {
-		return TokenResponse{}, errors.New("token_url is required")
+	if err := ValidateTokenURL(cfg.TokenURL); err != nil {
+		return TokenResponse{}, err
 	}
 	if strings.TrimSpace(refreshToken) == "" {
 		return TokenResponse{}, errors.New("refresh_token is required")
@@ -250,7 +251,10 @@ func RefreshAccessToken(ctx context.Context, cfg DeviceConfig, refreshToken stri
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := httpClient(cfg.Client).Do(req)
+	// The refresh token must not follow a redirect to another host.
+	client := *httpClient(cfg.Client)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
 	if err != nil {
 		return TokenResponse{}, err
 	}
@@ -265,7 +269,10 @@ func RefreshAccessToken(ctx context.Context, cfg DeviceConfig, refreshToken stri
 		ErrorDescription string `json:"error_description"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return TokenResponse{}, fmt.Errorf("parse refresh response: %w", err)
+		return TokenResponse{}, fmt.Errorf("parse refresh response (HTTP %d): %w", resp.StatusCode, err)
+	}
+	if out.Error == "invalid_grant" {
+		return TokenResponse{}, ErrLoginExpired
 	}
 	if out.Error != "" {
 		return TokenResponse{}, fmt.Errorf("refresh failed %s: %s", out.Error, out.ErrorDescription)

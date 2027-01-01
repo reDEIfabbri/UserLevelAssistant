@@ -748,6 +748,7 @@ func cmdAuth(client *http.Client, sockPath string, args []string, jsonOut bool) 
 		fatalf("provider is required (e.g. openai, gemini, github, openrouter)")
 	}
 	cfg := auth.ProviderOAuthPreset(provider)
+	provider = cfg.Provider // "google" is "gemini" everywhere else
 	if deviceURL != "" {
 		cfg.DeviceAuthURL = deviceURL
 	}
@@ -780,20 +781,24 @@ func cmdAuth(client *http.Client, sockPath string, args []string, jsonOut bool) 
 
 	accessKey, refreshKey := auth.VaultTokenKeys(provider)
 	stored := []string{accessKey}
-	storeSecret := func(k, v string) {
-		if vaultFile != "" {
-			if err := writeVaultEntry(vaultFile, k, v); err != nil {
+	if tok.RefreshToken != "" {
+		stored = append(stored, refreshKey)
+	}
+	session := auth.NewSession(cfg, tok, time.Now())
+	if vaultFile == "" {
+		_ = doJSON(client, http.MethodPost, "http://unix/v1/auth/login", map[string]any{"provider": provider, "token": tok, "session": session})
+	} else {
+		if err := writeVaultEntry(vaultFile, accessKey, tok.AccessToken); err != nil {
+			fatalf("save oauth token to vault: %v", err)
+		}
+		if tok.RefreshToken != "" {
+			if err := writeVaultEntry(vaultFile, refreshKey, tok.RefreshToken); err != nil {
 				fatalf("save oauth token to vault: %v", err)
 			}
-			_ = tryDoJSON(client, http.MethodPost, "http://unix/v1/secret/set", map[string]string{"name": k, "value": v})
-			return
 		}
-		_ = doJSON(client, http.MethodPost, "http://unix/v1/secret/set", map[string]string{"name": k, "value": v})
-	}
-	storeSecret(accessKey, tok.AccessToken)
-	if tok.RefreshToken != "" {
-		storeSecret(refreshKey, tok.RefreshToken)
-		stored = append(stored, refreshKey)
+		if err := auth.SaveSession(auth.SessionsPath(vaultFile), provider, session); err != nil {
+			fatalf("save oauth session: %v", err)
+		}
 	}
 	tok.AccessToken = ""
 	tok.RefreshToken = ""

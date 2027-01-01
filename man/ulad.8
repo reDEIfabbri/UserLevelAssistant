@@ -63,7 +63,10 @@ Implies \f[B]\-\-strict\-local\-llm\f[R].
 .TP
 \f[B]oauth_device\f[R]
 A provider logged in with \f[B]ula auth login\f[R]; tokens are read from
-the vault.
+the vault and renewed before they end.
+What the renewal needs besides the tokens (token endpoint, client ID,
+end of the token) is in \f[I]oauth\-sessions.json\f[R] next to the
+vault.
 .TP
 \f[B]cli_bridge\f[R]
 An external LLM command\-line tool.

@@ -49,7 +49,7 @@ Each option can also be set with the environment variable shown. A command-line 
     :   A model server on loopback or the local network. Implies **\-\-strict-local-llm**.
 
     **oauth_device**
-    :   A provider logged in with **ula auth login**; tokens are read from the vault.
+    :   A provider logged in with **ula auth login**; tokens are read from the vault and renewed before they end. What the renewal needs besides the tokens (token endpoint, client ID, end of the token) is in *oauth-sessions.json* next to the vault.
 
     **cli_bridge**
     :   An external LLM command-line tool.

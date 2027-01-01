@@ -112,6 +112,7 @@ type Daemon struct {
 	scrubber  *dlp.Scrubber
 	store     *store.Store
 	vaultPath string
+	logins    *oauthTokens
 	factsPath string
 	prefsPath string
 	webToken  string
@@ -330,14 +331,15 @@ func newDaemon(cfg DaemonConfig) (*Daemon, error) {
 		facts, _ = ulactx.ParseFactKV("ARCH=unknown STATUS=DEGRADED")
 	}
 
-	brCfg, initSecretName := normalizeBrainConfig(webui.BrainConfig{
+	logins := &oauthTokens{scrubber: scrubber, vaultPath: vaultPath}
+	brCfg, initSecretName := normalizeBrainConfig(logins.choose(webui.BrainConfig{
 		Backend:        strings.ToLower(cfg.Backend),
 		BaseURL:        cfg.LLMURL,
 		Model:          cfg.LLMModel,
 		APIKey:         cfg.LLMKey,
 		HasAPIKey:      cfg.LLMKey != "",
 		StrictLocalLLM: cfg.StrictLocalLLM || strings.EqualFold(cfg.Backend, "local_lan"),
-	})
+	}))
 	if brCfg.APIKey != "" && initSecretName != "" {
 		// A key from config/env is used and scrubbed but not copied into the
 		// vault; keys entered via the Web UI or `ula secret set` are persisted.
@@ -347,7 +349,7 @@ func newDaemon(cfg DaemonConfig) (*Daemon, error) {
 			_ = scrubber.SetRuntimeSecret(initSecretName, brCfg.APIKey)
 		}
 	}
-	backend, err := buildBackendFromWebConfig(brCfg, scrubber, cfg.QuotaShortMax)
+	backend, err := buildBackendFromWebConfig(brCfg, scrubber, logins, cfg.QuotaShortMax)
 	if err != nil {
 		return nil, err
 	}
@@ -414,6 +416,7 @@ func newDaemon(cfg DaemonConfig) (*Daemon, error) {
 		scrubber:       scrubber,
 		store:          stMgr,
 		vaultPath:      vaultPath,
+		logins:         logins,
 		factsPath:      factsPath,
 		prefsPath:      prefsPath,
 		webToken:       webToken,
@@ -504,7 +507,11 @@ func probeFSMap(libexecDir, etcRoot, workspaceDir string) string {
 func normalizeBrainConfig(cfg webui.BrainConfig) (webui.BrainConfig, string) {
 	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
 	backend := strings.ToLower(strings.TrimSpace(cfg.Backend))
+	login := ""
 
+	if backend == "oauth_device" { // also for a provider that has an API key
+		login, provider = provider, backend
+	}
 	if provider == "" {
 		switch backend {
 		case "gemini", "openai", "openrouter", "local_lan", "cli_bridge", "demo":
@@ -554,7 +561,7 @@ func normalizeBrainConfig(cfg webui.BrainConfig) (webui.BrainConfig, string) {
 		cfg.Backend = "cli_bridge"
 		return cfg, "llm_api_key"
 	case "oauth_device":
-		oauthProv := provider
+		oauthProv := login
 		if oauthProv == "" || oauthProv == "oauth_device" {
 			oauthProv = "openai"
 		}
@@ -602,7 +609,7 @@ func vaultSecretValue(scrubber *dlp.Scrubber, name string) string {
 	return inj
 }
 
-func appendProviderBuckets(backends *[]brain.Backend, provider, primaryModel, baseURL, apiKey string, strict bool, scrubber *dlp.Scrubber) error {
+func appendProviderBuckets(backends *[]brain.Backend, provider, primaryModel, baseURL, apiKey string, token tokenSource, strict bool, scrubber *dlp.Scrubber) error {
 	baseName := "http_api"
 	if strict {
 		baseName = "local_lan"
@@ -622,6 +629,7 @@ func appendProviderBuckets(backends *[]brain.Backend, provider, primaryModel, ba
 			Name:           name,
 			BaseURL:        baseURL,
 			APIKey:         apiKey,
+			Token:          token,
 			Model:          m,
 			StrictLocalLLM: strict,
 			MaxRPM:         60,
@@ -635,7 +643,7 @@ func appendProviderBuckets(backends *[]brain.Backend, provider, primaryModel, ba
 	return nil
 }
 
-func buildBackendFromWebConfig(cfg webui.BrainConfig, scrubber *dlp.Scrubber, maxSleep429 time.Duration) (brain.Backend, error) {
+func buildBackendFromWebConfig(cfg webui.BrainConfig, scrubber *dlp.Scrubber, logins *oauthTokens, maxSleep429 time.Duration) (brain.Backend, error) {
 	if maxSleep429 <= 0 {
 		maxSleep429 = 15 * time.Second
 	}
@@ -650,7 +658,11 @@ func buildBackendFromWebConfig(cfg webui.BrainConfig, scrubber *dlp.Scrubber, ma
 			apiKey = vaultSecretValue(scrubber, secretName)
 		}
 		var backends []brain.Backend
-		if err := appendProviderBuckets(&backends, cfg.Provider, cfg.Model, cfg.BaseURL, apiKey, strict, scrubber); err != nil {
+		var token tokenSource
+		if strings.EqualFold(cfg.Backend, "oauth_device") {
+			apiKey, token = "", logins.source(cfg.Provider)
+		}
+		if err := appendProviderBuckets(&backends, cfg.Provider, cfg.Model, cfg.BaseURL, apiKey, token, strict, scrubber); err != nil {
 			return nil, err
 		}
 		if !strict {
@@ -660,7 +672,7 @@ func buildBackendFromWebConfig(cfg webui.BrainConfig, scrubber *dlp.Scrubber, ma
 				}
 				altURL, altModel, altSec, _ := brain.ProviderDefaults(alt)
 				if altKey := vaultSecretValue(scrubber, altSec); altKey != "" {
-					_ = appendProviderBuckets(&backends, alt, altModel, altURL, altKey, false, scrubber)
+					_ = appendProviderBuckets(&backends, alt, altModel, altURL, altKey, nil, false, scrubber)
 				}
 			}
 		}
@@ -680,7 +692,7 @@ func buildBackendFromWebConfig(cfg webui.BrainConfig, scrubber *dlp.Scrubber, ma
 		for _, alt := range []string{"gemini", "openrouter", "openai"} {
 			altURL, altModel, altSec, _ := brain.ProviderDefaults(alt)
 			if altKey := vaultSecretValue(scrubber, altSec); altKey != "" {
-				_ = appendProviderBuckets(&backends, alt, altModel, altURL, altKey, false, scrubber)
+				_ = appendProviderBuckets(&backends, alt, altModel, altURL, altKey, nil, false, scrubber)
 			}
 		}
 		return brain.NewFailoverBrain(maxSleep429, backends...), nil
@@ -1018,7 +1030,7 @@ func (d *Daemon) rebuildBrainFromVault() {
 	if strings.TrimSpace(cfg.Backend) == "" {
 		return
 	}
-	if backend, err := buildBackendFromWebConfig(cfg, d.scrubber, d.cfg.QuotaShortMax); err == nil {
+	if backend, err := buildBackendFromWebConfig(cfg, d.scrubber, d.logins, d.cfg.QuotaShortMax); err == nil {
 		d.mu.Lock()
 		d.brain = backend
 		d.mu.Unlock()
@@ -1130,7 +1142,7 @@ func (d *Daemon) BrainStatus() webui.BrainConfig {
 }
 
 func (d *Daemon) ConfigureBrain(cfg webui.BrainConfig) error {
-	cfg, secretName := normalizeBrainConfig(cfg)
+	cfg, secretName := normalizeBrainConfig(d.logins.choose(cfg))
 	if cfg.APIKey != "" && secretName != "" {
 		if err := d.SetSecret(secretName, cfg.APIKey); err != nil {
 			return err
@@ -1139,7 +1151,7 @@ func (d *Daemon) ConfigureBrain(cfg webui.BrainConfig) error {
 	} else {
 		cfg.HasAPIKey = hasVaultSecret(d.scrubber, secretName)
 	}
-	backend, err := buildBackendFromWebConfig(cfg, d.scrubber, d.cfg.QuotaShortMax)
+	backend, err := buildBackendFromWebConfig(cfg, d.scrubber, d.logins, d.cfg.QuotaShortMax)
 	if err != nil {
 		return err
 	}
@@ -1253,8 +1265,16 @@ func (d *Daemon) selectBackend(name string) error {
 	if name == "http_api" || name == "local_lan" || strings.EqualFold(d.cfg.Backend, name) {
 		next.BaseURL, next.Model = d.cfg.LLMURL, d.cfg.LLMModel
 	}
+	if name == "oauth_device" {
+		// Only for a provider without its own URL: the token of a login must not
+		// go to the server of another backend.
+		next = d.logins.choose(next)
+		if url, _, _, _ := brain.ProviderDefaults(next.Provider); next.Provider != "" && url == "" {
+			next.BaseURL, next.Model = d.cfg.LLMURL, d.cfg.LLMModel
+		}
+	}
 	// Choosing the current one again keeps what was set in the Web UI.
-	if cur := d.BrainStatus(); cur.Provider == name || cur.Provider == "" && cur.Backend == name {
+	if cur := d.BrainStatus(); cur.Backend != "oauth_device" && (cur.Provider == name || cur.Provider == "" && cur.Backend == name) {
 		next = cur
 	}
 	return d.ConfigureBrain(next)
@@ -3008,6 +3028,7 @@ func (d *Daemon) operatorHandler() http.Handler {
 	mux.HandleFunc("/v1/export", d.handleOpExport)
 	mux.HandleFunc("/v1/pref", d.handleOpPref)
 	mux.HandleFunc("/v1/auth/token", d.handleOpToken)
+	mux.HandleFunc("/v1/auth/login", d.handleOpLogin)
 	mux.HandleFunc("/v1/secret/set", d.handleOpSecretSet)
 	mux.HandleFunc("/v1/secret/list", d.handleOpSecretList)
 	mux.HandleFunc("/v1/secret/rm", d.handleOpSecretRm)
