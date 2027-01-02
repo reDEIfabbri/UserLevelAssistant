@@ -2,7 +2,7 @@
 
 The rescue image starts a computer from a USB stick, with ULA ready to use. It is for a computer that no longer starts, or whose disk must not be in use while it is checked or copied.
 
-No image is published yet. You build it yourself.
+No image is published yet. You build it yourself. To try it safely before you need it, follow [Test the rescue image](rescue-image-test.md).
 
 !!! warning
     Writing the image to a USB stick deletes everything on the stick.
