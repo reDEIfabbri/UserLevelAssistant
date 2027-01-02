@@ -3,20 +3,22 @@
 # Needs root, Debian, live-build, about 6 GB of disk space and the internet.
 # It writes only to OUT-DIR, never to a disk or USB stick, and deletes nothing:
 # remove OUT-DIR/build-* yourself when nothing is mounted in it any more.
-# PROFILE-DIR puts the settings in that folder into the image, encrypted with a
-# passphrase that age asks for. --unencrypted leaves that out.
-# Usage: build.sh ULA.deb OUT-DIR [PROFILE-DIR [--unencrypted]]
+# PROFILE puts settings into the image: a folder, which is then encrypted with a
+# passphrase that age asks for (--unencrypted leaves that out), or a file made
+# with "ula-rescue-profile export".
+# Usage: build.sh ULA.deb OUT-DIR [PROFILE [--unencrypted]]
 set -eu
 umask 022
 
 HERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-INC="$HERE/config/includes.chroot_after_packages"
-usage() { echo "Usage: build.sh ULA.deb OUT-DIR [PROFILE-DIR [--unencrypted]]" >&2; exit 2; }
+CHECK="$HERE/../../../scripts/ula-rescue-profile"
+usage() { echo "Usage: build.sh ULA.deb OUT-DIR [PROFILE [--unencrypted]]" >&2; exit 2; }
 [ "$#" -ge 2 ] && [ "$#" -le 4 ] || usage
 [ "$#" -lt 4 ] || [ "$4" = --unencrypted ] || usage
 PROFILE=""
 if [ "$#" -ge 3 ]; then
-    sh "$INC/usr/sbin/ula-rescue-profile" check "$3"
+    [ ! -f "$3" ] || [ "$#" -eq 3 ] || { echo "ERROR: $3 is encrypted already; --unencrypted needs a folder" >&2; exit 2; }
+    [ -f "$3" ] || sh "$CHECK" check "$3"
     PROFILE="$(realpath "$3")"
 fi
 DEB="$(realpath "$1")"
@@ -42,7 +44,11 @@ cd "$WORK"
 # First, because it asks for the passphrase.
 if [ -n "$PROFILE" ]; then
     mkdir -m 0700 profile
-    if [ "$#" -eq 3 ]; then
+    if [ -f "$PROFILE" ]; then
+        echo "Enter the passphrase of $PROFILE to check what is in it."
+        sh "$CHECK" check "$PROFILE"
+        (umask 077; cp "$PROFILE" profile/profile.age)
+    elif [ "$#" -eq 3 ]; then
         tar -c -C "$PROFILE" --owner=0 --group=0 . | age --passphrase --output profile/profile.age
     else
         echo "WARNING: the profile is not encrypted. Everyone who gets hold of the image can read the logins in it." >&2
@@ -76,7 +82,6 @@ cp -R "$HERE/config/." config/
 # The checkout can be on a file system without permissions.
 find config/includes.chroot_after_packages -type d -exec chmod 0755 {} +
 find config/includes.chroot_after_packages -type f -exec chmod 0644 {} +
-chmod 0755 config/includes.chroot_after_packages/usr/sbin/ula-rescue-profile
 if [ -n "$PROFILE" ]; then
     mkdir -p config/includes.chroot_after_packages/usr/lib/ula-rescue
     (umask 077; cp profile/profile.* config/includes.chroot_after_packages/usr/lib/ula-rescue/)

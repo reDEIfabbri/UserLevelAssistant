@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"ula/internal/auth"
 	"ula/internal/dlp"
@@ -153,6 +154,7 @@ type statusResp struct {
 	Backend string               `json:"backend"`
 	WebAddr string               `json:"web_addr"`
 	History bool                 `json:"prompt_history"`
+	Model   *webui.ModelInUse    `json:"model"`
 	Tasks   []webui.TaskSnapshot `json:"tasks"`
 	Facts   map[string]string    `json:"facts"`
 }
@@ -220,9 +222,22 @@ func cmdStatus(client *http.Client, args []string, jsonOut bool) {
 		hist = "on"
 	}
 	fmt.Printf("ULAD pid=%d backend=%s web=http://%s tasks=%d prompt_history=%s\n", st.PID, st.Backend, st.WebAddr, len(st.Tasks), hist)
+	if m := st.Model; m != nil {
+		// scripts/ula-rescue-profile reads this line.
+		fmt.Printf("MODEL provider=%s model=%s url=%s key=%s strict_local=%t approval_policy=%s\n",
+			word(m.Provider), word(m.Model), word(m.URL), word(m.KeyName), m.StrictLocal, word(m.ApprovalPolicy))
+	}
 	for _, t := range st.Tasks {
 		printTaskLine(t)
 	}
+}
+
+// word keeps a value from looking like several.
+func word(s string) string {
+	if strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return "?"
+	}
+	return s
 }
 
 func fetchLog(client *http.Client, id string) []byte {

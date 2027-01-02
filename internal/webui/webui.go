@@ -65,6 +65,16 @@ type BrainConfig struct {
 	StrictLocalLLM bool            `json:"strict_local_llm"`
 }
 
+// ModelInUse is part of the answer to "ula status".
+type ModelInUse struct {
+	Provider       string `json:"provider"`
+	URL            string `json:"url,omitempty"`
+	Model          string `json:"model,omitempty"`
+	KeyName        string `json:"key_name,omitempty"`
+	StrictLocal    bool   `json:"strict_local_llm"`
+	ApprovalPolicy string `json:"approval_policy"`
+}
+
 // StateProvider exposes scrubbed daemon state and operator actions to the Web UI.
 type StateProvider interface {
 	Tasks() []TaskSnapshot

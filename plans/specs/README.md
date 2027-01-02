@@ -121,6 +121,6 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | :--- | :--- | :--- |
 | OS Configs & Policies | `/etc/ula/config.toml`, `secrets.vault`, Tier C root broker, Polkit, `udev`, `nftables`, `systemd` units, `:99` X11 startup | [os_configs_and_policies.md](04_system_and_deploy/os_configs_and_policies.md) |
 | Deployment Targets | `install.sh` / `install.ps1`, `archiso` & Debian `live-build` ISOs, Docker image & compose | [deployment_targets.md](04_system_and_deploy/deployment_targets.md) |
-| Export and Import of Rescue Profiles | Proposal: a running system's settings as an encrypted profile for the rescue image | [rescue_profile_export.md](04_system_and_deploy/rescue_profile_export.md) |
+| Export and Import of Rescue Profiles | A running system's settings as an encrypted profile for the rescue image | [rescue_profile_export.md](04_system_and_deploy/rescue_profile_export.md) |
 | Evaluation with Real Models | Nightly run against free OpenRouter models: rules of ULA pass or fail, the work of the model is scored | [model_evaluation.md](04_system_and_deploy/model_evaluation.md) |
 | Prompt History | Optional record of complete prompts and answers for audits: off by default, secrets removed, deleted by age | [prompt_history.md](04_system_and_deploy/prompt_history.md) |

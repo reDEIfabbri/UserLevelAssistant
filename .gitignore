@@ -22,6 +22,7 @@ secrets.vault
 webui.token
 *.key
 *.psk
+*.age
 *.pem
 
 # Python bytecode

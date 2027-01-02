@@ -568,7 +568,7 @@ fi
 # 10. Status + secret removal checks.
 ST_OUT="$($ULA_CMD status)"
 RM_OUT="$($ULA_CMD secret rm wifi_psk)"
-if [[ "$ST_OUT" == *"ULAD pid="* && "$RM_OUT" == *"SECRET_REMOVED name=wifi_psk"* ]] && \
+if [[ "$ST_OUT" == *"ULAD pid="*"MODEL provider="*" approval_policy="* && "$RM_OUT" == *"SECRET_REMOVED name=wifi_psk"* ]] && \
    ! grep -q '^wifi_psk' "$STATE_DIR/secrets.bind"; then
     pass "ula status and ula secret rm verified (bindings dropped with the secret)"
 else

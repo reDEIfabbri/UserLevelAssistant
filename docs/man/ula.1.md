@@ -78,7 +78,7 @@ Global options and a command's own options may appear anywhere on the command li
     With **\-\-wait**, block until the task finishes or stops at an approval gate, for at most 30 seconds. After that, the current state is printed and the task continues in the background.
 
 **status** \[*task-id*\]
-:   With a *task-id*, show only that task (with **\-\-json**, as a JSON object). If the task is waiting for approval, the pending action follows under **awaiting approval for:** (marked when it is always asked, whatever the **approval_policy**, or when the assistant itself asked for approval; with **\-\-json**, the fields **pending_tool** and **approval_reason**, one of **always**, **policy** or **requested**); for **ula-pkg-local** this includes ulad's inspection of the package with the full text of its install scripts, for **ula-fw-install** the firmware's provenance and target, and for **ula-etc-patch** a diff of the */etc* change with secret values hidden. Otherwise show the daemon PID, active LLM backend, Web UI address, whether the prompt history is on, and one line per known task with its state, step counter, last tool used, and summary. With **\-\-json**, it also includes the system fact cache, the preferences, whether a worker is connected, and the number of live-stream viewers.
+:   With a *task-id*, show only that task (with **\-\-json**, as a JSON object). If the task is waiting for approval, the pending action follows under **awaiting approval for:** (marked when it is always asked, whatever the **approval_policy**, or when the assistant itself asked for approval; with **\-\-json**, the fields **pending_tool** and **approval_reason**, one of **always**, **policy** or **requested**); for **ula-pkg-local** this includes ulad's inspection of the package with the full text of its install scripts, for **ula-fw-install** the firmware's provenance and target, and for **ula-etc-patch** a diff of the */etc* change with secret values hidden. Otherwise show the daemon PID, active LLM backend, Web UI address, whether the prompt history is on, the AI model in use with the name of its key in the vault, and one line per known task with its state, step counter, last tool used, and summary. With **\-\-json**, it also includes the system fact cache, the preferences, whether a worker is connected, and the number of live-stream viewers.
 
 **logs** \[**-f** | **\-\-follow**\] *task-id*
 :   Print the DLP-scrubbed session log of a task (*/var/log/ula/tasks/TASK-ID/session.log* on the daemon side). With **-f**, keep printing new lines until the task finishes; this continues through approval gates and quota pauses, which can be resolved from another terminal or the Web UI. **-f** cannot be combined with **\-\-json**.
@@ -369,6 +369,6 @@ The output of **ula token** is a credential. Do not paste it into task goals, ti
 
 ## SEE ALSO
 
-**ulad**(8), **ula-config**(5), **systemctl**(1), **jq**(1)
+**ula-rescue-profile**(8), **ulad**(8), **ula-config**(5), **systemctl**(1), **jq**(1)
 
 Online documentation: *https://redeifabbri.github.io/UserLevelAssistant/*

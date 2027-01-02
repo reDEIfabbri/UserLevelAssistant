@@ -6,7 +6,7 @@ After=ulad.service NetworkManager.service dbus.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/ula-rescue-profile boot
+ExecStart=/usr/local/sbin/ula-rescue-profile boot
 
 [Install]
 WantedBy=multi-user.target

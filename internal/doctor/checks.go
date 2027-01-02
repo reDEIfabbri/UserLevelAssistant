@@ -255,7 +255,7 @@ func (c *checker) files() {
 	downloads := dir("/var/lib/ula/workspace/downloads", 0o755, "ulad", "ula-net")
 	downloads.optional = true // created with the first ula-fetch, which fails if ulad does not own it
 	for _, w := range []want{
-		x("/usr/local/sbin/ulad"), x("/usr/local/sbin/ula-worker"), x("/usr/local/sbin/ula-tierc-broker"), x("/usr/local/bin/ula"),
+		x("/usr/local/sbin/ulad"), x("/usr/local/sbin/ula-worker"), x("/usr/local/sbin/ula-tierc-broker"), x("/usr/local/sbin/ula-rescue-profile"), x("/usr/local/bin/ula"),
 		dir("/etc/ula", 0o755, "root", "root"), etc("/etc/ula/config.toml"), etc("/etc/ula/i3.conf"),
 		dir(paths.StateDir, 0o755, "ulad", "ula-net"),
 		{path: "/var/lib/ula/secrets.vault", typ: 'f', mode: 0o600, owner: "ulad", group: "ula-net"},

@@ -102,7 +102,7 @@ func healthy(t *testing.T) *fakeHost {
 			h.files[p] = File{Type: typ, Mode: mode, Owner: o, Group: g}
 		}
 	}
-	put('f', 0o755, "root:root", "/usr/local/sbin/ulad", "/usr/local/sbin/ula-worker", "/usr/local/sbin/ula-tierc-broker", "/usr/local/bin/ula")
+	put('f', 0o755, "root:root", "/usr/local/sbin/ulad", "/usr/local/sbin/ula-worker", "/usr/local/sbin/ula-tierc-broker", "/usr/local/sbin/ula-rescue-profile", "/usr/local/bin/ula")
 	put('f', 0o644, "root:root", configFile, "/etc/ula/i3.conf")
 	put('d', 0o755, "root:root", "/etc/ula")
 	put('d', 0o755, "ulad:ula-net", "/var/lib/ula", "/run/ula")
