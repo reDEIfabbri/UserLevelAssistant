@@ -51,11 +51,20 @@ A profile is a folder with network connections, certificates, vault secrets, ULA
 - The model is set with a systemd drop-in in `/run`. An HTTP proxy is not supported, because `ulad` would use it only for the model.
 - `ula-rescue-profile export` saves the settings of a running system in the same format, and `import` loads such a file without a new image ([spec](rescue_profile_export.md)).
 
-### 2.3 Not in the image
+### 2.3 Dashboard on the screen
+
+`ula-rescue-dashboard` shows the Web UI with Firefox ESR in `cage`, which gives one program the whole screen. It is part of every image, but nothing starts it except the person at the console.
+
+- **The login token is never in an argument, an environment variable or a loopback request that `UID ula` could see.** `ula` can read the arguments of all processes, and with the token it could approve its own requests. The program writes the token to a `0700` folder in `/run/user`; `ula-rescue.cfg` reads it inside Firefox, sets the cookie and deletes the file.
+- **Only the dashboard.** A policy blocks every other address, and all other traffic goes to a proxy that does not exist, also that of Firefox's own services (`network.proxy.allow_bypass`).
+- It runs as `rescue`, draws with the processor, so that a broken graphics card matters less, and keeps its files in RAM until it is closed.
+- It refuses to start with less than 700 MB of available memory: without swap, the kernel could otherwise stop a running repair.
+
+### 2.4 Not in the image
 
 - Kernel headers, DKMS and offline wiki snapshots: ULA cannot repair an installed system from outside yet (no helper works on a mounted root), and packages would only be installed in RAM.
 - A local LLM: too large for the default image. `local_lan` finds a model server on the network.
-- A desktop with a browser for the operator.
+- A desktop.
 
 ## 3. Deliverable #3 — Container Image (`Dockerfile`, `docker-compose.yml` & Auto-Rebuild Watcher)
 
@@ -67,5 +76,5 @@ A profile is a folder with network connections, certificates, vault secrets, ULA
 ## 4. Verification Checklist
 
 1. Fresh Debian 12/Kali and Arch VM `install.sh` smoke test (`ula status`, `vlc http://<ip>:8420/stream.ts`, `visudo -c`, `getcap /usr/local/libexec/ula/*`).
-2. `deploy/iso/debian-live/boot-test.py IMAGE WORK-DIR` boots the image in QEMU without a network, next to disks with an unclean file system, swap, RAID and LVM. ULA and `ula doctor` must pass, and the disks must be unchanged byte for byte. BIOS, UEFI and Secure Boot start from the boot menu.
+2. `deploy/iso/debian-live/boot-test.py IMAGE WORK-DIR` boots the image in QEMU without a network, next to disks with an unclean file system, swap, RAID and LVM. ULA and `ula doctor` must pass, and the disks must be unchanged byte for byte. It also opens the dashboard on the screen, and checks the login, the connections and that `UID ula` cannot see the token. BIOS, UEFI and Secure Boot start from the boot menu.
 3. `docker compose up` health check verifying Web UI `:8420` and `/stream.ts` render `:99` with `-draw_mouse 1`.

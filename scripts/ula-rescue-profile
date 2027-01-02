@@ -86,7 +86,11 @@ apply() {
     failed=0
     check "$dir"
     v="$(setting KEYBOARD)"
-    [ -z "$v" ] || try loadkeys --quiet --console /dev/tty1 "$v"
+    if [ -n "$v" ]; then
+        try loadkeys --quiet --console /dev/tty1 "$v"
+        # For ula-rescue-dashboard, which knows de, but not de-latin1.
+        (umask 022; echo "${v%%[!a-z]*}" > "$R/run/ula-rescue-keyboard")
+    fi
     v="$(setting TIMEZONE)"
     [ -z "$v" ] || try timedatectl set-timezone "$v"
     v="$(setting HOSTNAME)"

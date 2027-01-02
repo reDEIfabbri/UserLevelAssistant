@@ -1,0 +1,23 @@
+{
+  "policies": {
+    "WebsiteFilter": { "Block": ["<all_urls>"], "Exceptions": ["http://127.0.0.1/*"] },
+    "ExtensionSettings": { "*": { "installation_mode": "blocked" } },
+    "BlockAboutConfig": true,
+    "BlockAboutAddons": true,
+    "BlockAboutProfiles": true,
+    "DisableDeveloperTools": true,
+    "DisableAppUpdate": true,
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "DisableFirefoxAccounts": true,
+    "DisableFormHistory": true,
+    "DontCheckDefaultBrowser": true,
+    "NetworkPrediction": false,
+    "CaptivePortal": false,
+    "OfferToSaveLogins": false,
+    "PasswordManagerEnabled": false,
+    "SearchSuggestEnabled": false,
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": ""
+  }
+}

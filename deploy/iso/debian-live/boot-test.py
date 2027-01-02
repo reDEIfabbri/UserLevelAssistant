@@ -10,11 +10,14 @@ profile from a second stick, set RESCUE_IMPORT=FILE.age (same passphrase).
    journal, swap, RAID and LVM. Then the power is cut.
 2. It boots again with those disks. ULA must work, and the disks must be
    byte for byte the same afterwards.
-3. Control: mounting the file system read-only does change them.
+3. The dashboard opens on the screen, logs in and closes again. A picture of it
+   is saved as dashboard.ppm.
+4. Control: mounting the file system read-only does change them.
 
 Needs qemu-system-x86_64 and xorriso; /dev/kvm makes it fast.
 """
 import hashlib
+import json
 import os
 import re
 import socket
@@ -33,12 +36,14 @@ def check(name, ok, detail=""):
 
 class VM:
     def __init__(self, work, iso, memory, kernel, initrd, append, passphrases=(), stick2=None):
-        sock = os.path.join(work, "serial.sock")
-        if os.path.exists(sock):
-            os.unlink(sock)
+        sock = "serial.sock"  # relative: the path of a socket can only be 107 bytes long
+        for path in (sock, sock + ".qmp"):
+            if os.path.exists(path):
+                os.unlink(path)
         cmd = ["qemu-system-x86_64", "-m", str(memory), "-smp", "2", "-display", "none", "-nic", "none",
                "-kernel", kernel, "-initrd", initrd, "-append", append,
                "-serial", f"unix:{sock},server=on,wait=off", "-no-reboot",
+               "-vga", "std", "-qmp", f"unix:{sock}.qmp,server=on,wait=off",
                # Like a USB stick: it shows up later than the built-in disks.
                "-device", "qemu-xhci", "-drive", f"if=none,id=stick,format=raw,readonly=on,file={iso}",
                "-device", "usb-storage,drive=stick,removable=on"]
@@ -60,6 +65,11 @@ class VM:
             except OSError:
                 time.sleep(0.2)
         self.sock.settimeout(1)
+        self.qmp = socket.socket(socket.AF_UNIX)
+        self.qmp.connect(sock + ".qmp")
+        self.qmp_file = self.qmp.makefile("rw")
+        self.qmp_file.readline()
+        self.monitor("qmp_capabilities")
         self.profile = ""
         while True:
             _, m = self.expect(rb"rescue@[\w-]+:~\$ |Load it\? \[Y/n\] |Enter passphrase: ", 600)
@@ -109,6 +119,26 @@ class VM:
             more, m = self.expect(rb"@@RC=(\d+)@@\r?\n", 180)
             out += more
         return int(m.group(1)), out.decode("utf-8", "replace").replace("\r", "").strip()
+
+    def monitor(self, command, **arguments):
+        self.qmp_file.write(json.dumps({"execute": command, "arguments": arguments}) + "\n")
+        self.qmp_file.flush()
+        while True:
+            answer = json.loads(self.qmp_file.readline())
+            if "error" in answer:
+                raise SystemExit(f"ERROR: {command}: {answer['error']}")
+            if "return" in answer:
+                return
+
+    def press(self, *keys):
+        """Presses keys together on the keyboard of the computer."""
+        self.monitor("send-key", keys=[{"type": "qcode", "data": k} for k in keys])
+        time.sleep(0.2)
+
+    def type_line(self, text):
+        for c in text:
+            self.press({"-": "minus", " ": "spc"}.get(c, c))
+        self.press("ret")
 
     def cut_power(self):
         self.proc.kill()
@@ -174,7 +204,9 @@ def main():
         raise SystemExit(__doc__)
     iso, work = os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])
     memory = int(sys.argv[3]) if len(sys.argv) == 4 else 2048
+    profile2 = os.path.realpath(os.environ.get("RESCUE_IMPORT") or "/")
     os.makedirs(work, exist_ok=True)
+    os.chdir(work)
     for name, size in DISKS:
         with open(os.path.join(work, name + ".img"), "wb") as f:
             f.truncate(size * 1024 * 1024)
@@ -231,6 +263,28 @@ def main():
     check("a task runs without a network", "state=done" in out, out)
     rc, out = vm.run("free -m | awk '/Mem/ {print $7}'")
     print(f"       {out} MiB of {memory} MiB memory still available")
+
+    # The dashboard. The live view needs the login, so a viewer means that it worked.
+    vm.run("sudo loadkeys us </dev/tty1")
+    vm.type_line("n")  # no profile on this console
+    vm.type_line("ula-rescue-dashboard")
+    rc, out = vm.run("for i in $(seq 90); do ula status --json | grep -q '\"active_viewers\":[1-9]' && break; sleep 1; done; "
+                     "ula status --json | grep -o '\"active_viewers\":[0-9]*'", 300)
+    time.sleep(5)
+    vm.monitor("screendump", filename=os.path.join(work, "dashboard.ppm"))
+    shown = out.endswith(("1", "2"))
+    check("the dashboard opens and logs in", shown, out)
+    rc, out = vm.run("sudo ss -Htnup | grep firefox | grep -v '127.0.0.1:8420'")
+    check("the browser has no other connection", shown and out == "", out)
+    rc, out = vm.run("sudo runuser -u ula -- sh -c 'for p in /proc/[0-9]*; do cat $p/cmdline $p/environ; done 2>/dev/null' | "
+                     "tr '\\0' '\\n' | grep -c -F -f <(ula token)")
+    check("UID ula cannot see the login token", shown and out == "0", out)
+    rc, out = vm.run("free -m | awk '/Mem/ {print $7}'")
+    print(f"       {out} MiB available with the dashboard")
+    vm.press("ctrl", "q")
+    rc, out = vm.run("sleep 5; pgrep -a 'firefox|cage'; ls -d $XDG_RUNTIME_DIR/ula-dashboard.* 2>/dev/null")
+    check("closing it leaves nothing behind", shown and out == "", out)
+
     vm.power_off()
     after = digests(work)
     check("the disks are unchanged", before == after, f"{before}\n{after}")
@@ -245,7 +299,7 @@ def main():
         if os.path.exists(stick):
             os.unlink(stick)
         subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-R", "-V", "STICK2", "-o", stick, "-graft-points",
-                        "p.age=" + os.environ["RESCUE_IMPORT"]], check=True, stderr=subprocess.DEVNULL)
+                        "p.age=" + profile2], check=True, stderr=subprocess.DEVNULL)
         vm = boot(stick2=stick)
         names = "ula secret list; sudo ls /etc/NetworkManager/system-connections"
         vm.run("sudo mount -o ro LABEL=STICK2 /mnt; sudo cp /mnt/p.age /tmp/bad.age; echo x | sudo tee -a /tmp/bad.age")

@@ -132,6 +132,18 @@ ula status
 ula approve TASK-ID
 ```
 
+### Use the dashboard
+
+If you prefer the dashboard to commands, open it on the screen of the computer:
+
+```bash
+ula-rescue-dashboard        # or with your keyboard layout: ula-rescue-dashboard hu
+```
+
+It fills the screen and is already logged in. **Ctrl+Q** closes it, and **Ctrl+Alt+F2** switches to another console while it stays open. There is no desktop around it, and the browser can show nothing but the dashboard.
+
+It needs about 700 MB of free memory, so a computer with 2 GB or more, and a graphics card that Linux knows. Without these it says so, and the text console still does everything.
+
 ## What it does with your disks
 
 **Nothing, until you decide.** Starting the image mounts no disk, uses no swap space on a disk, and starts no RAID array and no LVM volume. ULA asks before every repair and every copy of a disk.
@@ -144,4 +156,4 @@ ula approve TASK-ID
 - **Everything is gone after a restart:** keys, tasks, logs and settings exist only in memory. Copy what you need first, for example with `ula export`.
 - **Whoever sits at the computer is in control.** There is no password, so do not leave it running unattended. Nothing can be reached from the network: there is no SSH server, and the Web UI answers only on the computer itself.
 - **Changes to `/etc` and packages affect only the rescue system,** not the system installed on the disk. ULA cannot repair an installed system's settings or boot loader from here yet.
-- There is no graphical desktop or browser for you, only the text console.
+- There is no graphical desktop. The only graphical program is [the dashboard](#use-the-dashboard).
