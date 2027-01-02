@@ -82,6 +82,7 @@ cp -R "$HERE/config/." config/
 # The checkout can be on a file system without permissions.
 find config/includes.chroot_after_packages -type d -exec chmod 0755 {} +
 find config/includes.chroot_after_packages -type f -exec chmod 0644 {} +
+chmod 0755 config/includes.chroot_after_packages/usr/bin/ula-rescue-dashboard
 if [ -n "$PROFILE" ]; then
     mkdir -p config/includes.chroot_after_packages/usr/lib/ula-rescue
     (umask 077; cp profile/profile.* config/includes.chroot_after_packages/usr/lib/ula-rescue/)

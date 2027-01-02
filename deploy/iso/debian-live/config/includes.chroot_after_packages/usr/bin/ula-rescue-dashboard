@@ -1,0 +1,44 @@
+#!/bin/sh
+# Shows the dashboard of ULA on the screen of this computer: one full-screen
+# browser, no desktop. Nothing starts it but the person at the computer.
+# Usage: ula-rescue-dashboard [KEYBOARD-LAYOUT]     (us, hu, de, fr, ...)
+#
+# The login token must not be in an argument: UID ula can read those of every
+# process, and could then approve its own requests. Firefox reads it from a
+# file that only this user can open (/usr/lib/firefox-esr/ula-rescue.cfg).
+set -eu
+umask 077
+
+fail() { echo "ERROR: $*" >&2; exit 1; }
+
+layout="${1:-$(cat /run/ula-rescue-keyboard 2>/dev/null || echo us)}"
+case "$layout" in
+    *[!a-z]*|?|'') echo "Usage: ula-rescue-dashboard [KEYBOARD-LAYOUT], for example hu" >&2; exit 2 ;;
+esac
+[ "$(id -u)" -ne 0 ] || fail "start it without sudo"
+case "$(tty)" in
+    /dev/tty[0-9]*) ;;
+    *) fail "it only works on the screen of the computer itself, not in this terminal" ;;
+esac
+[ -n "${XDG_RUNTIME_DIR:-}" ] || fail "log in on a console first"
+set -- /dev/dri/card*
+[ -e "$1" ] || fail "this graphics card has no driver here. Start the image without the fail-safe entry, or use the text console."
+free="$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo)"
+if [ "$free" -lt 700 ]; then
+    fail "only $free MB of memory are free, and the browser needs about 700 MB. Without that, the computer could stop in the middle of a repair."
+fi
+
+dir="$(mktemp -d "$XDG_RUNTIME_DIR/ula-dashboard.XXXXXX")"
+trap 'rm -rf "${dir:?}"' EXIT
+trap 'exit 130' INT TERM HUP
+mkdir "$dir/profile"
+ula token > "$dir/token" || fail "ULA does not answer. Check it with: sudo ula doctor"
+web="$(ula status | sed -n 's/^ULAD .* web=\(http:[^ ]*\).*/\1/p')"
+
+echo "Starting the dashboard. Ctrl+Q closes it; Ctrl+Alt+F2 opens another console."
+# No graphics card is fast enough to matter here, and one that is broken must
+# not stop the dashboard: draw with the processor.
+XKB_DEFAULT_LAYOUT="$layout" WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1 \
+MOZ_ENABLE_WAYLAND=1 MOZ_CRASHREPORTER_DISABLE=1 ULA_TOKEN_FILE="$dir/token" \
+    cage -s -- firefox-esr --no-remote --profile "$dir/profile" --kiosk "$web/" \
+    > "$dir/log" 2>&1 || { tail -n 5 "$dir/log" >&2; fail "the dashboard could not be shown"; }

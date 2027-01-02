@@ -62,6 +62,11 @@ testdisk
 # Settings built into an image
 age
 
+# ula-rescue-dashboard: one browser on the bare screen
+cage
+firefox-esr
+fonts-dejavu-core
+
 # Checks
 pciutils
 usbutils

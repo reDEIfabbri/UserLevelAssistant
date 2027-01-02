@@ -11,6 +11,9 @@ Everything you set up here is gone after a restart.
   Ask:         ula ask "Why does the disk in this computer not boot?"
   Approve:     ula status, then ula approve TASK-ID
 
+Or use the dashboard in a browser on this screen (needs 700 MB of memory):
+               ula-rescue-dashboard        (or ula-rescue-dashboard hu)
+
 To copy a broken disk, first mount a large empty one:
                sudo mkdir -p /var/lib/ula-recover
                sudo mount /dev/sdX1 /var/lib/ula-recover
