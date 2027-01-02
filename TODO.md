@@ -95,3 +95,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T83 | done | desk 1c3f5ed | packaging | - | - | Guide: a walkthrough for testing the rescue image, first in a virtual machine and then on a real computer |
 | T84 | done | desk 016a851 | test | - | - | Flaky `ula-recover` test ("the tool dies with its supervisor"): an earlier supervisor that is still exiting is taken for the one to kill |
 | T85 | open | - | daemon | - | - | ULA Connect: the official AI app (Claude Code, `agy`) stays in charge and uses ULA as an MCP plugin. Spec, and a read-only prototype: the app runs as its own user `ula-app`, which can reach only the internet and `connect.sock`. The operator reviews it |
+| T86 | open | - | packaging | - | - | Rescue image in two editions, Home (dashboard at start, network login in the dashboard, ULA Connect) and Pro (console, profiles, as now), from one build; spec first, after the operator has decided on ULA Connect |
