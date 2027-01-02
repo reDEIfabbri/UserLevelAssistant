@@ -49,7 +49,7 @@ A profile is a folder with network connections, certificates, vault secrets, ULA
 - **Encrypted with `age` and a passphrase** (scrypt, authenticated). It is loaded only when the operator types the passphrase on a console; nothing waits for it. `--unencrypted` must be asked for, and the build warns.
 - Only root can read either form in the running image, and secrets reach `ulad` on standard input. The unpacked copy is in a `0700` folder in RAM and is deleted after loading.
 - The model is set with a systemd drop-in in `/run`. An HTTP proxy is not supported, because `ulad` would use it only for the model.
-- Planned (T63): export a running system to the same format, and import one without a new image.
+- Planned (T63): export a running system to the same format, and import one without a new image ([proposal](rescue_profile_export.md)).
 
 ### 2.3 Not in the image
 
