@@ -45,8 +45,9 @@ See \f[B]ula\-config\f[R](5).
 .TP
 \f[B]\-\-backend\f[R] \f[I]name\f[R]
 LLM backend (\f[B]ULA_BACKEND\f[R], default \f[B]demo\f[R]).
-The \f[B]backend\f[R] preference in \f[I]/var/lib/ula/prefs.json\f[R]
-overrides this once set with \f[B]ula pref set backend\f[R].
+A model chosen with \f[B]ula pref set backend\f[R] or in the Web UI
+overrides this, also after a restart; see
+\f[I]/var/lib/ula/backend.json\f[R] in \f[B]FILES\f[R].
 .RS
 .TP
 \f[B]demo\f[R]
@@ -210,6 +211,18 @@ Not written with an \f[B]http://\f[R] backend.
 \f[I]/var/lib/ula/secrets.vault\f[R]
 The vault (mode 0600, owner \f[B]ulad\f[R]).
 Plaintext, protected by file mode and user separation; not encrypted.
+.TP
+\f[I]/var/lib/ula/backend.json\f[R]
+The AI model chosen with \f[B]ula pref set backend\f[R] or in the Web
+UI, with its address, but never a key.
+Where the choice used \f[B]\-\-llm\-url\f[R] or
+\f[B]\-\-llm\-model\f[R], their current value counts.
+If the choice cannot be used any more, for example because
+\f[B]strict_local_llm\f[R] was turned on, tasks fail with the reason
+until you choose again; \f[B]ulad\f[R] does not use another backend
+instead.
+Delete the file and restart \f[B]ulad\f[R] to go back to
+\f[B]\-\-backend\f[R].
 .TP
 \f[I]/var/lib/ula/prefs.json\f[R]
 Preferences set with \f[B]ula pref set\f[R].

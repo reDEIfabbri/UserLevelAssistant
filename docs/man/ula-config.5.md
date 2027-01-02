@@ -37,7 +37,7 @@ Settings are applied in this order, later ones winning: built-in defaults, this 
 ## [brain]
 
 **strict_local_llm** = *bool*
-:   Only allow LLM endpoints on loopback or a private network. Default **false** (always on with the **local_lan** backend).
+:   Only allow LLM endpoints on loopback or a private network. Also applies to models chosen in the Web UI, and turns off the cloud providers that **cli_bridge** falls back to. The tool that **cli_bridge** runs is not checked. Default **false** (always on with the **local_lan** backend).
 
 **quota_sleep_enabled** = *bool*
 :   Pause rate-limited tasks in **paused_quota** instead of failing them. Default **true**.
@@ -144,7 +144,7 @@ allowed_hosts = ["github.com", "release-assets.githubusercontent.com"]
 :   Documentation pages fetched for **ula-doc wiki**. May be deleted at any time.
 
 */var/lib/ula/prefs.json*
-:   Preferences that override **approval_policy** and the backend.
+:   Preferences that override **approval_policy**. The chosen backend is in *backend.json*; see **ulad**(8).
 
 ## SEE ALSO
 

@@ -40,6 +40,9 @@ See \f[B]APPROVAL POLICY\f[R] in \f[B]ula\f[R](1).
 .TP
 \f[B]strict_local_llm\f[R] = \f[I]bool\f[R]
 Only allow LLM endpoints on loopback or a private network.
+Also applies to models chosen in the Web UI, and turns off the cloud
+providers that \f[B]cli_bridge\f[R] falls back to.
+The tool that \f[B]cli_bridge\f[R] runs is not checked.
 Default \f[B]false\f[R] (always on with the \f[B]local_lan\f[R]
 backend).
 .TP
@@ -218,7 +221,8 @@ Documentation pages fetched for \f[B]ula\-doc wiki\f[R].
 May be deleted at any time.
 .TP
 \f[I]/var/lib/ula/prefs.json\f[R]
-Preferences that override \f[B]approval_policy\f[R] and the backend.
+Preferences that override \f[B]approval_policy\f[R].
+The chosen backend is in \f[I]backend.json\f[R]; see \f[B]ulad\f[R](8).
 .SH SEE ALSO
 \f[B]ula\f[R](1), \f[B]ulad\f[R](8), \f[B]ula\-tierc\-broker\f[R](8),
 \f[B]nft\f[R](8)

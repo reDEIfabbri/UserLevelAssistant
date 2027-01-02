@@ -103,6 +103,8 @@ ula secret set llm_api_key      # paste the key, then press Ctrl-D
 ula pref set backend http_api
 ```
 
+ULA remembers this choice after a restart. Installations that chose a model before this was saved need to run `ula pref set backend` once more.
+
 The API address and model are set with `ulad --llm-url` and `--llm-model` (for example in a systemd drop-in for `ulad.service`). See [`ulad(8)`](../man/ulad.8.md) for all backends, including `local_lan` for a model on your own network and `ula auth login` for providers that support device login.
 
 ## Uninstall

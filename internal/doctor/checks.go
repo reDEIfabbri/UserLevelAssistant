@@ -258,6 +258,7 @@ func (c *checker) files() {
 		dir(paths.StateDir, 0o755, "ulad", "ula-net"),
 		{path: "/var/lib/ula/secrets.vault", typ: 'f', mode: 0o600, owner: "ulad", group: "ula-net"},
 		{path: "/var/lib/ula/secrets.bind", typ: 'f', mode: 0o600, owner: "ulad", group: "ula-net", optional: true},
+		{path: "/var/lib/ula/backend.json", typ: 'f', mode: 0o600, owner: "ulad", group: "ula-net", optional: true}, // the chosen AI model
 		docs,
 		dir("/var/lib/ula/config-history.git", 0o700, "root", "root"),
 		dir("/var/lib/ula/workspace", 0o770, "ula", "ula-net"),
