@@ -94,7 +94,7 @@ var promptExamples = map[string]struct {
 	"ula-fs-diag":    {true, [][]string{{"--probe", "/dev/sdzz99"}, {"--superblock", "/dev/mapper/nonexistent-lv"}, {"--raid"}, {"--lvm"}}},
 	"ula-sock-diag":  {true, [][]string{{"--listen", "--tcp"}, {"--all", "--udp"}, {"--unix"}}},
 	"ula-fw-diag":    {true, [][]string{{"--nft"}, {"--iptables", "--table", "filter"}, {"--conntrack-summary"}}},
-	"ula-net-ctl":    {true, [][]string{{"link-up", "lo", "--dry-run"}, {"link-down", "nonexistent0", "--dry-run"}, {"ethtool-info", "lo"}}},
+	"ula-net-ctl":    {true, [][]string{{"link-up", "lo", "--dry-run"}, {"link-down", "nonexistent0", "--dry-run"}, {"ethtool-info", "lo"}, {"wifi-scan", "nonexistent0", "--dry-run"}}},
 	"ula-journal":    {true, [][]string{{"--kernel", "--input-file", "@file"}, {"--unit", "NetworkManager", "--lines", "5", "--input-file", "@file"}}},
 	"ula-svc": {true, [][]string{
 		{"list", "--failed", "--dry-run"}, {"status", "cups.service", "--dry-run"}, {"start", "cups.service", "--dry-run"},

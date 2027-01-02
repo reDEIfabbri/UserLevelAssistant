@@ -16,6 +16,20 @@ static void print_usage(void) {
         "  ula-svc daemon-reload [--dry-run]\n");
 }
 
+/* Services that hold the network connection. Once stopped, the assistant has
+ * no AI model left to start them again; a restart is fine. */
+static int is_network_unit(const char *unit) {
+    static const char *const names[] = {
+        "NetworkManager", "systemd-networkd", "systemd-resolved", "wpa_supplicant", "iwd", "ModemManager",
+    };
+    size_t n = strlen(unit);
+    if (n > 8 && strcmp(unit + n - 8, ".service") == 0) n -= 8;
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (strlen(names[i]) == n && strncmp(unit, names[i], n) == 0) return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (ula_sandbox_init_no_new_privs() != 0) {
         return ULA_EXIT_ERR;
@@ -76,6 +90,10 @@ int main(int argc, char **argv) {
         }
         if (strcmp(action, "status") != 0 && ula_is_protected_unit(unit)) {
             fprintf(stderr, "SECURITY_DENY: unit '%s' is protected by hardcoded denylist\n", unit);
+            return ULA_EXIT_POLICY;
+        }
+        if (strcmp(action, "stop") == 0 && is_network_unit(unit)) {
+            fprintf(stderr, "SECURITY_DENY: stopping '%s' can cut the connection to the AI model; use restart\n", unit);
             return ULA_EXIT_POLICY;
         }
     } else {
