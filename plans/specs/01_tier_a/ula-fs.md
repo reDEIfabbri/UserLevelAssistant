@@ -42,6 +42,8 @@ ula-fs symlink <target> <linkpath>
 ula-fs hardlink <src> <dst>
 ```
 
+- **Relative names**: for `read`, `write` and `append`, a relative file name means a file in the workspace (`$ULA_FS_WRITE_ROOT`). The path checks run on the joined path, so `..` is refused.
+- **Line breaks**: `write` and `append` refuse (`exit 2`) text without any line break that contains a backslash followed by `n`: a model escaped it twice. Text that means these two characters ends with a line break.
 - **Read & Find Bounds**: `read` enforces a `400`-line / `64 KiB` cap; `ls -R` caps at depth `4` / `200` entries; `find` caps at depth `6` / `200` matches (default `50`) skipping symlink loops; `write`/`append` cap at `1 MiB`; `cp` caps at `4 MiB`. `ulad` automatically routes outputs `> 30` lines through `SliceOutput` (`step-N.log`).
 
 ## 5. Hardcoded Safety Denylists & Boundaries

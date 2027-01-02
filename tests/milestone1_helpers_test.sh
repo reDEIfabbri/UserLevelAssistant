@@ -176,6 +176,15 @@ printf "alpha=1\nbeta=2\ngamma=3\n" > "$TMP_DIR/pubsrc/sample.conf"
 export ULA_FS_WRITE_ROOT="$TMP_DIR/fswork"
 assert_ok "ula-fs mkdir -p in workspace" "$BIN_DIR/ula-fs" mkdir -p "$TMP_DIR/fswork/sub"
 assert_ok "ula-fs write in workspace" "$BIN_DIR/ula-fs" write "$TMP_DIR/fswork/sub/hello.txt" $'line1\nline2\n'
+assert_ok "ula-fs write takes a name relative to the workspace" "$BIN_DIR/ula-fs" write rel/a.conf $'a = 1\nb = 2\n'
+assert_ok "ula-fs read takes a name relative to the workspace" "$BIN_DIR/ula-fs" read rel/a.conf
+assert_ok "the relative name landed in the workspace" grep -qx 'b = 2' "$TMP_DIR/fswork/rel/a.conf"
+assert_exit 3 "ula-fs blocks a relative name that leaves the workspace" "$BIN_DIR/ula-fs" write ../evil.conf "bad"
+assert_exit 3 "ula-fs blocks reading out of the workspace by a relative name" "$BIN_DIR/ula-fs" read ../../../../../../etc/shadow
+assert_exit 2 "ula-fs refuses text with double-escaped line breaks" "$BIN_DIR/ula-fs" write rel/a.conf 'a = 1\nb = 3\n'
+assert_ok "the refused write changed nothing" grep -qx 'b = 2' "$TMP_DIR/fswork/rel/a.conf"
+assert_ok "ula-fs writes a literal backslash-n in text with a line break" "$BIN_DIR/ula-fs" write rel/b.sh $'printf "a\\n"\n'
+rm -r "$TMP_DIR/fswork/rel"
 if "$BIN_DIR/ula-fs" read "$TMP_DIR/fswork/sub/hello.txt" --lines 1:2 | grepq "line2"; then
     echo "[PASS] ula-fs read --lines works"; PASS=$((PASS + 1))
 else
