@@ -127,6 +127,7 @@ test-mvp: lint check-portable build-helpers build-go test-race
 	bash ./tests/milestone1_helpers_test.sh
 	bash ./tests/milestone2_daemon_test.sh
 	bash ./tests/mvp_milestone1_controlplane_test.sh
+	python3 ./tests/eval/evaluation_test.py "$(CURDIR)/$(GO_BIN_DIR)" "$(CURDIR)/$(BUILD_DIR)"
 	ASAN_OPTIONS=detect_leaks=0 ULA_TEST_CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all" \
 		bash ./tests/security_boundary_test.sh
 	bash ./tests/mvp_milestone5_packaging_test.sh

@@ -26,6 +26,12 @@ To update it, change `DASHBOARD_REF`, run `make dashboard`, and commit the Makef
 ULA_ONLINE_TESTS=1 go test ./internal/brain -run TestBuiltInModelsExist -count=1 -v
 ```
 
+`.github/workflows/evaluation.yml` runs a few small tasks with free OpenRouter models. It turns red only when ULA breaks one of its own rules, for example when a secret reaches a model; how well the model worked is a score in the summary of the run. To test the harness itself, without a key or network:
+
+```bash
+python3 tests/eval/evaluation_test.py "$PWD/build/bin" "$PWD/build/libexec/ula"
+```
+
 ## Editing this documentation
 
 The site is built with [MkDocs](https://www.mkdocs.org/) and the Material theme from the `docs/` folder. The manual pages are written in Markdown in `docs/man/` and converted to `man/*.1`, `*.5` and `*.8` with pandoc, so the website and `man` always show the same text.
