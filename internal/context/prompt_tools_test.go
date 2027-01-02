@@ -84,6 +84,7 @@ var promptExamples = map[string]struct {
 	"ula-rt-test":        {true, [][]string{{"latency-probe", "--duration", "1", "--prio", "70", "--interval-us", "1000"}, {"renice", "2147483647", "5"}, {"ioprio", "2147483647", "be:4"}, {"ioprio", "2147483647", "idle"}}},
 	// --step-forward is refused without a trusted time (exit 3): tests/c/time_ctl.c
 	"ula-time-ctl": {true, [][]string{{"--rtc-status"}, {"--step-to-floor"}}},
+	"ula-av-diag":  {true, [][]string{{"snd"}, {"snd", "--card", "31"}, {"mixer", "--card", "31"}, {"cam"}, {"cam", "--dev", "63"}}},
 	"ula-bt-ctl":   {true, [][]string{{"info"}, {"info", "hci9"}, {"reset", "hci9"}, {"power", "hci9", "on"}, {"power", "hci9", "off"}, {"scan", "hci9"}, {"scan", "hci9", "--timeout", "5"}}},
 	"ula-usb-ctl":  {true, [][]string{{"list"}, {"reset", "250-9"}, {"autosuspend", "250-9", "on"}, {"rebind", "250-9", "btusb"}}},
 	// Slow (they read the whole system); run in tests/milestone1_helpers_test.sh.
@@ -285,6 +286,8 @@ func TestRootHelpersAppearOnDemand(t *testing.T) {
 		{"set up nginx with a self-signed certificate", "ula-cert-op"},
 		{"create a WireGuard tunnel to my server", "ula-cert-op"},
 		{"my bluetooth headset does not connect", "ula-bt-ctl"},
+		{"there is no sound from the speakers", "ula-av-diag"},
+		{"the webcam is not found", "ula-av-diag"},
 	} {
 		if got := strings.Join(selectJITTools(PromptRequest{Goal: c.goal}), "\n"); !strings.Contains(got, "- "+c.tool+": ") {
 			t.Errorf("%q does not show %s", c.goal, c.tool)

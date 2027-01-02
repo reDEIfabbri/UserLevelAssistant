@@ -217,6 +217,14 @@
       "replay": false
     },
     {
+      "name": "ula-av-diag",
+      "tier": "B",
+      "area": "Input, real time and clock",
+      "title": "Sound cards, mixer and cameras, without hearing or seeing anything",
+      "privilege": "cap_dac_read_search (raised only when needed)",
+      "replay": false
+    },
+    {
       "name": "ula-input-diag",
       "tier": "B",
       "area": "Input, real time and clock",

@@ -28,7 +28,7 @@ ULA enforces strict privilege separation and data-loss prevention (DLP) across e
    - **`ula`**: Operator CLI communicating with `ulad` over `ulad`-owned `/run/ula/operator.sock` (`SO_PEERCRED` restricted to `ula-operator` and `root`).
 2. **Three-Tier C Helper Hierarchy (`helpers/`)**:
    - **Tier A (Unprivileged `UID ula`)**: `ula-see`, `ula-gui`, `ula-launch`, `ula-doc`, `ula-slice`, `ula-hw-probe`, `ula-fs`, `ula-pkg-verify`, `ula-sec-audit`, `ula-stress`, `ula-aur`.
-   - **Tier B (Zero-Root Scoped Capabilities/Groups + Landlock ABI v1–v5, fail-closed for privileged helpers + seccomp-BPF)**: `ula-dmesg`, `ula-pci-diag`, `ula-net-diag`, `ula-net-ctl`, `ula-sock-diag`, `ula-smart-diag`, `ula-fs-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-crash-irq-diag`, `ula-power-thermal`, `ula-usb-ctl`, `ula-bt-ctl`, `ula-fw-diag`, `ula-journal`, `ula-svc`, `ula-uinput`.
+   - **Tier B (Zero-Root Scoped Capabilities/Groups + Landlock ABI v1–v5, fail-closed for privileged helpers + seccomp-BPF)**: `ula-dmesg`, `ula-pci-diag`, `ula-net-diag`, `ula-net-ctl`, `ula-sock-diag`, `ula-smart-diag`, `ula-fs-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-crash-irq-diag`, `ula-power-thermal`, `ula-usb-ctl`, `ula-bt-ctl`, `ula-av-diag`, `ula-fw-diag`, `ula-journal`, `ula-svc`, `ula-uinput`.
    - **Tier C (Narrow Single-Purpose `UID 0` Helpers with Blind Secret Injection & Git Rollback)**: `ula-etc-snapshot`, `ula-etc-patch`, `ula-pkg-install`.
 3. **5-Layer Secret & DLP Architecture**:
    - Plaintext vault secrets are kept out of LLM prompts, terminal logs, Asciinema `.cast` recordings, Web UI responses, and generated `reproduce.sh` scripts.
@@ -51,7 +51,7 @@ ULA enforces strict privilege separation and data-loss prevention (DLP) across e
 | [`cmd/`](cmd/) | Go entrypoints for `ulad`, `ula`, `ula-worker`, and `ula-tierc-broker` |
 | [`internal/`](internal/) | Core Go packages (`auth`, `brain`, `context`, `dlp`, `ipc`, `replay`, `store`, `stream`, `tierc`, `webui`) |
 | [`internal/webui/dist/`](internal/webui/dist/) | Build of the operator dashboard, [ula-dashboard](https://github.com/reDEIfabbri/ula-dashboard), at the commit pinned in the `Makefile`; embedded into `ulad` (`make dashboard` to rebuild, do not edit by hand) |
-| [`helpers/`](helpers/) | 42 compiled C11 helpers (`common/`, `tier_a/`, `tier_b/`, `tier_c/`) |
+| [`helpers/`](helpers/) | 43 compiled C11 helpers (`common/`, `tier_a/`, `tier_b/`, `tier_c/`) |
 | [`.github/`](.github/) | [`SECURITY.md`](.github/SECURITY.md) disclosure policy and GitHub Actions CI workflow |
 | [`configs/`](configs/) | `systemd` units/slices (incl. the Tier C root broker), `polkit`, `udev`, `nftables`, `i3.conf`, and `config.toml` |
 | [`scripts/`](scripts/) | Idempotent installer (`install.sh`), X11 session supervisor (`ula-x11-session`), and HUD panel |

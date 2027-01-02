@@ -16,7 +16,7 @@
 
 ## Known Open Limitations (Tracked for Phase 2 MVP)
 
-- **Physical Workstation Device Groups**: `UID ula` is no longer in `video`, `audio` or `render` (camera, console framebuffer and microphone nodes); `scripts/install.sh` removes these memberships on upgrade. Sound and camera metadata will come from the metadata-only `ula-av-diag` helper (specified, not built yet).
+- **Physical Workstation Device Groups**: `UID ula` is no longer in `video`, `audio` or `render` (camera, console framebuffer and microphone nodes); `scripts/install.sh` removes these memberships on upgrade. Sound and camera metadata comes from the metadata-only `ula-av-diag` helper.
 - **Snapshot History from Older Installs**: Snapshots no longer commit Wi-Fi profiles (NetworkManager, wpa_supplicant, iwd), which hold resolved secrets, and untrack ones an older version committed. Commits made before that still hold old values in `/var/lib/ula/config-history.git` (`0700 root`); to purge them, move the repository aside as root and let the next snapshot start a new one.
 - **Unimplemented Milestone 2/3 Helpers**: Several Tier B/C specs under `plans/specs/` are design specifications not yet implemented in C.
 
