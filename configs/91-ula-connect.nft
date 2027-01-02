@@ -1,0 +1,32 @@
+#!/usr/sbin/nft -f
+# /etc/nftables.d/91-ula-connect.nft
+#
+# ULA Connect: what an AI app that runs as "ula-app" may reach. Loaded by
+# `ula connect` before the app starts (ExecStartPre); if that fails, the app
+# does not start. The rules stay loaded afterwards.
+#
+# The app needs its provider on the internet, and a DNS server, which is often
+# the router or 127.0.0.53. It must not reach this computer (dashboard, VNC,
+# databases) or the local network (router, NAS, printers).
+#
+# Not covered: neighbours with a public IPv6 address look like the internet.
+
+table inet ula_connect
+delete table inet ula_connect
+
+table inet ula_connect {
+    chain app_output {
+        type filter hook output priority 0; policy accept;
+
+        meta skuid != "ula-app" accept
+        meta l4proto { tcp, udp } th dport 53 accept
+        # Answers to a browser on this computer: the app's own login page.
+        oifname "lo" ct direction reply accept
+        oifname "lo" counter reject
+        ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } counter reject
+        ip6 daddr { ::/127, ::ffff:0:0/96, fc00::/7, fe80::/10, ff00::/8 } counter reject
+        tcp dport { 80, 443 } accept
+        udp dport 443 accept
+        counter reject
+    }
+}

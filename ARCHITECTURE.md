@@ -69,6 +69,7 @@ All are in `/run/ula/`. The kernel tells the server who is calling (`SO_PEERCRED
 | `worker.sock` | `ulad` | `ula` |
 | `doc-proxy.sock` | `ulad` | `ula` |
 | `tierc.sock` | `ula-tierc-broker` | `ulad` (and root); never `ula` |
+| `connect/connect.sock` | `ulad`, only with `[connect] enabled = true` | `ula-app` (and root): read-only helper calls |
 
 ### Decisions
 
@@ -209,6 +210,8 @@ The model connection lives in `ulad` only. API keys and OAuth tokens are in the 
 - **A CLI only thinks.** `cli_bridge` starts the CLI as `ulad`, with its own home directory, no access to tools where the CLI offers that switch, and a scrubbed prompt. Its answer is a proposal like any other and passes the same tiers and approvals.
 - **Limits do not lose work.** On a quota error `ulad` tries the next configured provider or saves the task, pauses it and resumes when the limit resets, also after a restart.
 - **Small prompts.** Output is sliced and older turns become one-line entries, so the prompt does not grow with the task, and its beginning stays identical for the provider's cache ([PROMPT_AND_CONTEXT.md](PROMPT_AND_CONTEXT.md)).
+
+**ULA Connect** (preview, off by default) is the other direction: an AI provider's own app, signed in with a subscription, calls the read-only helpers as a plugin. It runs as the user `ula-app` in a closed-off area, and `ulad` decides what it may call ([spec](plans/specs/04_system_and_deploy/ula_connect.md)).
 
 Providers, model rotation and CLI flags: [ulad.md](plans/specs/00_core/ulad.md).
 

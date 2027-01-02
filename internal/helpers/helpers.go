@@ -56,6 +56,8 @@ type Helper struct {
 
 	Replay *Replay // nil: never
 
+	Reads []string // calls that change nothing (reads.go); nil: none
+
 	// WorkerDev: ula-worker also accepts this Tier C helper. It runs there
 	// without privileges, for the fake /etc of tests and development.
 	WorkerDev bool
@@ -79,37 +81,37 @@ var table = []Helper{
 	{Name: "ula-see", Tier: A, Area: work, Title: "Sees the virtual desktop: text, windows, screenshots"},
 	{Name: "ula-gui", Tier: A, Area: work, Title: "Mouse and keyboard on the virtual desktop", Replay: &Replay{}},
 	{Name: "ula-launch", Tier: A, Area: work, Title: "Starts programs on the virtual desktop"},
-	{Name: "ula-doc", Tier: A, Area: work, Title: "Reads man pages, package docs and wikis"},
-	{Name: "ula-slice", Tier: A, Area: work, Title: "Shows parts of long task logs"},
-	{Name: "ula-pkg-verify", Tier: A, Area: work, Title: "Installed files compared with the package database"},
-	{Name: "ula-sec-audit", Tier: A, Area: work, Title: "lynis security audit without root"},
+	{Name: "ula-doc", Tier: A, Area: work, Title: "Reads man pages, package docs and wikis", Reads: []string{"*"}},
+	{Name: "ula-slice", Tier: A, Area: work, Title: "Shows parts of long task logs", Reads: []string{"*"}},
+	{Name: "ula-pkg-verify", Tier: A, Area: work, Title: "Installed files compared with the package database", Reads: []string{"*"}},
+	{Name: "ula-sec-audit", Tier: A, Area: work, Title: "lynis security audit without root", Reads: []string{"*"}},
 	{Name: "ula-stress", Tier: A, Area: work, Title: "Short memory and CPU checks"},
 	{Name: "ula-aur", Tier: A, Area: work, Title: "Build an AUR package (without installing it)"},
-	{Name: "ula-hw-probe", Tier: A, Area: work, Title: "Hardware and kernel overview"},
+	{Name: "ula-hw-probe", Tier: A, Area: work, Title: "Hardware and kernel overview", Reads: []string{"*"}},
 	{Name: "ula-fs", Tier: A, Area: work, Title: "Files in the workspace",
-		Replay: &Replay{Subs: []string{"mkdir", "write", "append", "cp", "mv", "rm", "symlink", "hardlink"}}},
+		Replay: &Replay{Subs: []string{"mkdir", "write", "append", "cp", "mv", "rm", "symlink", "hardlink"}}, Reads: []string{"map *", "ls *", "find *", "stat *", "read *"}},
 
-	{Name: "ula-dmesg", Tier: B, Area: kernel, Title: "Kernel messages", Caps: "cap_syslog=ep"},
-	{Name: "ula-pci-diag", Tier: B, Area: board, Title: "PCIe devices and links", Caps: "cap_sys_admin=ep"},
-	{Name: "ula-net-diag", Tier: B, Area: network, Title: "Ping, ARP, path MTU, DHCP test and LLDP", Caps: "cap_net_bind_service,cap_net_raw=ep"},
-	{Name: "ula-net-ctl", Tier: B, Area: network, Title: "Links, Wi-Fi scan and network settings", Caps: "cap_net_admin=ep", Replay: &Replay{}},
-	{Name: "ula-sock-diag", Tier: B, Area: network, Title: "Which program owns a socket", Caps: "cap_dac_read_search,cap_sys_ptrace=ep"},
-	{Name: "ula-smart-diag", Tier: B, Area: storage, Title: "Disk health, read-only", Caps: "cap_dac_read_search,cap_sys_admin,cap_sys_rawio=ep"},
-	{Name: "ula-fs-diag", Tier: B, Area: storage, Title: "File system, RAID and LVM headers", Caps: "cap_dac_read_search=ep"},
-	{Name: "ula-proc-diag", Tier: B, Area: kernel, Title: "Processes: locks, hangs and pressure", Caps: "cap_dac_read_search,cap_sys_ptrace=p"},
-	{Name: "ula-dmi-acpi", Tier: B, Area: board, Title: "Board data, ACPI tables and events", Caps: "cap_dac_read_search=p"},
-	{Name: "ula-crash-irq-diag", Tier: B, Area: kernel, Title: "Kernel crashes, memory errors and interrupt storms", Caps: "cap_dac_read_search=p"},
-	{Name: "ula-power-thermal", Tier: B, Area: board, Title: "Temperatures, throttling and battery; governor, turbo and ASPM until reboot", Caps: "cap_dac_override=p"},
-	{Name: "ula-usb-ctl", Tier: B, Area: board, Title: "USB: reset, autosuspend and driver rebind", Caps: "cap_dac_override=p"},
-	{Name: "ula-bt-ctl", Tier: B, Area: board, Title: "Bluetooth: adapter state, restart, power and nearby devices", Caps: "cap_net_admin=p"},
+	{Name: "ula-dmesg", Tier: B, Area: kernel, Title: "Kernel messages", Caps: "cap_syslog=ep", Reads: []string{"*"}},
+	{Name: "ula-pci-diag", Tier: B, Area: board, Title: "PCIe devices and links", Caps: "cap_sys_admin=ep", Reads: []string{"*"}},
+	{Name: "ula-net-diag", Tier: B, Area: network, Title: "Ping, ARP, path MTU, DHCP test and LLDP", Caps: "cap_net_bind_service,cap_net_raw=ep", Reads: []string{"ifaces *", "status *", "sockets *", "ping *", "pmtud *", "arp *", "lldp *"}},
+	{Name: "ula-net-ctl", Tier: B, Area: network, Title: "Links, Wi-Fi scan and network settings", Caps: "cap_net_admin=ep", Replay: &Replay{}, Reads: []string{"wifi-scan *", "ethtool-info *"}},
+	{Name: "ula-sock-diag", Tier: B, Area: network, Title: "Which program owns a socket", Caps: "cap_dac_read_search,cap_sys_ptrace=ep", Reads: []string{"*"}},
+	{Name: "ula-smart-diag", Tier: B, Area: storage, Title: "Disk health, read-only", Caps: "cap_dac_read_search,cap_sys_admin,cap_sys_rawio=ep", Reads: []string{"*"}},
+	{Name: "ula-fs-diag", Tier: B, Area: storage, Title: "File system, RAID and LVM headers", Caps: "cap_dac_read_search=ep", Reads: []string{"*"}},
+	{Name: "ula-proc-diag", Tier: B, Area: kernel, Title: "Processes: locks, hangs and pressure", Caps: "cap_dac_read_search,cap_sys_ptrace=p", Reads: []string{"*"}},
+	{Name: "ula-dmi-acpi", Tier: B, Area: board, Title: "Board data, ACPI tables and events", Caps: "cap_dac_read_search=p", Reads: []string{"*"}},
+	{Name: "ula-crash-irq-diag", Tier: B, Area: kernel, Title: "Kernel crashes, memory errors and interrupt storms", Caps: "cap_dac_read_search=p", Reads: []string{"*"}},
+	{Name: "ula-power-thermal", Tier: B, Area: board, Title: "Temperatures, throttling and battery; governor, turbo and ASPM until reboot", Caps: "cap_dac_override=p", Reads: []string{"--thermal", "--battery"}},
+	{Name: "ula-usb-ctl", Tier: B, Area: board, Title: "USB: reset, autosuspend and driver rebind", Caps: "cap_dac_override=p", Reads: []string{"list"}},
+	{Name: "ula-bt-ctl", Tier: B, Area: board, Title: "Bluetooth: adapter state, restart, power and nearby devices", Caps: "cap_net_admin=p", Reads: []string{"info *"}},
 	{Name: "ula-rt-test", Tier: B, Area: input, Title: "How late real-time threads wake up; nice and ioprio", Caps: "cap_sys_nice=p"},
-	{Name: "ula-time-ctl", Tier: B, Area: input, Title: "Clock status; sets a clock that is behind forward to a trusted time", Caps: "cap_sys_time=p"},
-	{Name: "ula-gpu-diag", Tier: B, Area: board, Title: "Graphics cards, monitors and stuck rings, never the screen", Caps: "cap_dac_read_search=p"},
-	{Name: "ula-av-diag", Tier: B, Area: input, Title: "Sound cards, mixer and cameras, without hearing or seeing anything", Caps: "cap_dac_read_search=p"},
-	{Name: "ula-input-diag", Tier: B, Area: input, Title: "What input devices can do, without seeing input", Group: "input"},
-	{Name: "ula-fw-diag", Tier: B, Area: network, Title: "Firewall rules and connections, read-only", Caps: "cap_net_admin=ep"},
-	{Name: "ula-journal", Tier: B, Area: services, Title: "System journal, filtered", Group: "systemd-journal"},
-	{Name: "ula-svc", Tier: B, Area: services, Title: "Starts, stops and restarts services", Replay: &Replay{}}, // polkit
+	{Name: "ula-time-ctl", Tier: B, Area: input, Title: "Clock status; sets a clock that is behind forward to a trusted time", Caps: "cap_sys_time=p", Reads: []string{"--rtc-status"}},
+	{Name: "ula-gpu-diag", Tier: B, Area: board, Title: "Graphics cards, monitors and stuck rings, never the screen", Caps: "cap_dac_read_search=p", Reads: []string{"*"}},
+	{Name: "ula-av-diag", Tier: B, Area: input, Title: "Sound cards, mixer and cameras, without hearing or seeing anything", Caps: "cap_dac_read_search=p", Reads: []string{"*"}},
+	{Name: "ula-input-diag", Tier: B, Area: input, Title: "What input devices can do, without seeing input", Group: "input", Reads: []string{"*"}},
+	{Name: "ula-fw-diag", Tier: B, Area: network, Title: "Firewall rules and connections, read-only", Caps: "cap_net_admin=ep", Reads: []string{"*"}},
+	{Name: "ula-journal", Tier: B, Area: services, Title: "System journal, filtered", Group: "systemd-journal", Reads: []string{"*"}},
+	{Name: "ula-svc", Tier: B, Area: services, Title: "Starts, stops and restarts services", Replay: &Replay{}, Reads: []string{"list *", "status *"}}, // polkit
 	{Name: "ula-uinput", Tier: B, Area: input, Title: "Virtual input device for the virtual desktop", Group: "ula-uinput"},
 
 	// A rollback names a snapshot that exists only on the original machine.

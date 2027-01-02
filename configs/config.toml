@@ -64,3 +64,9 @@ prompts = false
 keep_days = 30
 # Above this size in total, delete the oldest tasks first (1 to 10240).
 max_mb = 256
+
+[connect]
+# ULA Connect (preview): true lets an AI app, started with `ula connect APP`,
+# look at this computer through ULA's read-only helpers. What they find goes to
+# the provider of that app. The app runs as its own user without other access.
+enabled = false

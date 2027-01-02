@@ -194,6 +194,14 @@ Default \f[B]256\f[R].
 It never deletes the record of an unfinished task.
 An invalid value or an unknown key in this section stops \f[B]ulad\f[R]
 from starting, so a typo cannot silently turn the record off.
+.SH [connect]
+.TP
+\f[B]enabled\f[R] = \f[I]bool\f[R]
+\f[B]true\f[R] lets an AI app, started with \f[B]ula connect\f[R], call
+the read\-only helpers.
+What they find goes to the provider of the app.
+Cannot be used together with \f[B]strict_local_llm\f[R].
+Default \f[B]false\f[R].
 .SH UNUSED KEYS
 \f[B]ulad\f[R] logs a warning for every key it does not use, naming the
 line, for example:

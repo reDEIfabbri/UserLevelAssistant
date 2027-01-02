@@ -126,3 +126,4 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | Evaluation with Real Models | Nightly run against free OpenRouter models: rules of ULA pass or fail, the work of the model is scored | [model_evaluation.md](04_system_and_deploy/model_evaluation.md) |
 | Prompt History | Optional record of complete prompts and answers for audits: off by default, secrets removed, deleted by age | [prompt_history.md](04_system_and_deploy/prompt_history.md) |
 | Using an AI Subscription | Proposal: what OpenAI, Google and Anthropic allow, and a login with ChatGPT and OpenRouter | [subscription_logins.md](04_system_and_deploy/subscription_logins.md) |
+| ULA Connect | Preview, off by default: an AI provider's own app uses the read-only helpers as a plugin, confined as user `ula-app` | [ula_connect.md](04_system_and_deploy/ula_connect.md) |
