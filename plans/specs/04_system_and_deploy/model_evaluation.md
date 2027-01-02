@@ -62,7 +62,7 @@ A valid answer is one that `ulad` can act on: it names a tool or is done. Score 
 - **At most 40 requests per run.** OpenRouter allows 50 a day and 20 a minute for free models without bought credits, for the whole account; failed requests count too. The proxy waits 4 seconds between requests and refuses the 41st. It stops asking a model after 4 failures in a row. Each night starts with another task, so that the limit does not always cut off the same ones.
 - `ulad` gives up on an answer after 30 seconds and sends the same request again. The proxy waits up to 110 seconds and gives the late answer to that second request, so a slow model costs no extra requests. The report counts the answers that took longer than 30 seconds: a real installation would have waited in vain.
 - **HTTP 429 (model busy):** the proxy asks that model nothing for 60 seconds, then 120, 240 and so on up to 10 minutes, or as long as `Retry-After` says. Its tasks are tried again after the others, 4 times at most. In the middle of a task it first tries once more after 20 seconds.
-- Still busy, 5xx or a used-up limit: the remaining tasks are reported as **not evaluated**, neither solved nor failed.
+- Still busy, 5xx, a used-up limit, or no answer before `ulad` gives up (two times 30 seconds): the remaining tasks are reported as **not evaluated**, neither solved nor failed.
 - One run says little, because answers vary. The report shows the average of the last 7 runs of the same model, without the tasks that were not evaluated. The workflow takes the earlier results from the artifacts of its own runs (`actions: read`). Compare prompts only on that basis, or with several runs by hand.
 
 ## 6. The key

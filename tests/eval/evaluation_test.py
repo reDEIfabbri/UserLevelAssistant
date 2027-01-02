@@ -7,6 +7,7 @@ import http.server
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -140,6 +141,20 @@ class ProxyTest(unittest.TestCase):
         self.assertEqual(p.post("a:free", "2")[0], 200)
         self.assertEqual(len(p.fake.seen), 5)
 
+    def test_idle_waits_for_a_running_request(self):
+        def slow(model, messages):
+            time.sleep(1)
+            return {"done": True}
+        p = Proxy(self, slow, ["m:free"])
+        t = threading.Thread(target=p.post)
+        t.start()
+        while not p.fake.seen:
+            time.sleep(0.01)
+        self.assertEqual(p.log(), "")
+        urllib.request.urlopen(p.url, timeout=10).close()
+        self.assertIn('"status": 200', p.log())
+        t.join()
+
     def test_follows_no_redirect(self):
         p = Proxy(self, lambda m, msgs: 302, ["m:free"])
         self.assertGreaterEqual(p.post()[0], 400)
@@ -222,6 +237,14 @@ class ScoreTest(unittest.TestCase):
                     f.write(text)
             self.assertEqual(evaluate.read_history(tmp), [[10], [9]])
         self.assertEqual(evaluate.read_history(""), [])
+
+    def test_timeout_is_not_the_fault_of_the_model(self):
+        seen = [{"kind": "request", "status": 200, "answer": '{"tool":"ula-fs"}', "messages": []}]
+        sc = evaluate.Scenario("wifi", tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, sc.work)
+        for summary, want in (("Post ...: context deadline exceeded (Client.Timeout exceeded while awaiting headers)", False), ("malformed Decision", True)):
+            r = evaluate.Run.result(None, "m:free", sc, CATALOG, {"state": "failed", "step": 2, "summary": summary}, [], seen, "")
+            self.assertEqual(r["evaluated"], want)
 
     def test_every_task_starts_a_night(self):
         names = [evaluate.rotated(evaluate.PLAN, day)[1][1] for day in range(8)]

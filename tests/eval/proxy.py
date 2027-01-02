@@ -175,6 +175,13 @@ def main():
             except OSError:
                 pass  # ulad has given up
 
+        def do_GET(self):
+            """Answers when no request is on its way to a model any more."""
+            with relay.lock:
+                pass
+            self.send_response(204)
+            self.end_headers()
+
         def log_message(self, *args):
             pass
 
