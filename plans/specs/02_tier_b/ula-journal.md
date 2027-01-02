@@ -23,7 +23,7 @@ Allows `ula` to read daemon/service and kernel logs (`NetworkManager`, `bluetoot
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
-**Implementation status (2026-12-14):** reads the newest matching lines of the text syslog (`/var/log/syslog` or `/var/log/messages`) or `--input-file`. Reading the binary systemd journal is not implemented: on journald-only hosts it exits `4`, as do `--boot`, `--since` and `--priority`.
+**Implementation status (T89):** reads the systemd journal through `libsystemd`. Without one, it reads the newest matching lines of the text syslog (`/var/log/syslog` or `/var/log/messages`), as for `--input-file`; `--boot`, `--since` and `--priority` then exit `4`.
 
 ```text
 ula-journal --unit <unit-name> [--since "<ts>"] [--lines <1..200>] [--priority emerg..info]
@@ -32,11 +32,11 @@ ula-journal --kernel [--boot <0|-1>] [--lines <1..200>]
 
 - `--unit` validates against `^[A-Za-z0-9@._:-]+$` and checks against the security/auth unit denylist before attaching `sd_journal_add_match`.
 
-### 4.1 Reading the systemd journal (T89, proposal)
+### 4.1 Reading the systemd journal
 
-Most systems log only to the systemd journal, where the helper exits `4` today. So ULA can see **that** a service failed, but not **why**.
+Most systems log only to the systemd journal. Without it, ULA sees **that** a service failed, but not **why**.
 
-**No new permission is needed.** The installer already gives the helper the group `systemd-journal` (`2750`, ACL `u:ula:rx`), as section 1 says. Only the reading is missing. `ula` itself stays outside the group.
+**No new permission is needed.** The installer already gives the helper the group `systemd-journal` (`2750`, ACL `u:ula:rx`), as section 1 says. `ula` itself stays outside the group.
 
 **How:** `dlopen("libsystemd.so.0")` before the sandbox, as `ula-see` does for X11. No new build dependency: a system with a journal has the library. Without it: exit `4`. The text logs stay as a fallback.
 
@@ -47,7 +47,7 @@ Measured on 2027-01-02 with systemd 262 (Arch Linux), with the sandbox of sectio
 | `libsystemd` only | 12 of 5034 messages **unreadable**: libsystemd loads the decompressor only when it meets a compressed (long) message, and Landlock then refuses the file |
 | Also `libzstd.so.1`, `liblz4.so.1`, `liblzma.so.5`, if present, before the sandbox | All readable |
 
-So the helper loads them first. If a message still cannot be read, it prints `[message could not be read]`; it must never leave one out silently. Still to check in the VM: Debian's systemd 257, with the group instead of the access of a login user.
+So the helper loads them first. If a message still cannot be read, it prints `[message could not be read]`; it must never leave one out silently. Also tested on Debian with systemd 257, as the user `ula` with the group of the helper.
 
 **What `--unit X` returns:**
 
@@ -61,26 +61,29 @@ Any process may write the fields **without** an underscore, so those count only 
 
 **Filters**, checked for each entry after the match, so that no option can switch them off:
 
-- Section 5 applies: no `auth` or `authpriv`, no excluded programs, no people (`_UID` of 1000 or more, except `ula`).
+- Section 5 applies: no `auth` or `authpriv`, no excluded programs, no people (`_UID` of 1000 or more, except `ula`, systemd's dynamic users 61184 to 65519, and `nobody`). So the lines of a **service that runs as a normal user** are missing too; systemd's messages about it are there. The last line of the output always says so.
+- Units of sessions are refused: `user@*`, `user-*`, `session-*`, scopes and slices.
+- Kernel messages of the audit system, which name logins.
 - Only the system's journal files (`SD_JOURNAL_SYSTEM`), this computer's only.
-- Protected units (`ssh`, `polkit`, `ulad` and others): **only systemd's own messages about them**, for example that `ssh.service` failed with status 255. Never their own lines, which name users and addresses. Today they are refused completely.
+- Protected units (`ssh`, `polkit`, `ulad` and others): **only systemd's own messages about them**, for example that `ssh.service` failed with status 255. Never their own lines, which name users and addresses. In text logs, which cannot tell who wrote a line, they are refused completely.
 - Control characters are removed, and a message is cut after 1000 characters.
 - `ulad` removes known secrets, as from every output. **A password that a service writes to its log in an unknown form is not recognised.**
 
-**Options:** `--boot 0|-1` (default `0`), `--since` (`YYYY-MM-DD HH:MM` or `-30min`), `--priority` (this level and more severe), `--lines` (newest entries, default 50).
+**Options:** `--boot 0|-1` (default `0`, or all boots with `--since`), `--since` (`YYYY-MM-DD HH:MM` in local time, `-30min` or `-2h`), `--priority` (this level and more severe), `--lines` (newest entries, default 50).
 
 **Limits:** it stops after 100,000 entries or 10 seconds and says so.
 
-### 4.2 `ula-svc status` for protected units (T89, proposal)
+### 4.2 `ula-svc status` for protected units
 
-`ula-svc status ssh.service` is refused today, although it changes nothing: the check for changes also covers reading. It should be allowed and show what `status` shows for other units: loaded, active, and the exit status. `start`, `stop`, `restart` and `reload` stay refused. The boundary, polkit, does not change.
+`ula-svc status ssh.service` changes nothing, so it is allowed. It shows a fixed list of states (loaded, active, result, exit status, times), not the process list of `systemctl status`, which names the people who are logged in. `start`, `stop`, `restart` and `reload` stay refused. The boundary, polkit, does not change.
 
-### 4.3 Decisions for the operator
+### 4.3 Decided by the operator (2027-01-02)
 
-1. **Read the journal** with the filters above. What services log then reaches the AI model. Recommended: this is what the helper was specified for.
-2. **Protected units**: allow their status, and systemd's messages about them. This loosens a check. Recommended, because "why does SSH not start?" is a common question.
+The helper reads the journal with these filters, although what services log then reaches the AI model. The status of protected units, and systemd's messages about them, may be shown.
 
-### 4.4 Tests to add
+### 4.4 Tests on a real system
+
+They need root and systemd, so they are done by hand in a VM:
 
 - A service that fails with a message: the message and systemd's line are there.
 - A long (compressed) message is complete.
@@ -99,8 +102,8 @@ Any process may write the fields **without** an underscore, so those count only 
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
-- **Output**: `[ts] <unit|kernel> <prio>: <message>` (auto-sliced if `> 30` lines into `step-N.log`).
-- **Exit Codes**: `0` OK, `1` no matching entries, `2` invalid flags/unit pattern, `3` attempted query of denied unit (`sshd`/`ulad`/`authpriv`), `4` `systemd-journald` binary logs unavailable.
+- **Output**: `[ts] <program|kernel> <prio>: <message>`, oldest first, then `JOURNAL_OK source=journal scope=... emitted=N hidden=N` (auto-sliced if `> 30` lines into `step-N.log`).
+- **Exit Codes**: `0` OK, `1` the journal cannot be searched (no matching entry is `0` with `emitted=0`), `2` invalid flags/unit pattern, `3` attempted query of denied unit (`sshd`/`ulad`/`authpriv`), `4` `systemd-journald` binary logs unavailable.
 - Read-only diagnostic tool; never modifies `reproduce.sh`.
 
 ## 7. Cross-Platform PAL Mapping

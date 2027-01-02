@@ -202,9 +202,10 @@ These commands run natively without `sudo` or capabilities:
 ##### 4. `/usr/local/libexec/ula/ula-journal`
 - **Mechanism & Confinement**: `2750 root:systemd-journal` + POSIX ACL `u:ula:rx` + Landlock RO (`/var/log/journal`, `/run/log/journal`, `/etc/machine-id`) + `seccomp-bpf`.
 - **Purpose**: Compiled `sd_journal_*` reader allowing `ula` to inspect why a service (`NetworkManager`, `bluetooth`, `nginx`, `pipewire`, `postgresql`) failed or crashed without granting `ula` the `systemd-journal` or `adm` group.
-- **Allowed Arguments**: `--unit <service>`, `--kernel`, `--boot [offset]`, `--since <ts>`, `--lines <N>`, `--priority <lvl>`.
+- **Allowed Arguments**: `--unit <service>`, `--kernel`, `--boot 0|-1`, `--since <ts>`, `--lines <N>`, `--priority <lvl>`.
 - **Hardcoded Restrictions & What It Cannot Do**:
   - Hard-blocks `SYSLOG_FACILITY=4/10` (`auth`/`authpriv`), `_COMM=sshd`, `sudo`, `su`, `polkitd`, `ulad`, `login`, `passwd`, and any `_UID` belonging to the human operator's interactive desktop session.
+  - For protected units (`ssh.service`, `ulad.service` and others) it shows only what systemd (`_PID=1`) says about them.
   - Pipes every journal line through the Layer 3 DLP Scrubber before returning stdout.
 
 ##### 5. `/usr/local/libexec/ula/ula-svc`
@@ -213,7 +214,7 @@ These commands run natively without `sudo` or capabilities:
 - **Allowed Arguments**: `list [--active|--failed|--all] [--dry-run]`, `<status|start|stop|restart|reload> <unit> [--dry-run]`, `daemon-reload [--dry-run]`.
 - **Hardcoded Restrictions & What It Cannot Do**:
   - The boundary is `polkitd`, not `ula-svc`: `UID ula` can call `systemctl` directly from `:99`, so the polkit rule grants `manage-units` only for lifecycle verbs on the explicit `ULA_MANAGED_UNITS` list and denies everything else (transient units, `debug-shell`, `emergency`/`poweroff` targets, unit files, `set-environment`).
-  - `ula-svc` additionally rejects protected units (`ulad.service`, `nftables.service`, `iptables.service`, `ufw.service`, `sshd.service`, `polkit.service`, `dbus.service`, `systemd-logind.service`, `display-manager.service`, `getty@*`) early with a clear `SECURITY_DENY` message.
+  - `ula-svc` additionally rejects changes to protected units (`ulad.service`, `nftables.service`, `iptables.service`, `ufw.service`, `sshd.service`, `polkit.service`, `dbus.service`, `systemd-logind.service`, `display-manager.service`, `getty@*`) early with a clear `SECURITY_DENY` message.
 
 ---
 

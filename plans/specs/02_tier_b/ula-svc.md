@@ -41,7 +41,7 @@ ula-svc daemon-reload [--dry-run]
   - `ulad.service`, `nftables.service`, `iptables.service`, `ufw.service`, `firewalld.service`,
   - `sshd.service`, `polkit.service`, `dbus.service`, `systemd-logind.service`,
   - `display-manager.service`, `gdm*.service`, `lightdm.service`, `sddm.service`, `getty@*`, `ula-worker.service`.
-- **Proposal (T89)**: allow `status` for protected units; changes stay refused. See [ula-journal.md](ula-journal.md) section 4.2.
+- **`status` is allowed for protected units**, as a fixed list of states without processes; changes stay refused. See [ula-journal.md](ula-journal.md) section 4.2.
 - **No Unit File Creation**: Cannot write or override `.service` unit files (service file edits go through audited Tier C `ula-etc-patch`).
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration

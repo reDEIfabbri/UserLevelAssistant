@@ -391,8 +391,22 @@ else
 fi
 
 printf "2026-11-18 NetworkManager[500]: wlan0 connected\n2026-11-18 sshd[900]: Failed password\n" > "$TMP_DIR/journal.txt"
-assert_exit 3 "ula-journal blocks sshd unit" "$BIN_DIR/ula-journal" --unit sshd.service
-assert_exit 3 "ula-journal blocks ulad unit" "$BIN_DIR/ula-journal" --unit ulad.service
+assert_exit 3 "ula-journal blocks sshd unit in text logs" "$BIN_DIR/ula-journal" --unit sshd.service --input-file "$TMP_DIR/journal.txt"
+assert_exit 3 "ula-journal blocks ulad unit in text logs" "$BIN_DIR/ula-journal" --unit ulad --input-file "$TMP_DIR/journal.txt"
+for u in sudo user@1000.service session-3.scope init.scope user-1000.slice; do
+    assert_exit 3 "ula-journal never answers for $u" "$BIN_DIR/ula-journal" --unit "$u"
+done
+for o in "--since yesterday" "--since -5" "--boot 3" "--priority loud" "--lines 201" "--unit x"; do
+    # shellcheck disable=SC2086 # two words on purpose
+    assert_exit 2 "ula-journal refuses $o" "$BIN_DIR/ula-journal" --kernel $o
+done
+# What the systemd journal holds depends on the host; without access it says so.
+JOUT="$("$BIN_DIR/ula-journal" --unit ssh.service --boot 0 2>&1)"; JRC=$?
+if [[ $JRC -eq 0 && "$JOUT" == *"only=messages_of_systemd"* ]] || [[ $JRC -eq 3 || $JRC -eq 4 ]]; then
+    echo "[PASS] ula-journal --unit ssh.service: only what systemd says, or nothing"; PASS=$((PASS + 1))
+else
+    echo "[FAIL] ula-journal --unit ssh.service: rc=$JRC $JOUT"; FAIL=$((FAIL + 1))
+fi
 JOUT="$("$BIN_DIR/ula-journal" --unit NetworkManager --input-file "$TMP_DIR/journal.txt")"
 if echo "$JOUT" | grepq "NetworkManager" && ! echo "$JOUT" | grepq "sshd\[900\]"; then
     echo "[PASS] ula-journal filters auth/sshd entries"; PASS=$((PASS + 1))
@@ -414,6 +428,7 @@ assert_exit 3 "ula-svc blocks protected ulad.service" "$BIN_DIR/ula-svc" restart
 assert_exit 3 "ula-svc blocks protected nftables.service" "$BIN_DIR/ula-svc" stop nftables.service
 assert_exit 3 "ula-svc blocks protected getty@tty1" "$BIN_DIR/ula-svc" stop getty@tty1
 assert_exit 3 "ula-svc refuses enable (unit files are operator-only)" "$BIN_DIR/ula-svc" enable bluetooth.service --dry-run
+assert_ok "ula-svc shows the status of a protected unit" "$BIN_DIR/ula-svc" status ssh.service --dry-run
 assert_ok "ula-svc dry-run works for safe unit" "$BIN_DIR/ula-svc" status NetworkManager.service --dry-run
 if "$BIN_DIR/ula-svc" list --active --dry-run | grepq "SVC_LIST"; then
     echo "[PASS] ula-svc list dry-run supported"; PASS=$((PASS + 1))
