@@ -111,6 +111,7 @@ apply() {
             [ ! -e "$f" ] || try install -m 0600 "$f" /etc/NetworkManager/system-connections/
         done
         try nmcli connection reload
+        use_cable
     fi
 
     [ ! -f "$dir/config.toml" ] || try install -m 0644 "$dir/config.toml" /etc/ula/config.toml
@@ -139,6 +140,26 @@ apply() {
     : > "$DONE"
     if [ "$failed" -eq 0 ]; then echo "The profile is loaded."; else echo "The profile is loaded, but not completely (see above)." >&2; fi
     return "$failed"
+}
+
+# NetworkManager has connected a cable with automatic settings by now, and keeps
+# them although the profile has others, such as a fixed address. If none of
+# those works, it goes back to the automatic ones by itself.
+use_cable() {
+    nmcli -g DEVICE,TYPE,FILENAME connection show --active 2>/dev/null |
+        sed -n 's|^\([^:]*\):802-3-ethernet:/run/.*|\1|p' > "$tmp/devices" || true
+    while IFS= read -r dev; do
+        for f in "$dir"/network/*.nmconnection; do
+            [ -f "$f" ] && [ "$(nm_kind "$f")" = Ethernet ] || continue
+            [ "$(ini "$f" connection autoconnect)" != false ] || continue
+            id="$(ini "$f" connection uuid)"
+            [ -n "$id" ] || id="$(ini "$f" connection id)"
+            if nmcli --wait 30 connection up "$id" ifname "$dev" </dev/null >/dev/null 2>&1; then
+                echo "$dev uses the network '$(nm_name "$f")'."
+                break
+            fi
+        done
+    done < "$tmp/devices"
 }
 
 wait_for_ulad() {
