@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#include <pwd.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -720,6 +721,17 @@ static int validate_content(const struct etc_target *t, const char *buf, size_t 
 /* Templates are read as root, so they must come from a location the worker
  * (or ulad's task recorder) owns, never from an arbitrary path such as
  * /etc/shadow. Checked on the opened fd, so symlink swaps cannot redirect. */
+#define TEMPLATE_WORKSPACE "/var/lib/ula/workspace/"
+
+static int is_workspace_owner(uid_t uid) {
+    static const char *const names[] = { "ula", "ulad", NULL };
+    for (size_t i = 0; names[i]; i++) {
+        struct passwd *pw = getpwnam(names[i]);
+        if (pw && pw->pw_uid == uid) return 1;
+    }
+    return 0;
+}
+
 static int open_template(const char *path, int restrict_roots) {
     int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return -1;
@@ -744,6 +756,10 @@ static int open_template(const char *path, int restrict_roots) {
         for (size_t i = 0; roots[i]; i++) {
             if (strncmp(real, roots[i], strlen(roots[i])) == 0) ok = 1;
         }
+        /* The workspace shares a file system with the vault: no hard links, and
+         * only files that the worker or ulad made. */
+        if (strncmp(real, TEMPLATE_WORKSPACE, strlen(TEMPLATE_WORKSPACE)) == 0 &&
+            st.st_nlink == 1 && is_workspace_owner(st.st_uid)) ok = 1;
         if (!ok) {
             close(fd);
             errno = EPERM;
@@ -1785,7 +1801,7 @@ int main(int argc, char **argv) {
     if (tfd < 0) {
         int e = errno;
         fprintf(stderr, "%s template %s: %s\n", e == EPERM ? "SECURITY_DENY: refusing" : "Cannot open",
-                tmpl_path, e == EPERM ? "must live under /home/ula, /tmp/ula-work or the task patches/ dir"
+                tmpl_path, e == EPERM ? "must live under /home/ula, /tmp/ula-work, the task patches/ dir, or belong to ula in /var/lib/ula/workspace"
                                       : strerror(e));
         return e == EPERM ? ULA_EXIT_POLICY : ULA_EXIT_ERR;
     }
