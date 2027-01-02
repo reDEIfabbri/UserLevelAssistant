@@ -90,7 +90,7 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | **B4: Net, Sockets, FW & BT** | `ula-net-ctl` | `root:ula` `0750` | `cap_net_admin=ep` (netfilter blocked) | [ula-net-ctl.md](02_tier_b/ula-net-ctl.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-sock-diag` | `root:ula` `0750` | `cap_sys_ptrace,cap_dac_read_search=ep`, effective only in a directory-only scanner child | [ula-sock-diag.md](02_tier_b/ula-sock-diag.md) |
 | **B4: Net, Sockets, FW & BT** | `ula-fw-diag` | `root:ula` `0750` | `cap_net_admin=ep` (RO netlink filter) | [ula-fw-diag.md](02_tier_b/ula-fw-diag.md) |
-| **B4: Net, Sockets, FW & BT** | `ula-bt-ctl` | `root:ula` `0750` | *(not implemented)* `cap_net_admin=ep,cap_net_raw=ep` (`AF_BLUETOOTH`) | [ula-bt-ctl.md](02_tier_b/ula-bt-ctl.md) |
+| **B4: Net, Sockets, FW & BT** | `ula-bt-ctl` | `root:ula` `0750` | `cap_net_admin=p`, effective only to switch the adapter or bind the scan socket; raw HCI sockets only | [ula-bt-ctl.md](02_tier_b/ula-bt-ctl.md) |
 | **B5: Storage, FS & Mounts** | `ula-smart-diag` | `root:ula` `0750` | `cap_dac_read_search,cap_sys_rawio,cap_sys_admin=ep` (SMART RO; one cap per step) | [ula-smart-diag.md](02_tier_b/ula-smart-diag.md) |
 | **B5: Storage, FS & Mounts** | `ula-fs-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` (superblock/UUID RO; only for the one open) | [ula-fs-diag.md](02_tier_b/ula-fs-diag.md) |
 | **B5: Storage, FS & Mounts** | `ula-mount-ctl` | `root:root` `0700` | Tier C via `ula-tierc-broker`; RO loop/removable mounts, two confined processes (no udisks polkit grant) | [ula-mount-ctl.md](02_tier_b/ula-mount-ctl.md) |

@@ -645,6 +645,14 @@ if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/
 else
     fail "ula-usb-ctl" "${UC_OUT:-could not compile tests/c/usb_ctl.c}"
 fi
+BT_BIN="$WORK_DIR/bt_ctl"
+mkdir -p "$WORK_DIR/bt_sys"
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/bt_ctl.c" \
+        "$ROOT_DIR/helpers/common/ula_sandbox.c" -o "$BT_BIN" -lm -ldl && BT_OUT="$("$BT_BIN" "$WORK_DIR/bt_sys" 2>&1)"; then
+    pass "ula-bt-ctl: the kernel passes scan results but no pairing keys; Bluetooth keyboards protect the adapter; only HCI sockets"
+else
+    fail "ula-bt-ctl" "${BT_OUT:-could not compile tests/c/bt_ctl.c}"
+fi
 ID_BIN="$WORK_DIR/input_diag"
 mkdir -p "$WORK_DIR/input_sys"
 if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/input_diag.c" \

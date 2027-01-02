@@ -42,6 +42,7 @@ ula-dmi-acpi
 ula-crash-irq-diag
 ula-power-thermal --governor powersave
 ula-usb-ctl reset 1-2
+ula-bt-ctl reset hci0
 ula-input-diag
 ula-gpu-diag
 ula-rt-test

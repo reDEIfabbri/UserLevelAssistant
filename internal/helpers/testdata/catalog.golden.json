@@ -185,6 +185,14 @@
       "replay": false
     },
     {
+      "name": "ula-bt-ctl",
+      "tier": "B",
+      "area": "Board, buses, graphics and power",
+      "title": "Bluetooth: adapter state, restart, power and nearby devices",
+      "privilege": "cap_net_admin (raised only when needed)",
+      "replay": false
+    },
+    {
       "name": "ula-rt-test",
       "tier": "B",
       "area": "Input, real time and clock",

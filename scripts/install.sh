@@ -399,6 +399,7 @@ set_permissions() {
         run_cmd setcap cap_sys_time=p "$LIBEXEC/ula-time-ctl"
         run_cmd setcap cap_dac_override=p "$LIBEXEC/ula-power-thermal"
         run_cmd setcap cap_dac_override=p "$LIBEXEC/ula-usb-ctl"
+        run_cmd setcap cap_net_admin=p "$LIBEXEC/ula-bt-ctl"
         run_cmd chgrp input "$LIBEXEC/ula-input-diag"
         run_cmd chmod 2750 "$LIBEXEC/ula-journal" "$LIBEXEC/ula-uinput" "$LIBEXEC/ula-input-diag"
         run_cmd setfacl -m u:ula:rx "$LIBEXEC/ula-journal" "$LIBEXEC/ula-uinput" "$LIBEXEC/ula-input-diag"
@@ -419,6 +420,7 @@ set_permissions() {
         [ ! -x "$LIBEXEC/ula-time-ctl" ] || setcap cap_sys_time=p "$LIBEXEC/ula-time-ctl" || true
         [ ! -x "$LIBEXEC/ula-power-thermal" ] || setcap cap_dac_override=p "$LIBEXEC/ula-power-thermal" || true
         [ ! -x "$LIBEXEC/ula-usb-ctl" ] || setcap cap_dac_override=p "$LIBEXEC/ula-usb-ctl" || true
+        [ ! -x "$LIBEXEC/ula-bt-ctl" ] || setcap cap_net_admin=p "$LIBEXEC/ula-bt-ctl" || true
         [ ! -x "$LIBEXEC/ula-uinput" ] || { chgrp ula-uinput "$LIBEXEC/ula-uinput"; chmod 2750 "$LIBEXEC/ula-uinput"; setfacl -m u:ula:rx "$LIBEXEC/ula-uinput" || true; }
         [ ! -x "$LIBEXEC/ula-input-diag" ] || { ! getent group input >/dev/null 2>&1 || chgrp input "$LIBEXEC/ula-input-diag"; chmod 2750 "$LIBEXEC/ula-input-diag"; setfacl -m u:ula:rx "$LIBEXEC/ula-input-diag" || true; }
         [ ! -x "$LIBEXEC/ula-journal" ] || { ! getent group systemd-journal >/dev/null 2>&1 || chgrp systemd-journal "$LIBEXEC/ula-journal"; chmod 2750 "$LIBEXEC/ula-journal"; setfacl -m u:ula:rx "$LIBEXEC/ula-journal" || true; }
