@@ -3212,6 +3212,18 @@ func (d *Daemon) handleOpAsk(w http.ResponseWriter, r *http.Request) {
 	writeScrubbedJSON(w, http.StatusOK, snap, d.scrubber)
 }
 
+// modelInUse names the AI model for the operator and for ula-rescue-profile,
+// which builds the same choice into a rescue image. KeyName is the vault entry
+// with its API key, never the key.
+func (d *Daemon) modelInUse() webui.ModelInUse {
+	d.mu.RLock()
+	cfg, keyName := normalizeBrainConfig(d.brainCfg)
+	policy := d.prefs["approval_policy"]
+	d.mu.RUnlock()
+	return webui.ModelInUse{Provider: backendPref(cfg), URL: cfg.BaseURL, Model: cfg.Model, KeyName: keyName,
+		StrictLocal: cfg.StrictLocalLLM || d.cfg.StrictLocalLLM, ApprovalPolicy: policy}
+}
+
 func (d *Daemon) handleOpStatus(w http.ResponseWriter, r *http.Request) {
 	_, brName := d.getBrain()
 	writeScrubbedJSON(w, http.StatusOK, map[string]any{
@@ -3224,6 +3236,7 @@ func (d *Daemon) handleOpStatus(w http.ResponseWriter, r *http.Request) {
 		"facts":            d.Facts(),
 		"prefs":            d.Prefs(),
 		"prompt_history":   d.histCfg.Prompts,
+		"model":            d.modelInUse(),
 		"tasks":            d.Tasks(),
 	}, d.scrubber)
 }

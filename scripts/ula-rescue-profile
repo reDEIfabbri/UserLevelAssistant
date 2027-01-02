@@ -1,0 +1,547 @@
+#!/bin/sh
+# Profiles of the rescue image: network, AI provider, ULA's settings.
+#   export FILE.age   save settings of this system, encrypted
+#   import FILE.age   load them; only in the running rescue image
+#   check DIR|FILE    is this a valid profile? (build.sh)
+#   unlock            load the encrypted profile that is built into the image
+#   boot              load one that is not encrypted
+# The format is described in docs/getting-started/rescue-image.md, the reasons
+# in plans/specs/04_system_and_deploy/rescue_profile_export.md.
+set -eu
+umask 077
+
+# The tests use a folder with made-up system files. Never as root.
+R=""
+[ "$(id -u)" -eq 0 ] || R="${ULA_TEST_ROOT:-}"
+
+LIB="$R/usr/lib/ula-rescue"
+DONE="$R/run/ula-rescue-profile.loaded"
+NL='
+'
+
+usage="usage: ula-rescue-profile export FILE.age | import FILE.age | check DIR-OR-FILE | unlock | boot"
+bad() { echo "ERROR: profile: $*" >&2; exit 2; }
+stop() { code="$1"; shift; echo "ERROR: $*" >&2; exit "$code"; }
+note() { echo "NOTE: $*"; }
+
+setting() { sed -n "s/^$1=//p" "$dir/settings" 2>/dev/null | tail -n 1; }
+
+# Refuse what would be ignored: a typo must not show up only at the broken
+# computer.
+check() {
+    dir="$1"
+    [ -d "$dir" ] || bad "$dir is not a folder"
+    odd="$(find "$dir" ! -type f ! -type d)"
+    [ -z "$odd" ] || bad "only files and folders are allowed: $odd"
+    (cd "$dir" && find . -type f) | while IFS= read -r f; do
+        case "${f#./}" in
+            settings|secrets|config.toml) ;;
+            network/*/*/*) bad "unknown file $f" ;;
+            network/certs/*|network/*.nmconnection) ;;
+            ca/*/*) bad "unknown file $f" ;;
+            ca/*.crt) ;;
+            *) bad "unknown file $f" ;;
+        esac
+    done
+    for f in "$dir/settings" "$dir/secrets"; do
+        if [ -f "$f" ] && grep -q "$(printf '\r')" "$f"; then bad "$f has Windows line ends"; fi
+    done
+    if [ -f "$dir/settings" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            value="${line#*=}"
+            case "$line" in
+                ''|'#'*) continue ;;
+                KEYBOARD=*|HOSTNAME=*) allowed='A-Za-z0-9_-' ;;
+                TIMEZONE=*) allowed='A-Za-z0-9_+/-' ;;
+                BACKEND=*) allowed='a-z_' ;;
+                LLM_URL=*|LLM_MODEL=*) allowed='A-Za-z0-9_.:/@+~-' ;;
+                *) bad "settings: unknown line: $line" ;;
+            esac
+            case "$value" in
+                ''|-*|*..*) bad "settings: wrong value: $line" ;;
+            esac
+            [ -z "$(printf %s "$value" | tr -d "$allowed")" ] || bad "settings: wrong value: $line"
+        done < "$dir/settings"
+    fi
+    if [ -f "$dir/secrets" ]; then
+        n=0
+        while IFS= read -r line || [ -n "$line" ]; do
+            n=$((n + 1))
+            case "$line" in
+                ''|'#'*) continue ;;
+                [A-Za-z]*=?*) ;;
+                *) bad "secrets: line $n is not NAME=VALUE" ;;
+            esac
+            case "${line%%=*}" in *[!A-Za-z0-9_.-]*) bad "secrets: wrong name in line $n" ;; esac
+        done < "$dir/secrets"
+    fi
+    for f in "$dir"/network/*.nmconnection; do
+        [ ! -e "$f" ] || grep -q '^\[connection\]' "$f" || bad "$f is not a NetworkManager connection"
+    done
+}
+
+try() { "$@" || { echo "WARNING: failed: $1 $2" >&2; failed=1; }; }
+
+apply() {
+    failed=0
+    check "$dir"
+    v="$(setting KEYBOARD)"
+    [ -z "$v" ] || try loadkeys --quiet --console /dev/tty1 "$v"
+    v="$(setting TIMEZONE)"
+    [ -z "$v" ] || try timedatectl set-timezone "$v"
+    v="$(setting HOSTNAME)"
+    if [ -n "$v" ]; then
+        printf '127.0.1.1\t%s\n' "$v" >> /etc/hosts
+        try hostnamectl set-hostname "$v"
+    fi
+    for f in "$dir"/ca/*.crt; do
+        [ ! -e "$f" ] || try install -m 0644 "$f" /usr/local/share/ca-certificates/
+    done
+    [ ! -d "$dir/ca" ] || try update-ca-certificates >/dev/null 2>&1
+    if [ -d "$dir/network" ]; then
+        (umask 022; mkdir -p /etc/NetworkManager/certs)
+        for f in "$dir"/network/certs/*; do
+            [ ! -e "$f" ] || try install -m 0600 "$f" /etc/NetworkManager/certs/
+        done
+        for f in "$dir"/network/*.nmconnection; do
+            [ ! -e "$f" ] || try install -m 0600 "$f" /etc/NetworkManager/system-connections/
+        done
+        try nmcli connection reload
+    fi
+
+    [ ! -f "$dir/config.toml" ] || try install -m 0644 "$dir/config.toml" /etc/ula/config.toml
+    dropin=/run/systemd/system/ulad.service.d
+    (umask 022; mkdir -p "$dropin")
+    {
+        echo "[Service]"
+        for key in BACKEND LLM_URL LLM_MODEL; do
+            v="$(setting "$key")"
+            [ -z "$v" ] || echo "Environment=ULA_$key=$v"
+        done
+    } > "$dropin/rescue-profile.conf"
+    chmod 0644 "$dropin/rescue-profile.conf"
+    if [ -f "$dir/secrets" ]; then
+        try wait_for_ulad "is ULA running?"
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in ''|'#'*) continue ;; esac
+            # On standard input: the arguments of a program are visible to all.
+            printf %s "${line#*=}" | ula secret set "${line%%=*}" --stdin >/dev/null ||
+                { echo "WARNING: could not store the secret ${line%%=*}" >&2; failed=1; }
+        done < "$dir/secrets"
+    fi
+    systemctl daemon-reload
+    try systemctl restart ulad.service
+    try wait_for_ulad "is ULA running?"
+    : > "$DONE"
+    if [ "$failed" -eq 0 ]; then echo "The profile is loaded."; else echo "The profile is loaded, but not completely (see above)." >&2; fi
+    return "$failed"
+}
+
+wait_for_ulad() {
+    i=0
+    until ula status >/dev/null 2>&1; do
+        i=$((i + 1))
+        [ "$i" -lt 30 ] || return 1
+        sleep 1
+    done
+}
+
+# Everything that is not encrypted stays in this folder in RAM.
+make_tmp() {
+    tmp="$(mktemp -d "$R/run/ula-rescue-profile.XXXXXX")"
+    trap 'rm -rf "${tmp:?}"' EXIT
+    trap 'exit 130' HUP INT TERM
+    dir="$tmp/profile"
+    mkdir "$dir"
+}
+
+need_root() { [ "$(id -u)" -eq 0 ] || [ -n "$R" ] || stop 1 "use sudo"; }
+need_terminal() { { [ -t 0 ] && [ -t 1 ]; } || stop 3 "only a person at a terminal can do this"; }
+need_age() { command -v age >/dev/null || stop 4 "needs the package age"; }
+
+decrypt() {
+    need_age
+    [ -f "$1" ] || stop 1 "there is no file $1"
+    make_tmp
+    # age checks that the file was not changed, before tar reads it.
+    age --decrypt "$1" > "$tmp/profile.tar" || exit 1
+    tar -x --no-same-owner -C "$dir" -f "$tmp/profile.tar"
+}
+
+# Names can come from other people's devices: nothing may reach the terminal.
+clean() { printf %s "$1" | LC_ALL=C tr '\000-\037\177' '?' | LC_ALL=C sed 's/\xc2[\x80-\x9f]/?/g' | cut -c 1-60; }
+
+yes_or_exit() {
+    printf '%s [y/N] ' "$1"
+    read -r answer || answer=""
+    case "$answer" in [Yy]|[Yy][Ee][Ss]) ;; *) echo "Nothing was done."; exit 1 ;; esac
+}
+
+# KEY in [SECTION] of an ini file.
+ini() {
+    awk -v want="[$2]" -v key="$3" '
+        /^[ \t]*\[/ { gsub(/[ \t\r]/, ""); sub(/\]#.*/, "]"); on = ($0 == want); next }
+        on { i = index($0, "="); k = substr($0, 1, i - 1); gsub(/[ \t]/, "", k)
+             if (i && k == key) { v = substr($0, i + 1); sub(/^[ \t]+/, "", v); sub(/[ \t\r]+$/, "", v); print v; exit } }' "$1"
+}
+
+toml() { ini "$1" "$2" "$3" | sed 's/[ \t]*#.*//; s/^"\(.*\)"$/\1/'; }
+
+nm_kind() {
+    t="$(ini "$1" connection type)"
+    case "$t" in
+        wifi|802-11-wireless) echo Wi-Fi ;;
+        ethernet|802-3-ethernet) echo Ethernet ;;
+        wireguard) echo WireGuard ;;
+        *) echo "$t" ;;
+    esac
+}
+
+nm_name() {
+    n="$(ini "$1" connection id)"
+    [ -n "$n" ] || n="${1##*/}"
+    clean "$n"
+}
+
+# A password that is not in the file: in a keyring (1) or never saved (2).
+nm_asks() { grep -Eq '^(psk|password|leap-password|wep-key|private-key-password|private-key|preshared-key)-flags[ ]*=[ ]*[12367]' "$1"; }
+
+# What is in the profile, by name.
+summary() {
+    echo "In the profile:"
+    sed -n 's/^\([A-Z_]*\)=\(.*\)/   \1: \2/p' "$dir/settings" 2>/dev/null || true
+    if [ -f "$dir/config.toml" ]; then
+        v="$(toml "$dir/config.toml" daemon approval_policy)"
+        echo "   ULA's configuration, approval policy: $(clean "${v:-tier_c_all}")"
+        case "${v:-tier_c_all}" in
+            tier_c_all) ;;
+            *) echo "   WARNING: with this policy, ULA does not ask before every root action" ;;
+        esac
+    fi
+    if [ -f "$dir/secrets" ]; then sed -n 's/^\([A-Za-z][A-Za-z0-9_.-]*\)=.*/   secret: \1/p' "$dir/secrets"; fi
+    for f in "$dir"/network/*.nmconnection; do
+        [ ! -e "$f" ] || echo "   network: $(nm_name "$f") ($(nm_kind "$f"))"
+    done
+    for f in "$dir"/ca/*.crt; do
+        [ ! -e "$f" ] || echo "   certificate authority: $(ca_name "$f")"
+    done
+}
+
+ca_name() {
+    n=""
+    if command -v openssl >/dev/null; then n="$(openssl x509 -in "$1" -noout -subject 2>/dev/null)" || n=""; fi
+    clean "${n:-${1##*/}}"
+}
+
+# --- export -----------------------------------------------------------------
+
+# Values from "ula status": MODEL key=value ...
+model() { printf '%s\n' "$status" | sed -n "s/^MODEL\(.*\) $1=\([^ ]*\).*/\2/p"; }
+
+put_settings() {
+    v="$(sed -n 's/^KEYMAP=//p' "$R/etc/vconsole.conf" 2>/dev/null | tr -d \"\' | tail -n 1)"
+    if [ -z "$v" ]; then
+        v="$(sed -n 's/^XKBLAYOUT=//p' "$R/etc/default/keyboard" 2>/dev/null | tr -d \"\' | tail -n 1)"
+        v="${v%%,*}"
+        # The console has other names for these.
+        case "$v" in gb) v=uk ;; hr) v=croat ;; si) v=slovene ;; ch) v=sg ;; br) v=br-abnt2 ;; latam) v=la-latin1 ;; jp) v=jp106 ;; esac
+    fi
+    put KEYBOARD "$v"
+    v="$(readlink "$R/etc/localtime" 2>/dev/null)" || v=""
+    case "$v" in */zoneinfo/*) put TIMEZONE "${v##*/zoneinfo/}" ;; esac
+
+    provider="$(model provider)"
+    key=""
+    case "$provider" in
+        demo) note "this system uses the built-in demo, so no AI model is saved" ;;
+        gemini|openai|openrouter|http_api|local_lan)
+            put LLM_URL "$(model url)"
+            put LLM_MODEL "$(model model)"
+            if grep -q '^LLM_URL=' "$dir/settings" && grep -q '^LLM_MODEL=' "$dir/settings"; then
+                put BACKEND "$provider"
+                key="$(model key)"
+            else
+                sed -i '/^LLM_/d' "$dir/settings"
+                note "the AI model is not saved: its address or name cannot be written to a profile"
+            fi
+            case "$(model url)" in
+                *//127.*|*//localhost*|*//\[::1\]*) note "the AI model runs on this computer; the rescue system will not find it there" ;;
+            esac ;;
+        *) note "the AI model is not saved: '$(clean "$provider")' works only on this system. The rescue system needs an API key instead" ;;
+    esac
+}
+
+# Leaves out what the profile format does not allow.
+put() {
+    case "$2" in ''|-*|*..*) return 0 ;; esac
+    case "$2" in *[!A-Za-z0-9_.:/@+~-]*) note "$1 is not saved: $(clean "$2")"; return 0 ;; esac
+    printf '%s=%s\n' "$1" "$2" >> "$dir/settings"
+}
+
+# The rescue system must not ask less than this one: see the spec, 2.2.
+put_config() {
+    conf="$R/etc/ula/config.toml"
+    [ -f "$conf" ] || { note "there is no /etc/ula/config.toml"; return 0; }
+    in_file="$(toml "$conf" daemon approval_policy)"
+    in_use="$(model approval_policy)"
+    policy=auto
+    for v in "${in_file:-tier_c_all}" "${in_use:-tier_c_all}"; do
+        case "$v" in
+            auto) ;;
+            tier_c_pkg) [ "$policy" = tier_c_all ] || policy=tier_c_pkg ;;
+            *) policy=tier_c_all ;;
+        esac
+    done
+    strict="$(toml "$conf" brain strict_local_llm)"
+    [ "$(model strict_local)" != true ] || strict=true
+    [ "$strict" = true ] || strict=false
+    awk -v policy="$policy" -v strict="$strict" '
+        function add(s) {
+            if (s == "daemon" && !d) { print "approval_policy = \"" policy "\""; d = 1 }
+            if (s == "brain" && !b) { print "strict_local_llm = " strict; b = 1 }
+        }
+        /^[ \t]*\[/ { print; s = $0; sub(/#.*/, "", s); gsub(/[][ \t\r]/, "", s); add(s); next }
+        { k = $0; sub(/=.*/, "", k); gsub(/[ \t]/, "", k) }
+        s == "daemon" && (k == "approval_policy" || k == "listen_http") { next }
+        s == "brain" && k == "strict_local_llm" { next }
+        { print }
+        END { if (!d) { print "[daemon]"; add("daemon") } if (!b) { print "[brain]"; add("brain") } }' "$conf" > "$dir/config.toml"
+    [ "$policy" = "$in_file" ] || note "approval_policy is saved as $policy, the stricter of the setting and the preference"
+    v="$(toml "$conf" brain strict_local_llm)"
+    [ "$strict" = "${v:-false}" ] || note "strict_local_llm is saved as true, as in use here"
+    v="$(toml "$conf" daemon listen_http)"
+    case "$v" in ''|127.0.0.1:8420) ;; *) note "listen_http is left out: the Web UI of a rescue system answers only on the computer itself" ;; esac
+}
+
+# The numbered list. $items has a line per entry: kind, tab, file or name.
+TAB="$(printf '\t')"
+offer() {
+    count=$((count + 1))
+    items="$items$1$TAB$2$NL"
+    printf '  %2d  %s\n' "$count" "$3"
+}
+
+offer_all() {
+    items=""
+    count=0
+    suggested=""
+    vault="$R/var/lib/ula/secrets.vault"
+    title="Secrets (only the names are shown)"
+    for n in $(sed -n 's/^\([A-Za-z][A-Za-z0-9_.-]*\)=..*/\1/p' "$vault" 2>/dev/null); do
+        case "$n" in *_oauth_*_token) tokens=1; continue ;; esac
+        [ -z "$title" ] || { echo "$title"; title=""; }
+        if [ "$n" = "$key" ]; then
+            suggested=$((count + 1))
+            offer secret "$n" "$n   (key of the AI model in use)"
+        else
+            offer secret "$n" "$n"
+        fi
+    done
+    title="Networks"
+    for f in "$R"/etc/NetworkManager/system-connections/*; do
+        case "$f" in *"$NL"*|*"$TAB"*) continue ;; esac
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        kind="$(nm_kind "$f")"
+        case "$kind" in
+            Wi-Fi|Ethernet|WireGuard) ;;
+            *) note "network '$(nm_name "$f")' cannot be saved: type $(clean "$kind")"; continue ;;
+        esac
+        if [ -n "$(ini "$f" connection master)$(ini "$f" connection controller)" ]; then
+            note "network '$(nm_name "$f")' cannot be saved: it is part of another connection"
+            continue
+        fi
+        ! nm_asks "$f" || kind="$kind, will ask for its password"
+        [ -z "$title" ] || { echo "$title"; title=""; }
+        offer network "$f" "$(nm_name "$f")   ($kind)"
+    done
+    title="Your own certificate authorities"
+    find "$R/usr/local/share/ca-certificates" "$R/etc/ca-certificates/trust-source/anchors" -type f 2>/dev/null > "$tmp/ca" || true
+    while IFS= read -r f; do
+        case "$f" in *"$TAB"*) continue ;; esac
+        [ -f "$f" ] && grep -q '^-----BEGIN CERTIFICATE-----' "$f" || continue
+        [ -z "$title" ] || { echo "$title"; title=""; }
+        offer ca "$f" "$(ca_name "$f")"
+    done < "$tmp/ca"
+}
+
+# Sets $chosen to " 1 4 5 ", or asks again.
+choose() {
+    while :; do
+        printf 'Which ones? Numbers such as 1 4-5, "all" or "none" [%s]: ' "${suggested:-none}"
+        read -r answer || { echo; exit 1; }
+        chosen=" "
+        case "$answer" in
+            '') chosen=" $suggested "; return ;;
+            none) return ;;
+            all) answer="1-$count" ;;
+        esac
+        ok=1
+        case "$answer" in
+            *[!0-9\ ,-]*) ok=0 ;;
+            *)
+                for part in $(printf %s "$answer" | tr , ' '); do
+                    case "$part" in 0*|*-0*|-*|*-|*-*-*|?????????*) ok=0; break ;; esac
+                    from="${part%-*}"
+                    to="${part#*-}"
+                    if [ "$from" -lt 1 ] || [ "$to" -gt "$count" ] || [ "$from" -gt "$to" ]; then ok=0; break; fi
+                    while [ "$from" -le "$to" ]; do
+                        chosen="$chosen$from "
+                        from=$((from + 1))
+                    done
+                done ;;
+        esac
+        [ "$ok" -eq 1 ] && [ "$chosen" != " " ] && return
+        echo "Please type numbers from 1 to $count."
+    done
+}
+
+put_network() {
+    n=$((n_net + 1))
+    n_net=$n
+    mkdir -p "$dir/network"
+    out="$dir/network/$n.nmconnection"
+    # Settings that fit only this computer or its users.
+    awk '/^[ \t]*\[/ { s = $0; gsub(/[ \t\r]/, "", s) }
+         s == "[match]" { next }
+         { k = $0; sub(/=.*/, "", k); gsub(/[ \t]/, "", k) }
+         s == "[connection]" && (k == "interface-name" || k == "permissions" || k == "timestamp") { next }
+         k == "mac-address" { next }
+         { print }' "$1" > "$out"
+    [ "$(nm_kind "$1")" != WireGuard ] || note "network '$(nm_name "$1")': do not use the same WireGuard key on two computers at once"
+    ! nm_asks "$1" || note "network '$(nm_name "$1")' will ask for its password: it is not stored with the connection"
+    for k in ca-cert client-cert private-key phase2-ca-cert phase2-client-cert phase2-private-key pac-file; do
+        v="$(ini "$1" 802-1x "$k")"
+        v="${v#file://}"
+        case "$v" in
+            ''|data:*) continue ;;
+            /*) ;;
+            *[!0-9\;]*) stop 1 "network '$(nm_name "$1")': unknown value for $k" ;;
+            *) continue ;;
+        esac
+        case "$v" in *\\*) stop 1 "network '$(nm_name "$1")': unusual path for $k" ;; esac
+        src="$R$v"
+        if [ ! -f "$src" ] || [ "$(wc -c < "$src")" -gt 65536 ]; then
+            stop 1 "network '$(nm_name "$1")': $k is not a file of at most 64 KiB: $(clean "$v")"
+        fi
+        mkdir -p "$dir/network/certs"
+        cp "$src" "$dir/network/certs/$n-$k"
+        echo "   $(clean "$v") goes with network '$(nm_name "$1")'"
+        awk -v key="$k" -v val="/etc/NetworkManager/certs/$n-$k" '
+            /^[ \t]*\[/ { s = $0; gsub(/[ \t\r]/, "", s) }
+            { k = $0; sub(/=.*/, "", k); gsub(/[ \t]/, "", k) }
+            s == "[802-1x]" && k == key { print key "=" val; next }
+            { print }' "$out" > "$tmp/nm"
+        cat "$tmp/nm" > "$out"
+    done
+    for k in ca-path phase2-ca-path; do
+        [ -z "$(ini "$1" 802-1x "$k")" ] || stop 1 "network '$(nm_name "$1")' uses a folder of certificates ($k), which a profile cannot hold"
+    done
+}
+
+put_chosen() {
+    i=0
+    n_net=0
+    n_ca=0
+    printf %s "$items" > "$tmp/items"
+    while IFS="$TAB" read -r kind what; do
+        i=$((i + 1))
+        case "$chosen" in *" $i "*) ;; *) continue ;; esac
+        case "$kind" in
+            secret) awk -v n="$what=" 'index($0, n) == 1 { print; exit }' "$R/var/lib/ula/secrets.vault" >> "$dir/secrets" ;;
+            network) put_network "$what" ;;
+            ca) n_ca=$((n_ca + 1)); mkdir -p "$dir/ca"; cp "$what" "$dir/ca/ula-profile-$n_ca.crt" ;;
+        esac
+    done < "$tmp/items"
+}
+
+other_networks() {
+    for s in systemd-networkd iwd; do
+        ! systemctl is-active --quiet "$s.service" 2>/dev/null || note "networks of $s are not offered, only those of NetworkManager"
+    done
+    for f in "$R"/etc/netplan/*.yaml "$R"/etc/wpa_supplicant/*.conf; do
+        [ ! -f "$f" ] || { note "networks in ${f%/*} are not offered, only those of NetworkManager"; break; }
+    done
+}
+
+export_profile() {
+    file="$1"
+    case "$file" in *.age) ;; *) bad "the file name must end in .age" ;; esac
+    need_root
+    need_terminal
+    need_age
+    { [ ! -e "$file" ] && [ ! -L "$file" ]; } || stop 1 "$file exists already"
+    [ -d "$(dirname -- "$file")" ] || stop 1 "there is no folder $(dirname -- "$file")"
+    status="$(ula status)" || stop 4 "ulad does not answer. Is ULA running?"
+    printf '%s\n' "$status" | grep -q '^MODEL ' || stop 4 "ulad is older than this program; restart it"
+    make_tmp
+    : > "$dir/settings"
+    tokens=0
+
+    put_settings
+    put_config
+    other_networks
+    echo
+    offer_all
+    [ "$tokens" -eq 0 ] || note "sign-in tokens cannot be saved: using one on two computers can sign one of them out"
+    if [ -n "$key" ] && [ -z "$suggested" ]; then note "the key of the AI model ($key) is not in the vault"; fi
+    chosen=" "
+    if [ "$count" -eq 0 ]; then echo "There are no secrets or networks to choose from."; else choose; fi
+    put_chosen
+    check "$dir"
+    echo
+    summary
+    yes_or_exit "Save this to $file?"
+    tar -c -C "$dir" --owner=0 --group=0 . | age --passphrase --output "$tmp/profile.age" || true
+    [ -s "$tmp/profile.age" ] || stop 1 "nothing was saved"
+    # With the rights of the person, not of root; never over another file.
+    # shellcheck disable=SC2016 # for the inner shell
+    write='set -C; umask 077; cat > "$1"'
+    if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_UID:-}" ]; then
+        setpriv --reuid "$SUDO_UID" --regid "${SUDO_GID:-$SUDO_UID}" --clear-groups sh -c "$write" sh "$file" < "$tmp/profile.age" ||
+            stop 1 "could not write $file"
+    else
+        sh -c "$write" sh "$file" < "$tmp/profile.age" || stop 1 "could not write $file"
+    fi
+    echo "PROFILE_OK $file"
+    echo "Whoever has this file and the passphrase can use these logins. Without the passphrase, nobody can open it."
+}
+
+case "${1:-}" in
+    export)
+        [ "$#" -eq 2 ] || bad "$usage"
+        export_profile "$2" ;;
+    import)
+        [ "$#" -eq 2 ] || bad "$usage"
+        # On an installed system it would replace settings that work.
+        [ -f "$LIB/acl" ] || stop 3 "import works only in the running rescue image"
+        need_root
+        need_terminal
+        [ ! -e "$DONE" ] || stop 1 "a profile is already loaded. Restart the computer to load another one"
+        decrypt "$2"
+        check "$dir"
+        summary
+        yes_or_exit "Load it?"
+        apply ;;
+    check)
+        [ "$#" -eq 2 ] || bad "$usage"
+        if [ -f "$2" ]; then
+            need_root
+            decrypt "$2"
+            check "$dir"
+        else
+            check "$2"
+        fi ;;
+    unlock)
+        need_root
+        [ -f "$LIB/profile.age" ] || bad "this image has no encrypted profile"
+        [ ! -e "$DONE" ] || { echo "The profile is already loaded."; exit 0; }
+        decrypt "$LIB/profile.age"
+        apply ;;
+    boot)
+        [ -f "$LIB/profile.tar" ] && [ ! -e "$DONE" ] || exit 0
+        make_tmp
+        tar -x --no-same-owner -C "$dir" -f "$LIB/profile.tar"
+        apply ;;
+    *)
+        bad "$usage" ;;
+esac

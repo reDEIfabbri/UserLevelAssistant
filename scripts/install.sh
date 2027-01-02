@@ -106,6 +106,8 @@ stage_tree() {
         printf '[WARN] build/bin/ula not built yet; run make build-go first\n'
     fi
 
+    run_cmd install -m 0755 "$SRC_DIR/scripts/ula-rescue-profile" "$ROOT/usr/local/sbin/ula-rescue-profile"
+
     for page in "$SRC_DIR"/man/*.[0-9]; do
         sec="${page##*.}"
         run_cmd install -d -m 0755 "$ROOT/usr/local/share/man/man$sec"
@@ -222,7 +224,7 @@ stop_everything() {
 
 remove_files() {
     ROOT="$1"
-    for f in usr/local/sbin/ulad usr/local/sbin/ula-worker usr/local/sbin/ula-tierc-broker usr/local/bin/ula \
+    for f in usr/local/sbin/ulad usr/local/sbin/ula-worker usr/local/sbin/ula-tierc-broker usr/local/sbin/ula-rescue-profile usr/local/bin/ula \
              etc/polkit-1/rules.d/90-ula.rules etc/udev/rules.d/90-ula.rules \
              etc/nftables.d/90-ula-egress.nft etc/nftables.d/91-ula-l2-egress.nft etc/sudoers.d/90-ula \
              etc/systemd/system/ulad.service etc/systemd/system/ula-worker.service etc/systemd/system/ula-tierc-broker.service \

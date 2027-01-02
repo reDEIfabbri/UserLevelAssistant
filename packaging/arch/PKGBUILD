@@ -19,7 +19,8 @@ optdepends=('polkit: start and stop services without root'
             'ddrescue: copy failing disks'
             'testdisk: find lost partitions and files'
             'memtester: memory test'
-            'stress-ng: CPU test')
+            'stress-ng: CPU test'
+            'age: save settings for a rescue image')
 backup=(etc/ula/config.toml)
 options=(!debug !lto)
 install=ula.install

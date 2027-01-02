@@ -44,12 +44,12 @@ squashfs does not store ACLs. The build saves those that the package set, and `u
 
 ### 2.2 Profiles
 
-A profile is a folder with network connections, certificates, vault secrets, ULA's configuration and basic settings ([format](../../../docs/getting-started/rescue-image.md#prepare-it-for-your-own-place)). `ula-rescue-profile` checks it at build time and loads it in the running image, so the format is described in one program. A file or setting it does not know is an error.
+A profile is a folder with network connections, certificates, vault secrets, ULA's configuration and basic settings ([format](../../../docs/getting-started/rescue-image.md#prepare-it-for-your-own-place)). `scripts/ula-rescue-profile` checks it at build time and loads it in the running image, so the format is described in one program. A file or setting it does not know is an error.
 
 - **Encrypted with `age` and a passphrase** (scrypt, authenticated). It is loaded only when the operator types the passphrase on a console; nothing waits for it. `--unencrypted` must be asked for, and the build warns.
 - Only root can read either form in the running image, and secrets reach `ulad` on standard input. The unpacked copy is in a `0700` folder in RAM and is deleted after loading.
 - The model is set with a systemd drop-in in `/run`. An HTTP proxy is not supported, because `ulad` would use it only for the model.
-- Planned (T63): export a running system to the same format, and import one without a new image ([proposal](rescue_profile_export.md)).
+- `ula-rescue-profile export` saves the settings of a running system in the same format, and `import` loads such a file without a new image ([spec](rescue_profile_export.md)).
 
 ### 2.3 Not in the image
 

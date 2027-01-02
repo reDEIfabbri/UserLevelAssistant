@@ -3,7 +3,8 @@
 
 Usage: boot-test.py IMAGE.iso WORK-DIR [MEMORY-MIB]
 
-For an image with an encrypted profile, set RESCUE_PASSPHRASE.
+For an image with an encrypted profile, set RESCUE_PASSPHRASE. To also load a
+profile from a second stick, set RESCUE_IMPORT=FILE.age (same passphrase).
 
 1. The image sets up test disks (image files): a file system with an unwritten
    journal, swap, RAID and LVM. Then the power is cut.
@@ -31,7 +32,7 @@ def check(name, ok, detail=""):
 
 
 class VM:
-    def __init__(self, work, iso, memory, kernel, initrd, append, passphrases=()):
+    def __init__(self, work, iso, memory, kernel, initrd, append, passphrases=(), stick2=None):
         sock = os.path.join(work, "serial.sock")
         if os.path.exists(sock):
             os.unlink(sock)
@@ -43,6 +44,9 @@ class VM:
                "-device", "usb-storage,drive=stick,removable=on"]
         if os.access("/dev/kvm", os.W_OK):
             cmd += ["-accel", "kvm", "-cpu", "host"]
+        if stick2:
+            cmd += ["-drive", f"if=none,id=stick2,format=raw,readonly=on,file={stick2}",
+                    "-device", "usb-storage,drive=stick2,removable=on"]
         for name, _ in DISKS:
             cmd += ["-drive", f"if=virtio,format=raw,file={os.path.join(work, name + '.img')}"]
         self.log = open(os.path.join(work, "console.log"), "ab")
@@ -92,6 +96,19 @@ class VM:
         out, m = self.expect(rb"@@RC=(\d+)@@\r?\n", timeout)
         text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out.decode("utf-8", "replace"))
         return int(m.group(1)), text.replace("\r", "").strip()
+
+    def load(self, path, passphrase, answer):
+        """Loads a profile from a file. Returns (exit status, output)."""
+        self.sock.sendall(f'sudo ula-rescue-profile import {path}; echo "@@RC""=$?@@"\n'.encode())
+        out, _ = self.expect(rb"Enter passphrase: ", 60)
+        self.sock.sendall(passphrase.encode() + b"\n")
+        more, m = self.expect(rb"Load it\? \[y/N\] |@@RC=(\d+)@@\r?\n", 120)
+        out += more
+        if m.group(1) is None:
+            self.sock.sendall(answer + b"\n")
+            more, m = self.expect(rb"@@RC=(\d+)@@\r?\n", 180)
+            out += more
+        return int(m.group(1)), out.decode("utf-8", "replace").replace("\r", "").strip()
 
     def cut_power(self):
         self.proc.kill()
@@ -178,8 +195,8 @@ def main():
     extract(kernel.replace("vmlinuz", "initrd.img"), "initrd.img")
     append = options.replace("quiet", "").replace("findiso=${iso_path}", "") + " console=ttyS0"
 
-    def boot(*passphrases):
-        return VM(work, iso, memory, work + "/vmlinuz", work + "/initrd.img", append, list(passphrases))
+    def boot(*passphrases, stick2=None):
+        return VM(work, iso, memory, work + "/vmlinuz", work + "/initrd.img", append, list(passphrases), stick2)
 
     vm = boot()
     machine = vm.run("cat /etc/machine-id")[1]
@@ -222,6 +239,29 @@ def main():
     vm.run("sudo mount -o ro /dev/vda1 /mnt && sudo umount /mnt")
     vm.power_off()
     check("control: a read-only mount changes the disk", digests(work)["sys"] != after["sys"])
+
+    if secret and os.environ.get("RESCUE_IMPORT"):
+        stick = os.path.join(work, "stick2.iso")
+        if os.path.exists(stick):
+            os.unlink(stick)
+        subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-R", "-V", "STICK2", "-o", stick, "-graft-points",
+                        "p.age=" + os.environ["RESCUE_IMPORT"]], check=True, stderr=subprocess.DEVNULL)
+        vm = boot(stick2=stick)
+        names = "ula secret list; sudo ls /etc/NetworkManager/system-connections"
+        vm.run("sudo mount -o ro LABEL=STICK2 /mnt; sudo cp /mnt/p.age /tmp/bad.age; echo x | sudo tee -a /tmp/bad.age")
+        empty = vm.run(names)[1]
+        for name, args in (("a wrong passphrase", ("/mnt/p.age", "wrong", b"y")), ("a changed file", ("/tmp/bad.age", secret, b"y")),
+                           ("the answer no", ("/mnt/p.age", secret, b""))):
+            rc, out = vm.load(*args)
+            check(f"{name} loads nothing", rc == 1 and vm.run(names)[1] == empty, out)
+        rc, out = vm.load("/mnt/p.age", secret, b"y")
+        check("a profile from another stick is loaded", rc == 0 and out.endswith("The profile is loaded."), out)
+        print(out + "\n" + vm.run(names + "; ula status; nmcli -t -f NAME,TYPE connection show; sudo ls -l /etc/NetworkManager/certs")[1])
+        rc, out = vm.run("sudo find /run /tmp -xdev -name 'ula-rescue-profile.*' ! -name '*.loaded' 2>/dev/null")
+        check("no copy of that profile is left", out == "", out)
+        rc, out = vm.run("sudo ula doctor 2>&1")
+        check("ula doctor finds no failure with the profile", rc == 0, out)
+        vm.power_off()
 
     print(f"=== Rescue Image Summary: PASS={len(PASSED)} FAIL={len(FAILED)} ===")
     return 1 if FAILED else 0

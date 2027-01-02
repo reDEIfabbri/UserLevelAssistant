@@ -8,7 +8,7 @@ Priority: optional
 Installed-Size: @SIZE@
 Depends: libc6 (>= @LIBC@), systemd, passwd, procps, nftables, acl, libcap2-bin, git, libx11-6, libxtst6, xvfb, i3-wm, suckless-tools, tmux, xterm, x11-xserver-utils, xauth, x11vnc, ffmpeg, python3-tk
 Recommends: polkitd, sudo, man-db
-Suggests: lynis, gddrescue, testdisk, memtester, stress-ng
+Suggests: lynis, gddrescue, testdisk, memtester, stress-ng, age
 Description: AI system assistant with isolated privileges
  UserLevelAssistant works on this computer under its own accounts, on its own
  virtual screen, and through small checked helpers instead of sudo. It asks

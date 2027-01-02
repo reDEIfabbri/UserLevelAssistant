@@ -1,6 +1,6 @@
 # System Specification: Export and Import of Rescue Profiles
 
-> **Status**: approved by the operator on 2027-01-02 (§7), not built yet (T63).
+> **Status**: approved by the operator on 2027-01-02 (§7), built (T63) as `scripts/ula-rescue-profile`.
 > **Scope**: make the profile of a [rescue image](deployment_targets.md#22-profiles) from a running system, and load one without building a new image. The [format](../../../docs/getting-started/rescue-image.md#prepare-it-for-your-own-place) stays the one of T62.
 
 ## 1. Commands

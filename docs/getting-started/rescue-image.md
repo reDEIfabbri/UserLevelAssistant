@@ -24,7 +24,46 @@ Write the file to a USB stick with a tool such as GNOME Disks, balenaEtcher or R
 
 ## Prepare it for your own place
 
-For an office, a home lab or a server room, you can build the logins and settings into the image. Then nobody has to type them at the broken computer. Make a folder, the **profile**, with any of these:
+For an office, a home lab or a server room, you can give the image your logins and settings, a **profile**. Then nobody has to type them at the broken computer.
+
+### Save the settings of a computer that works
+
+On a computer with ULA and the package `age`:
+
+```bash
+sudo ula-rescue-profile export office.age
+```
+
+It offers your secrets, networks (from NetworkManager) and certificate authorities in a numbered list. Only the names are shown:
+
+```text
+Secrets (only the names are shown)
+   1  openrouter_api_key   (key of the AI model in use)
+   2  office_wifi_psk
+Networks
+   3  Office   (Wi-Fi)
+Which ones? Numbers such as 1 4-5, "all" or "none" [1]:
+```
+
+The keyboard layout, the time zone, the AI model and ULA's configuration are always saved. Then you choose a passphrase. If you leave it empty, `age` makes up a good one and shows it: write it down.
+
+There are two ways to use the file:
+
+- **Keep it on a second USB stick.** In the rescue system, mount that stick and load the file:
+
+  ```bash
+  lsblk                               # find the stick, for example /dev/sdb1
+  sudo mount -o ro /dev/sdb1 /mnt
+  sudo ula-rescue-profile import /mnt/office.age
+  ```
+
+- **Build it into the image:** `make iso-debian PROFILE=office.age`
+
+Details are in **ula-rescue-profile**(8).
+
+### Write a profile yourself
+
+Make a folder with any of these:
 
 | File | Content |
 | :--- | :--- |
@@ -54,7 +93,7 @@ Then build:
 make iso-debian PROFILE=~/office-profile
 ```
 
-You are asked for a passphrase. The image asks for it on its first console and then loads the profile. Without it, the image works as if it had no profile. `sudo ula-rescue-profile unlock` asks again.
+You are asked for a passphrase. An image with a profile asks for it on its first console and then loads the profile. Without it, the image works as if it had no profile. `sudo ula-rescue-profile unlock` asks again.
 
 !!! warning
     - **The passphrase protects your logins if the stick is lost or copied,** so make it long. Nothing limits how often someone can guess.

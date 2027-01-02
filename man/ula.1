@@ -126,8 +126,9 @@ package with the full text of its install scripts, for
 for \f[B]ula\-etc\-patch\f[R] a diff of the \f[I]/etc\f[R] change with
 secret values hidden.
 Otherwise show the daemon PID, active LLM backend, Web UI address,
-whether the prompt history is on, and one line per known task with its
-state, step counter, last tool used, and summary.
+whether the prompt history is on, the AI model in use with the name of
+its key in the vault, and one line per known task with its state, step
+counter, last tool used, and summary.
 With \f[B]\-\-json\f[R], it also includes the system fact cache, the
 preferences, whether a worker is connected, and the number of
 live\-stream viewers.
@@ -599,8 +600,8 @@ Tier B and Tier C helpers.
 The output of \f[B]ula token\f[R] is a credential.
 Do not paste it into task goals, tickets, or chat.
 .SH SEE ALSO
-\f[B]ulad\f[R](8), \f[B]ula\-config\f[R](5), \f[B]systemctl\f[R](1),
-\f[B]jq\f[R](1)
+\f[B]ula\-rescue\-profile\f[R](8), \f[B]ulad\f[R](8),
+\f[B]ula\-config\f[R](5), \f[B]systemctl\f[R](1), \f[B]jq\f[R](1)
 .PP
 Online documentation:
 \f[I]https://redeifabbri.github.io/UserLevelAssistant/\f[R]
