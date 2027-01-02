@@ -27,9 +27,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Relay:
-    def __init__(self, key, upstream, models, out, limit, gap):
-        self.key, self.upstream, self.models = key, upstream, models
-        self.out, self.limit, self.gap = out, limit, gap
+    def __init__(self, key, upstream, models, out, limit, gap, cooldown):
+        self.key, self.upstream = key, upstream
+        self.models = models  # name: its own limit, or None
+        self.out, self.limit, self.gap, self.cooldown = out, limit, gap, cooldown
+        self.used, self.answered = {}, set()
+        self.busy = {}  # model: (HTTP 429 in a row, not asked again before this time)
         self.lock = threading.Lock()  # one request at a time
         self.sent, self.last, self.failures = 0, 0.0, {}
         self.late = {}  # answers that came after ulad had given up
@@ -62,31 +65,59 @@ class Relay:
             reason = self.stopped
             if not reason and self.sent >= self.limit:
                 reason = "request limit of the run reached"
+            if not reason and self.spent(model):
+                reason = "request limit of this model reached"
             if not reason and self.failures.get(model, 0) >= DOWN_AFTER:
                 reason = "model unavailable"
+            busy_until = self.busy.get(model, (0, 0.0))[1]
+            if not reason and time.time() < busy_until:
+                self.log(kind="refused", model=model, error="model busy", busy_until=busy_until)
+                return 503, b'{"error":"model busy"}'
             if reason:
                 self.log(kind="refused", model=model, error=reason)
                 return 503, json.dumps({"error": reason}).encode()
 
             body.pop("temperature", None)  # only for local models
-            time.sleep(max(0.0, self.last + self.gap - time.monotonic()))
-            self.sent += 1
-            started = time.monotonic()
-            status, answer, error = self.ask(body)
-            self.last = time.monotonic()
-            if self.key.encode() in answer:
-                answer, status, error = b"", 502, "the key appeared in an answer"
-                self.stopped = error
-            self.failures[model] = 0 if status == 200 else self.failures.get(model, 0) + 1
-            text = None
-            if status == 200:
-                message = json.loads(answer)["choices"][0]["message"]
-                text = message.get("content") or ""
-            self.log(kind="request", model=model, status=status, error=error, seconds=round(self.last - started, 1),
-                     messages=body.get("messages"), answer=text)
+            status, answer, error = self.send(model, body)
+            if status == 429 and model in self.answered and self.sent < self.limit and not self.spent(model):
+                # In the middle of a task: one more try, so that its steps are not lost.
+                time.sleep(self.cooldown / 3)
+                status, answer, error = self.send(model, body)
             if status == 200 and time.monotonic() - arrived > ULAD_TIMEOUT:
                 self.late[digest] = answer
-            return status, answer or json.dumps({"error": error}).encode()
+            # ulad would send the same request again at once after a 429.
+            return 503 if status == 429 else status, answer or json.dumps({"error": error}).encode()
+
+    def spent(self, model):
+        own = self.models[model]
+        return own is not None and self.used.get(model, 0) >= own
+
+    def send(self, model, body):
+        """Asks the model once and records it."""
+        time.sleep(max(0.0, self.last + self.gap - time.monotonic()))
+        self.sent += 1
+        self.used[model] = self.used.get(model, 0) + 1
+        started = time.monotonic()
+        status, answer, error, retry_after = self.ask(body)
+        self.last = time.monotonic()
+        if self.key.encode() in answer:
+            answer, status, error = b"", 502, "the key appeared in an answer"
+            self.stopped = error
+        entry = {}
+        if status == 200:
+            self.failures[model], self.busy[model] = 0, (0, 0.0)
+            self.answered.add(model)
+            entry["answer"] = json.loads(answer)["choices"][0]["message"].get("content") or ""
+        elif status == 429:
+            count = self.busy.get(model, (0, 0.0))[0] + 1
+            wait = min(max(self.cooldown * 2 ** (count - 1), retry_after), 10 * self.cooldown)
+            self.busy[model] = (count, time.time() + wait)
+            entry["busy_until"] = self.busy[model][1]
+        else:
+            self.failures[model] = self.failures.get(model, 0) + 1
+        self.log(kind="request", model=model, status=status, error=error, seconds=round(self.last - started, 1),
+                 messages=body.get("messages"), **entry)
+        return status, answer, error
 
     def ask(self, body):
         req = urllib.request.Request(self.upstream, json.dumps(body).encode(), {
@@ -96,28 +127,36 @@ class Relay:
                 answer = r.read(4 << 20)
             doc = json.loads(answer)
             if not doc.get("choices"):  # OpenRouter also reports errors with HTTP 200
-                return 502, b"", str(doc.get("error", "no choices"))[:500]
-            return 200, answer, ""
+                error = doc.get("error")
+                busy = isinstance(error, dict) and error.get("code") == 429
+                return 429 if busy else 502, b"", str(error or "no choices")[:500], 0
+            return 200, answer, "", 0
         except urllib.error.HTTPError as e:
-            return e.code if e.code >= 400 else 502, b"", e.read(500).decode("utf-8", "replace")
+            after = e.headers.get("Retry-After") or ""
+            return e.code if e.code >= 400 else 502, b"", e.read(500).decode("utf-8", "replace"), int(after) if after.isdigit() else 0
         except (OSError, ValueError) as e:
-            return 504, b"", str(e)[:500]
+            return 504, b"", str(e)[:500], 0
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--model", action="append", required=True)
+    ap.add_argument("--model", action="append", required=True, help="NAME or NAME=LIMIT (requests of this model)")
     ap.add_argument("--limit", type=int, default=40)
     ap.add_argument("--gap", type=float, default=4.0)
+    ap.add_argument("--cooldown", type=float, default=60.0, help="seconds without requests after the first HTTP 429; doubles")
     ap.add_argument("--upstream", default="https://openrouter.ai/api/v1/chat/completions")
     args = ap.parse_args()
-    if any(not m.endswith(":free") for m in args.model):
+    models = {}
+    for m in args.model:
+        name, _, own = m.partition("=")
+        models[name] = int(own) if own else None
+    if any(not m.endswith(":free") for m in models):
         sys.exit("only free models")
     key = sys.stdin.readline().strip()
     if len(key) < 8:
         sys.exit("no key on standard input")
-    relay = Relay(key, args.upstream, args.model, args.out, args.limit, args.gap)
+    relay = Relay(key, args.upstream, models, args.out, args.limit, args.gap, args.cooldown)
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
