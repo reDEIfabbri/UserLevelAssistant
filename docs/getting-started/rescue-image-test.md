@@ -120,7 +120,7 @@ Take a stick with at least 2 GB. Use GNOME Disks (*Restore Disk Image*), balenaE
 
 ### 2. Start from it
 
-Switch the computer off completely. On Windows, use *Restart* and not *Shut down*, which leaves the disks half in use. Press F12, F10, F8 or Esc right after switching on and choose the stick.
+Plug in the stick and restart the computer. On Windows, choose *Restart*, not *Shut down*: Windows often only hibernates then, and its disk stays in use. As soon as the computer starts again, press F12, F10, F8 or Esc repeatedly and choose the stick.
 
 Leave Secure Boot on: the image should start with it.
 
