@@ -1,6 +1,6 @@
 # System Specification: Prompt History
 
-> **Scope**: An optional, complete record of what `ulad` sent to an AI model and what came back, for audits. **Status (T64):** proposal, nothing is built.
+> **Scope**: An optional, complete record of what `ulad` sent to an AI model and what came back, for audits. **Status (T64):** agreed with the operator on 2027-01-02, not built yet.
 
 ---
 
