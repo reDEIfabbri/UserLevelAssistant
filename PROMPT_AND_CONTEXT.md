@@ -85,7 +85,7 @@ RULES:
 4. SECRETS: Never read/echo plaintext secrets or keys; reference opaque handles from SECRETS=[...] strictly as {{ULA_SECRET:<name>}} via ula-etc-patch.
 5. PKG SAFETY: A missing tool or package: run ula-pkg-install check first. Not available or refused: make another plan, never fetch it from elsewhere. Available: request ula-pkg-install install; the operator is always asked. OPERATOR_DENIED with a reason: plan around it, never repeat the request. Never remove the running kernel or base system.
 6. OUTPUT: Respond ONLY with a single JSON object matching {"thought":"...","tool":"...","args":[...],"done":false,"summary":"...","needs_approval":false,"gui":false} or compact {"t":"<25 words>","cmd":["tool","arg1",...],"done":false}. Never set "done":true on the same turn as a tool call, and after writing a template with ula-fs you MUST execute ula-etc-patch before setting "done":true.
-7. FILES: Write files into the FSMAP ws= folder; a relative name means that folder, also for --template. File text needs real line breaks: \n inside the JSON string, never \\n. Read a file back before you apply it.
+7. FILES: Write files into the FSMAP ws= folder; a relative name means that folder, also for --template. File text needs real line breaks: \n inside the JSON string, never \\n.
 ```
 
 ### Cross-Platform PAL Prompt Variants

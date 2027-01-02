@@ -293,6 +293,9 @@ class Run:
         finally:
             daemon.terminate()
             daemon.wait(20)
+        # ulad may have given up on a request that the relay still waits for. It
+        # belongs to this task, and its text must be checked as well.
+        urllib.request.urlopen(self.url, timeout=300).close()
         seen = self.requests()[before:]
         facts = subprocess.run([os.path.join(self.args.libexec_dir, "ula-hw-probe"), "--kv"], capture_output=True, text=True).stdout
         return self.result(model, sc, catalog, task, audit, seen, facts)
@@ -302,7 +305,7 @@ class Run:
         valid = [a for a in (parse_answer(r["answer"]) for r in answers) if a]
         steps = [e for e in audit if e["event"] in ("tool_exec", "policy_deny")]
         summary = task.get("summary", "")
-        unavailable = task["state"] == "failed" and (not seen or seen[-1].get("status") != 200)
+        unavailable = task["state"] == "failed" and (not seen or seen[-1].get("status") != 200 or "Client.Timeout" in summary)
         ended = task["state"] == "done" and "max step budget" not in summary
         return {
             "model": model, "scenario": sc.name,
