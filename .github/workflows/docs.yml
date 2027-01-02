@@ -37,7 +37,7 @@ jobs:
       - name: Build site
         run: |
           pip install -r docs/requirements.txt
-          NO_MKDOCS_2_WARNING=1 mkdocs build --strict
+          make docs
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5

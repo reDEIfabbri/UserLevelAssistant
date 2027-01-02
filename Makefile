@@ -184,7 +184,7 @@ docker-watch:
 # with the website; man/NAME.SECTION is generated from them with pandoc and
 # committed so that building and installing do not need pandoc.
 PANDOC   ?= pandoc
-MKDOCS   ?= mkdocs
+ZENSICAL ?= zensical
 MAN_SRCS  := $(wildcard docs/man/*.md)
 MAN_PAGES := $(patsubst docs/man/%.md,man/%,$(MAN_SRCS))
 
@@ -203,11 +203,13 @@ man-check:
 	fi
 	for p in $(MAN_PAGES); do man --warnings -E UTF-8 -l $$p >/dev/null || exit 1; done
 
+# Zensical reads mkdocs.yml. Its strict mode does not check the navigation.
 docs:
-	$(MKDOCS) build --strict
+	python3 scripts/check-docs-nav.py
+	$(ZENSICAL) build --strict --clean
 
 docs-serve:
-	$(MKDOCS) serve
+	$(ZENSICAL) serve
 
 # --- Operator dashboard -------------------------------------------------
 # The Web UI is reDEIfabbri/ula-dashboard, built from a pinned commit and

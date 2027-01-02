@@ -12,7 +12,7 @@ exclude_docs: |
   requirements.txt
 
 theme:
-  name: material
+  variant: classic   # the look of Material for MkDocs, which extra.css builds on
   features:
     - navigation.sections
     - navigation.footer
