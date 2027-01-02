@@ -32,6 +32,62 @@ ula-journal --kernel [--boot <0|-1>] [--lines <1..200>]
 
 - `--unit` validates against `^[A-Za-z0-9@._:-]+$` and checks against the security/auth unit denylist before attaching `sd_journal_add_match`.
 
+### 4.1 Reading the systemd journal (T89, proposal)
+
+Most systems log only to the systemd journal, where the helper exits `4` today. So ULA can see **that** a service failed, but not **why**.
+
+**No new permission is needed.** The installer already gives the helper the group `systemd-journal` (`2750`, ACL `u:ula:rx`), as section 1 says. Only the reading is missing. `ula` itself stays outside the group.
+
+**How:** `dlopen("libsystemd.so.0")` before the sandbox, as `ula-see` does for X11. No new build dependency: a system with a journal has the library. Without it: exit `4`. The text logs stay as a fallback.
+
+Measured on 2027-01-02 with systemd 262 (Arch Linux), with the sandbox of section 3:
+
+| Libraries | Result |
+| :--- | :--- |
+| `libsystemd` only | 12 of 5034 messages **unreadable**: libsystemd loads the decompressor only when it meets a compressed (long) message, and Landlock then refuses the file |
+| Also `libzstd.so.1`, `liblz4.so.1`, `liblzma.so.5`, if present, before the sandbox | All readable |
+
+So the helper loads them first. If a message still cannot be read, it prints `[message could not be read]`; it must never leave one out silently. Still to check in the VM: Debian's systemd 257, with the group instead of the access of a login user.
+
+**What `--unit X` returns:**
+
+| Entries | Match | Example |
+| :--- | :--- | :--- |
+| Of the service | `_SYSTEMD_UNIT=X` | `nginx: [emerg] unknown directive` |
+| Of systemd about it | `UNIT=X` and `_PID=1` | `Main process exited, code=exited, status=1/FAILURE` |
+| Of a crash | `COREDUMP_UNIT=X` and `_SYSTEMD_UNIT=systemd-coredump@*`; message only, without the memory dump | `Process 812 (nginx) dumped core` |
+
+Any process may write the fields **without** an underscore, so those count only together with a field that journald sets itself (`_PID`, `_SYSTEMD_UNIT`).
+
+**Filters**, checked for each entry after the match, so that no option can switch them off:
+
+- Section 5 applies: no `auth` or `authpriv`, no excluded programs, no people (`_UID` of 1000 or more, except `ula`).
+- Only the system's journal files (`SD_JOURNAL_SYSTEM`), this computer's only.
+- Protected units (`ssh`, `polkit`, `ulad` and others): **only systemd's own messages about them**, for example that `ssh.service` failed with status 255. Never their own lines, which name users and addresses. Today they are refused completely.
+- Control characters are removed, and a message is cut after 1000 characters.
+- `ulad` removes known secrets, as from every output. **A password that a service writes to its log in an unknown form is not recognised.**
+
+**Options:** `--boot 0|-1` (default `0`), `--since` (`YYYY-MM-DD HH:MM` or `-30min`), `--priority` (this level and more severe), `--lines` (newest entries, default 50).
+
+**Limits:** it stops after 100,000 entries or 10 seconds and says so.
+
+### 4.2 `ula-svc status` for protected units (T89, proposal)
+
+`ula-svc status ssh.service` is refused today, although it changes nothing: the check for changes also covers reading. It should be allowed and show what `status` shows for other units: loaded, active, and the exit status. `start`, `stop`, `restart` and `reload` stay refused. The boundary, polkit, does not change.
+
+### 4.3 Decisions for the operator
+
+1. **Read the journal** with the filters above. What services log then reaches the AI model. Recommended: this is what the helper was specified for.
+2. **Protected units**: allow their status, and systemd's messages about them. This loosens a check. Recommended, because "why does SSH not start?" is a common question.
+
+### 4.4 Tests to add
+
+- A service that fails with a message: the message and systemd's line are there.
+- A long (compressed) message is complete.
+- A failed login over SSH and a failed `sudo` never appear, neither with `--unit ssh.service` nor with `--kernel`.
+- An entry with a forged `UNIT=` from another process does not appear.
+- `ula` cannot open the journal files itself.
+
 ## 5. Hardcoded Safety Denylists & Boundaries
 
 - **Mandatory Disjunction Filter Injected Before User Filters**: Hard-excludes:
