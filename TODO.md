@@ -23,7 +23,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T11 | done | laptop b374240 | helper | vm | - | `ula-mount-ctl` (Tier C) |
 | T12 | done | laptop f4a9d96 | helper | vm | - | `ula-input-diag` |
 | T13 | done | laptop a0c6d1d | helper | vm | - | `ula-gpu-diag` |
-| T14 | doing | laptop 2027-01-02 | helper | vm hw | - | `ula-bt-ctl` |
+| T14 | review | laptop 2027-01-02 | helper | vm hw | - | `ula-bt-ctl` |
 | T15 | doing | laptop 2027-01-02 | helper | vm hw | - | `ula-av-diag` |
 | T16 | done | laptop a7ad334 | helper | vm | - | `ula-rt-test` |
 | T17 | done | desk 7da7cbe | core | - | - | `ulad` writes `/run/ula/time-hint` from the `Date` header of verified LLM responses |
