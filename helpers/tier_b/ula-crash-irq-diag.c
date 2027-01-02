@@ -593,6 +593,13 @@ int main(int argc, char **argv) {
         fprintf(stderr, "SECURITY_DENY: not the id of a crash record; list them with --pstore\n");
         return ULA_EXIT_POLICY;
     }
+    /* A Landlock rule belongs to the inode. For a file in /proc the kernel makes
+     * a new one when it dropped the old entry to free memory, and then the rule
+     * no longer matches. Open handles (never read from) keep the entries. */
+    if (!pstore) {
+        (void)open("/proc/interrupts", O_PATH | O_CLOEXEC);
+        (void)open("/proc/irq", O_PATH | O_CLOEXEC);
+    }
     if (confine(pstore) != 0) return ULA_EXIT_UNAVAIL;
     int rc = pstore ? pstore_mode(id, latest) : edac ? report_edac(EDAC_DIR, "/proc/interrupts") : irq_mode(number, storms);
     return fflush(stdout) == 0 ? rc : ULA_EXIT_ERR;
