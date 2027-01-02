@@ -1,6 +1,6 @@
 # System Specification: Evaluation with Real Models
 
-> **Scope**: A nightly run of `ulad` against real, free OpenRouter models. **Status: planned (T72), not implemented.** Only the check that the built-in models still exist is built (`.github/workflows/nightly.yml`).
+> **Scope**: A nightly run of `ulad` against real, free OpenRouter models. **Status (T72):** built with scenarios 1, 2, 4 and 7: `tests/eval/proxy.py`, `tests/eval/evaluate.py` and `.github/workflows/evaluation.yml`. CI tests both programs with a scripted model (`tests/eval/evaluation_test.py`). The other scenarios, the average of 7 runs and a run in the Docker sandbox are open.
 
 ---
 
@@ -59,7 +59,8 @@ Score per task: solved (0 or 1), share of valid answers, share of steps with an 
 
 - **Main model**: `nvidia/nemotron-3.5-super-vl:free`, every night, all scenarios. **Second model**: `google/gemma-4-31b-it:free`, every night after it, only scenarios 2 and 7, to tell a weak prompt from a weak model. The operator chose both (2027-01-02).
 - Not `openrouter/free`, which picks a model at random, and not a `~…-latest` name: a score is comparable only for the same model. The fallback models of `ulad` are off.
-- **At most 40 requests per run.** OpenRouter allows 50 a day and 20 a minute for free models without bought credits, for the whole account; failed requests count too. The proxy waits 4 seconds between requests and refuses the 41st.
+- **At most 40 requests per run.** OpenRouter allows 50 a day and 20 a minute for free models without bought credits, for the whole account; failed requests count too. The proxy waits 4 seconds between requests and refuses the 41st. It stops asking a model after 4 failures in a row.
+- `ulad` gives up on an answer after 30 seconds and sends the same request again. The proxy waits up to 110 seconds and gives the late answer to that second request, so a slow model costs no extra requests. The report counts the answers that took longer than 30 seconds: a real installation would have waited in vain.
 - HTTP 429, 5xx or a used-up limit: the remaining tasks are reported as **not evaluated**, neither solved nor failed.
 - One run says little, because answers vary. The report shows the average of the last 7 runs of the same model. Compare prompts only on that basis, or with several runs by hand.
 
@@ -72,7 +73,7 @@ Score per task: solved (0 or 1), share of valid answers, share of steps with an 
 
 ## 7. Privacy
 
-Providers of free models may keep prompts or train on them, and the logs of a public repository are public. So the run uses only made-up data and a throwaway runner. By hand (`make eval-models`) it starts only in the Docker sandbox or a CI runner, never directly on a developer's machine, because the prompt contains facts about the system.
+Providers of free models may keep prompts or train on them, and the logs of a public repository are public. So the run uses only made-up data and a throwaway runner. By hand, start the workflow on GitHub; the key does not leave it. A run in the Docker sandbox is planned for trying a prompt before it is merged. It never runs directly on a developer's machine, because the prompt contains facts about the system.
 
 ## 8. Results
 
@@ -85,6 +86,6 @@ Paid models, other providers, tasks on the virtual desktop (they need many more 
 
 ## 10. Build order
 
-1. Proxy with its own tests against a fake server; scenarios 1, 2, 4 and 7; rules 1 to 5; `make eval-models`.
-2. The workflow, after the operator has stored the key.
-3. The remaining scenarios and the 7-run average, when the number of requests per run is known.
+1. Proxy with its own tests against a fake server; scenarios 1, 2, 4 and 7; rules 1 to 5. **Done.**
+2. The workflow, after the operator has stored the key. **Done.**
+3. The remaining scenarios, the 7-run average and the Docker sandbox, when the number of requests per run is known.

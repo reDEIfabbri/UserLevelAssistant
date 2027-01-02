@@ -73,6 +73,10 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash ./tests/mvp_milestone1_controlplane_test.sh
 
+      - name: Evaluation harness with a scripted model
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 ./tests/eval/evaluation_test.py "$PWD/build/bin" "$PWD/build/libexec/ula"
+
       - name: Security boundary suite
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:

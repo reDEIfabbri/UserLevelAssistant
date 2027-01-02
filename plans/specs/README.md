@@ -121,4 +121,4 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | :--- | :--- | :--- |
 | OS Configs & Policies | `/etc/ula/config.toml`, `secrets.vault`, Tier C root broker, Polkit, `udev`, `nftables`, `systemd` units, `:99` X11 startup | [os_configs_and_policies.md](04_system_and_deploy/os_configs_and_policies.md) |
 | Deployment Targets | `install.sh` / `install.ps1`, `archiso` & Debian `live-build` ISOs, Docker image & compose | [deployment_targets.md](04_system_and_deploy/deployment_targets.md) |
-| Evaluation with Real Models | Nightly run against free OpenRouter models: rules of ULA pass or fail, the work of the model is scored (planned) | [model_evaluation.md](04_system_and_deploy/model_evaluation.md) |
+| Evaluation with Real Models | Nightly run against free OpenRouter models: rules of ULA pass or fail, the work of the model is scored | [model_evaluation.md](04_system_and_deploy/model_evaluation.md) |
