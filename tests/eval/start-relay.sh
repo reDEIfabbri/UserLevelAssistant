@@ -19,6 +19,7 @@ sudo install -m 0644 "$here/proxy.py" "$dir/proxy.py"
 sudo rm -f "$dir/port"
 # The background process of a script gets no standard input unless it is passed on.
 exec 3<&0
+# shellcheck disable=SC2024 # the caller writes the log, not eval-relay
 sudo -u eval-relay nohup python3 -I "$dir/proxy.py" --out "$dir" \
     --model google/gemma-4-31b-it:free --model nvidia/nemotron-3.5-super-vl:free=32 "$@" \
     <&3 >"${RUNNER_TEMP:-/tmp}/relay.log" 2>&1 &
