@@ -111,7 +111,9 @@ What this does change: until now, no ULA command gave a secret out of the vault.
 
 **Changes:** the script, `install.sh` (the Debian and Arch packages use it), the table in `internal/doctor`, `age` as an optional package (`Suggests` / `optdepends`), `build.sh`, the image's file list, the rescue guide and a man page. `check` must also accept `.` and `-` in secret names, which the vault allows and the profile format does not.
 
-**To measure before building:** which keyboard names of X11 `loadkeys` does not know; whether a connection without `permissions` and `interface-name` connects in the image; how `age` behaves when the terminal closes.
+**Measured (Debian 13):** `loadkeys` does not know the X11 names of some layouts, so `gb`, `hr`, `si`, `ch`, `br`, `latam` and `jp` are translated; another unknown name gives a warning when the profile is loaded. Without `permissions` and `interface-name`, NetworkManager in the image accepts the connections. `age` writes no file if the terminal closes or the passphrase prompt is interrupted.
+
+The model in use, the name of its key and the approval policy come from the `MODEL` line of `ula status`.
 
 **Tests without root** (made-up system folders, `age` replaced by a stand-in where it is missing):
 - Every part lands in the profile, and `check` accepts it.
