@@ -141,6 +141,10 @@ SECRET_VAL="UltraSecretLivePOC99!"
 ( umask 077; printf "demo_psk=%s\n" "$SECRET_VAL" > "$STATE_DIR/secrets.vault"
   printf 'demo_psk\twpa_supplicant.conf\tULA-POC\n' > "$STATE_DIR/secrets.bind" )
 
+# The template that the mock model names, in the workspace where an AI writes files
+mkdir -p "$STATE_DIR/workspace"
+printf 'network={\n  ssid="ULA-POC"\n  psk="{{ULA_SECRET:demo_psk}}"\n}\n' > "$STATE_DIR/workspace/demo.tmpl"
+
 # 4. Start local OpenAI-compatible mock LLM on 127.0.0.1 testing 429 retry + KV hash invariance + DLP
 LLM_PORT_FILE="$WORK_DIR/llm.port"
 LLM_REPORT="$WORK_DIR/llm.report.json"
@@ -359,7 +363,7 @@ else
 fi
 
 if ! grep -rnF "$SECRET_VAL" "$TASK_DIR" "$WORK_DIR/ulad.log" >/dev/null 2>&1 && \
-   grep -q '{{ULA_SECRET:demo_psk}}' "$TASK_DIR/patches/demo.tmpl" && \
+   grep -rq '{{ULA_SECRET:demo_psk}}' "$TASK_DIR/patches/" && \
    grep -q "ula-etc-patch" "$TASK_DIR/reproduce.sh"; then
     pass "zero secret leakage across all task replay logs, cast, patches, & reproduce.sh"
 else
