@@ -74,7 +74,7 @@ int main(int argc, char **argv) {
         if (!unit || !ula_validate_unit_name(unit)) {
             return ULA_EXIT_USAGE;
         }
-        if (ula_is_protected_unit(unit)) {
+        if (strcmp(action, "status") != 0 && ula_is_protected_unit(unit)) {
             fprintf(stderr, "SECURITY_DENY: unit '%s' is protected by hardcoded denylist\n", unit);
             return ULA_EXIT_POLICY;
         }
@@ -94,6 +94,7 @@ int main(int argc, char **argv) {
         { "/lib64", ula_ll_exec_ro_mask(), 1 },
         { "/usr/lib", ula_ll_exec_ro_mask(), 1 },
         { "/etc", ula_ll_ro_mask(), 1 },
+        { "/usr/share/zoneinfo", ula_ll_ro_mask(), 1 }, /* local time in the status */
     };
     if (ula_sandbox_apply_landlock(rules, sizeof(rules) / sizeof(rules[0])) != 0) {
         return ULA_EXIT_UNAVAIL;
@@ -163,7 +164,13 @@ int main(int argc, char **argv) {
     pid_t pid = fork();
     if (pid < 0) return ULA_EXIT_ERR;
     if (pid == 0) {
-        if (unit) {
+        if (unit && ula_is_protected_unit(unit)) {
+            /* Not "status": its process list names the people who are logged in. */
+            char *args[] = { "/usr/bin/systemctl", "--no-pager", "show",
+                             "--property=Id,LoadState,ActiveState,SubState,UnitFileState,Result,ExecMainCode,ExecMainStatus,"
+                             "NRestarts,ActiveEnterTimestamp,InactiveEnterTimestamp", (char *)unit, NULL };
+            execv("/usr/bin/systemctl", args);
+        } else if (unit) {
             char *args[] = { "/usr/bin/systemctl", "--no-ask-password", (char *)action, (char *)unit, NULL };
             execv("/usr/bin/systemctl", args);
         } else {

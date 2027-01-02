@@ -6,7 +6,7 @@ ULA does not give the assistant general root access. It can only use a fixed set
 
 These work without asking you, because they are limited by polkit and file permissions:
 
-- **Read-only diagnostics:** kernel log, journal, hardware and PCI devices, network interfaces, sockets, firewall rules, failed services.
+- **Read-only diagnostics:** kernel log, journal, hardware and PCI devices, network interfaces, sockets, firewall rules, failed services. From the journal, the assistant sees what services write, so it can tell why one failed. It never sees logins, `sudo` or what people run, and about protected services such as SSH only what systemd says. Known secrets are removed, but a password that a service logs in an unknown form is not recognised.
 - **Network:** bring links down and up, renew DHCP, reconnect Wi-Fi, scan for networks.
 - **Services:** start, stop, restart or reload these services, and nothing else:
   NetworkManager, wpa_supplicant, iwd, systemd-networkd, systemd-resolved, bluetooth, avahi-daemon, cups, ModemManager, systemd-timesyncd, chronyd, nginx, apache2, httpd, postgresql, mariadb, mysql, docker, containerd.
