@@ -795,6 +795,10 @@ func extractJSONObjectCandidates(raw string) []string {
 	return candidates
 }
 
+// errNoAction makes FailoverBrain ask again, instead of ending the task with an
+// empty tool name.
+var errNoAction = errors.New("the answer names no tool and is not done")
+
 func parseDecisionDepth(raw string, depth int) (Decision, error) {
 	trimmed := strings.TrimSpace(raw)
 	candidates := extractJSONObjectCandidates(trimmed)
@@ -802,7 +806,10 @@ func parseDecisionDepth(raw string, depth int) (Decision, error) {
 		candidates = []string{trimmed}
 	}
 
+	// Some models send the thought and the action as two objects. Take the first
+	// object that acts (a tool, or done); never more than one action per answer.
 	var lastErr error
+	var thought string
 	for _, cand := range candidates {
 		var payload rawDecisionPayload
 		if err := json.Unmarshal([]byte(cand), &payload); err != nil {
@@ -835,9 +842,19 @@ func parseDecisionDepth(raw string, depth int) (Decision, error) {
 				d.Args = payload.Cmd[1:]
 			}
 		}
-		if d.Tool == "" && !d.Done && d.Thought == "" && d.Summary == "" {
-			lastErr = errors.New("JSON object contained no Decision fields")
+		if strings.TrimSpace(d.Tool) == "" && !d.Done {
+			if d.Thought == "" && d.Summary == "" {
+				lastErr = errors.New("JSON object contained no Decision fields")
+				continue
+			}
+			if thought == "" {
+				thought = d.Thought
+			}
+			lastErr = errNoAction
 			continue
+		}
+		if d.Thought == "" {
+			d.Thought = thought
 		}
 		return d, nil
 	}
