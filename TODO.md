@@ -92,5 +92,5 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T80 | done | desk b5cd1c9 | helpers | - | - | `ula-etc-patch` reads templates from `/var/lib/ula/workspace` (operator decided T78 on 2027-01-02: yes); only single-link files owned by `ula` or `ulad` |
 | T81 | done | desk 14f2104 | tests | - | - | Findings of the nightly evaluation 53279552188: drop "Read a file back before you apply it" from the prompt (Nemotron read its file 5 times and ran out of steps), and count a task that ends with a timeout of the model as not evaluated |
 | T82 | doing | laptop 2027-01-02 | packaging | vm | T63 | Rescue image: build one from an exported profile (make iso-debian PROFILE=FILE.age), run boot-test.py with RESCUE_PASSPHRASE and RESCUE_IMPORT, and connect to a network with a loaded connection. Needs 6 GB of free disk space |
-| T83 | doing | desk 2027-01-02 | packaging | - | - | Guide: a walkthrough for testing the rescue image, first in a virtual machine and then on a real computer |
+| T83 | review | desk 2027-01-02 | packaging | - | - | Guide: a walkthrough for testing the rescue image, first in a virtual machine and then on a real computer |
 | T84 | review | desk 2027-01-02 | test | - | - | Flaky `ula-recover` test ("the tool dies with its supervisor"): an earlier supervisor that is still exiting is taken for the one to kill |
