@@ -728,6 +728,12 @@ static int cmd_mkdir(int argc, char **argv) {
     return ULA_EXIT_OK;
 }
 
+/* Models sometimes escape line breaks twice, so a whole file arrives as one
+ * line with "\\n" in it (a settings file became one comment that way). */
+static int has_escaped_line_breaks(const char *s) {
+    return strchr(s, '\n') == NULL && strstr(s, "\\n") != NULL;
+}
+
 static int cmd_write_or_append(int argc, char **argv, int is_append) {
     if (argc != 4) {
         print_usage();
@@ -738,6 +744,11 @@ static int cmd_write_or_append(int argc, char **argv, int is_append) {
     size_t clen = strlen(content);
     if (clen > ULA_FS_MAX_WRITE_BYTES) {
         fprintf(stderr, "content exceeds max write size (%d bytes)\n", ULA_FS_MAX_WRITE_BYTES);
+        return ULA_EXIT_USAGE;
+    }
+    if (has_escaped_line_breaks(content)) {
+        fprintf(stderr, "nothing written: the text is one line containing \\n as two characters. Send real line breaks "
+                        "(\\n in the JSON string, not \\\\n). If the two characters are meant, end the text with a line break.\n");
         return ULA_EXIT_USAGE;
     }
     if (!validate_writable_dest(path, 1)) {
@@ -1361,6 +1372,18 @@ int main(int argc, char **argv) {
     }
 
     const char *sub = argv[1];
+    /* A relative file name means a file in the workspace, as it does for the
+     * --template of ula-etc-patch. All path checks run on the result. */
+    static char in_workspace[4096];
+    if (argc > 2 && argv[2][0] != '/' && argv[2][0] != '-' && argv[2][0] != '\0' &&
+        (strcmp(sub, "read") == 0 || strcmp(sub, "write") == 0 || strcmp(sub, "append") == 0)) {
+        int n = snprintf(in_workspace, sizeof(in_workspace), "%s/%s", active_write_root_path(), argv[2]);
+        if (n < 0 || (size_t)n >= sizeof(in_workspace)) {
+            fprintf(stderr, "file name too long\n");
+            return ULA_EXIT_USAGE;
+        }
+        argv[2] = in_workspace;
+    }
     if (strcmp(sub, "map") == 0)      return cmd_map(argc, argv);
     if (strcmp(sub, "ls") == 0)       return cmd_ls(argc, argv);
     if (strcmp(sub, "find") == 0)     return cmd_find(argc, argv);
