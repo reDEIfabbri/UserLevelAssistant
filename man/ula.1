@@ -22,6 +22,9 @@ ula \- operator command\-line client for the UserLevelAssistant daemon
 .PP
 \f[B]ula export\f[R] \f[I]task\-id\f[R] [\f[B]\-\-out\f[R]
 \f[I]file.tar.gz\f[R] | \f[B]\-\-out \-\f[R]]
+[\f[B]\-\-with\-prompts\f[R]]
+.PP
+\f[B]ula prompts\f[R] \f[I]task\-id\f[R]
 .PP
 \f[B]ula pref\f[R] [\f[B]list\f[R] | \f[B]set\f[R] \f[I]key value\f[R]]
 .PP
@@ -122,9 +125,9 @@ package with the full text of its install scripts, for
 \f[B]ula\-fw\-install\f[R] the firmware\(aqs provenance and target, and
 for \f[B]ula\-etc\-patch\f[R] a diff of the \f[I]/etc\f[R] change with
 secret values hidden.
-Otherwise show the daemon PID, active LLM backend, Web UI address, and
-one line per known task with its state, step counter, last tool used,
-and summary.
+Otherwise show the daemon PID, active LLM backend, Web UI address,
+whether the prompt history is on, and one line per known task with its
+state, step counter, last tool used, and summary.
 With \f[B]\-\-json\f[R], it also includes the system fact cache, the
 preferences, whether a worker is connected, and the number of
 live\-stream viewers.
@@ -167,7 +170,7 @@ write.
 The task state becomes \f[B]rolled_back\f[R].
 Package installations are not undone.
 .TP
-\f[B]export\f[R] \f[I]task\-id\f[R] [\f[B]\-\-out\f[R] \f[I]file.tar.gz\f[R] | \f[B]\-\-out \-\f[R]]
+\f[B]export\f[R] \f[I]task\-id\f[R] [\f[B]\-\-out\f[R] \f[I]file.tar.gz\f[R] | \f[B]\-\-out \-\f[R]] [\f[B]\-\-with\-prompts\f[R]]
 Save a sanitized support bundle (session log, audit trail, and the
 generated \f[I]reproduce.sh\f[R] replay script, with secrets kept as
 \f[B]{{ULA_SECRET:\f[R]_name_\f[B]}}\f[R] handles) as a gzip\-compressed
@@ -181,7 +184,23 @@ Without \f[B]\-\-out\f[R] the file is
 \f[I]./TASK\-ID\-bundle.tar.gz\f[R] in the current directory.
 An existing file is never overwritten.
 \f[B]\-\-out \-\f[R] writes the archive to standard output.
+The prompt history of the task is left out, with a note on standard
+error, because it says much more about the computer than the other
+files.
+\f[B]\-\-with\-prompts\f[R] adds it as \f[I]prompts.jsonl\f[R], and
+fails if there is none.
 .RE
+.TP
+\f[B]prompts\f[R] \f[I]task\-id\f[R]
+Show everything that was sent to the AI model for a task, and its
+complete answers, with secrets removed.
+Needs \f[B]prompts\f[R] = \f[B]true\f[R] in the \f[B][history]\f[R]
+section of \f[B]ula\-config\f[R](5) while the task runs; \f[B]ula
+status\f[R] shows whether it is on.
+Each attempt has a \f[B]REQUEST\f[R] and an \f[B]ANSWER\f[R]; the step
+number is the same as in the audit trail.
+An attempt without an answer was interrupted.
+With \f[B]\-\-json\f[R], print one JSON object per line.
 .SS Configuration
 .TP
 \f[B]pref\f[R] [\f[B]list\f[R]]
@@ -451,6 +470,10 @@ world\-writable or not owned by the vault owner or root.
 .TP
 \f[I]/var/lib/ula/prefs.json\f[R]
 Persisted preferences.
+.TP
+\f[I]/var/lib/ula/prompt\-history/TASK\-ID.jsonl\f[R]
+Prompt history of a task, if it is turned on.
+Only \f[B]ulad\f[R] and root can open it.
 .TP
 \f[I]/var/log/ula/tasks/TASK\-ID/\f[R]
 Per\-task session log, audit trail, and \f[I]reproduce.sh\f[R].

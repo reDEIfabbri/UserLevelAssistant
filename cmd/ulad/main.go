@@ -33,6 +33,7 @@ import (
 	"ula/internal/docindex"
 	"ula/internal/fetch"
 	"ula/internal/helpers"
+	"ula/internal/history"
 	"ula/internal/ipc"
 	"ula/internal/paths"
 	"ula/internal/replay"
@@ -118,6 +119,10 @@ type Daemon struct {
 	prefsPath string
 	webToken  string
 	fetchPol  *fetch.Policy
+	// histCfg says whether the prompts and answers of the AI model are kept;
+	// hist is never nil, because old ones are also deleted while it is off.
+	histCfg settings.History
+	hist    *history.Store
 	// fetchLedger maps the SHA-256 of every ula-fetch download to where it
 	// came from, so approvals can show a file's provenance.
 	ledgerMu    sync.Mutex
@@ -429,6 +434,10 @@ func newDaemon(cfg DaemonConfig) (*Daemon, error) {
 		}
 		fetchCfg = parsed
 	}
+	histCfg, err := loadHistoryConfig(cfg.ConfigFile)
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
 	if cfg.EtcRoot != "" {
 		fetchCfg.EtcRoot = cfg.EtcRoot
 	}
@@ -439,6 +448,8 @@ func newDaemon(cfg DaemonConfig) (*Daemon, error) {
 	d := &Daemon{
 		cfg:            cfg,
 		fetchPol:       fetch.NewPolicy(fetchCfg, scrubber),
+		histCfg:        histCfg,
+		hist:           history.New(filepath.Join(cfg.StateDir, "prompt-history"), scrubber.Scrub),
 		scrubber:       scrubber,
 		store:          stMgr,
 		vaultPath:      vaultPath,
@@ -809,6 +820,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 			log.Printf("fetch proxy listening on %s (mode=%s)", addr, d.fetchPol.Config().Mode)
 		}
 	}
+
+	go d.cleanHistory(ctx)
 
 	docs := docindex.New()
 	docs.Online = d.onlineDocs()
@@ -1371,12 +1384,17 @@ func (d *Daemon) TaskDetail(taskID string) (webui.TaskDetail, error) {
 }
 
 func (d *Daemon) ExportTaskBytes(taskID string) ([]byte, error) {
+	return d.exportTask(taskID)
+}
+
+// exportTask returns the support bundle of a task with extra files.
+func (d *Daemon) exportTask(taskID string, extra ...replay.ExtraFile) ([]byte, error) {
 	cleanID := filepath.Base(strings.TrimSpace(taskID))
 	taskDir := filepath.Join(d.cfg.LogDir, "tasks", cleanID)
 	if _, err := os.Stat(taskDir); err != nil {
 		return nil, fmt.Errorf("task %q not found", cleanID)
 	}
-	return replay.ExportTarGzBytes(taskDir, d.scrubber)
+	return replay.ExportTarGzBytes(taskDir, d.scrubber, extra...)
 }
 
 func (d *Daemon) DirectGUIAction(tool string, args []string) (string, int, error) {
@@ -1734,6 +1752,7 @@ func (d *Daemon) runTaskLoop(ctx context.Context, tr *taskRecord, rec *replay.Re
 			LastExit: lastExit,
 			LastOut:  lastOut,
 			OnTime:   d.writeTimeHint,
+			Record:   d.promptRecorder(id, step),
 		})
 		if err != nil {
 			var qerr *brain.ErrQuotaExceeded
@@ -3071,6 +3090,7 @@ func (d *Daemon) operatorHandler() http.Handler {
 	mux.HandleFunc("/v1/approve", d.handleOpApprove)
 	mux.HandleFunc("/v1/rollback", d.handleOpRollback)
 	mux.HandleFunc("/v1/export", d.handleOpExport)
+	mux.HandleFunc("/v1/prompts", d.handleOpPrompts)
 	mux.HandleFunc("/v1/pref", d.handleOpPref)
 	mux.HandleFunc("/v1/auth/token", d.handleOpToken)
 	mux.HandleFunc("/v1/auth/login", d.handleOpLogin)
@@ -3203,6 +3223,7 @@ func (d *Daemon) handleOpStatus(w http.ResponseWriter, r *http.Request) {
 		"active_viewers":   d.streamer.ActiveViewers(),
 		"facts":            d.Facts(),
 		"prefs":            d.Prefs(),
+		"prompt_history":   d.histCfg.Prompts,
 		"tasks":            d.Tasks(),
 	}, d.scrubber)
 }
@@ -3276,7 +3297,24 @@ func (d *Daemon) handleOpExport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "task_id is required", http.StatusBadRequest)
 		return
 	}
-	data, err := d.ExportTaskBytes(taskID)
+	// A bundle is made for sharing, so the prompt history needs a request.
+	prompts, _, herr := d.hist.Read(taskID)
+	var extra []replay.ExtraFile
+	if r.URL.Query().Get("prompts") == "1" {
+		if herr != nil {
+			d.historyError(w, taskID, herr)
+			return
+		}
+		lines, err := history.Lines(prompts)
+		if err != nil {
+			http.Error(w, d.scrubber.Scrub(err.Error()), http.StatusInternalServerError)
+			return
+		}
+		extra = append(extra, replay.ExtraFile{Name: "prompts.jsonl", Data: lines})
+	} else if !errors.Is(herr, history.ErrNone) {
+		w.Header().Set(webui.PromptsLeftOutHeader, "1")
+	}
+	data, err := d.exportTask(taskID, extra...)
 	if err != nil {
 		http.Error(w, d.scrubber.Scrub(err.Error()), http.StatusNotFound)
 		return

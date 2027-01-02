@@ -30,7 +30,8 @@ ula logs [-f] <task-id>
 ula fetch-log [-n <count>] [<task-id>] [--json]
 ula approve <task-id> [--deny]
 ula rollback <task-id>
-ula export <task-id> [--out <path.tar.gz> | --out -]
+ula export <task-id> [--out <path.tar.gz> | --out -] [--with-prompts]
+ula prompts <task-id> [--json]
 ula pref <list|set> [<key> <value>]
 ula token
 ula secret <set|list|rm> <name> [value|--stdin] [--vault-file <path>] [--pid <ulad-pid>]

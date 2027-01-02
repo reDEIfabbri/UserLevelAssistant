@@ -316,6 +316,9 @@ func TestFaults(t *testing.T) {
 		{"config writable", chmod(configFile, 0o666), Fail, configFile},
 		{"workspace too strict", chmod("/var/lib/ula/workspace", 0o700), Warn, "may not work"},
 		{"page cache open", chmod("/var/lib/ula/docs-offline", 0o755), Fail, "docs-offline"},
+		{"prompt history open", func(h *fakeHost) {
+			h.files["/var/lib/ula/prompt-history"] = File{Type: 'd', Mode: 0o750, Owner: "ulad", Group: "ula"}
+		}, Fail, "prompt-history"},
 		{"polkit changed", sub(installed["90-ula.rules.polkit"], "Result.NO", "Result.YES"), Warn, "differs"},
 		{"polkit missing", remove(installed["90-ula.rules.polkit"]), Fail, "is missing"},
 		{"tier C open", chmod(lib+"ula-etc-patch", 0o750), Fail, "ula-etc-patch"},
@@ -345,6 +348,7 @@ func TestFaults(t *testing.T) {
 		{"cookie without ACL", cmd(cmdXauth, "user::rw-\ngroup::---\nother::---\n"), Fail, "xauth"},
 		{"display open to everyone", func(h *fakeHost) { h.xOpen = true }, Fail, "any local user"},
 		{"no VNC password", remove("/run/ula/x11/vnc.passwd"), Warn, "VNC"},
+		{"bad history", sub(configFile, "prompts = false", "prompts = yes"), Fail, "[history]"},
 		{"unknown key", sub(configFile, "offline_only", "offline_onyl"), Warn, "offline_onyl"},
 		{"bad bool", sub(configFile, "offline_only = false", "offline_only = maybe"), Warn, "maybe"},
 		{"bad policy", sub(configFile, `approval_policy = "tier_c_all"`, `approval_policy = "none"`), Warn, "none"},

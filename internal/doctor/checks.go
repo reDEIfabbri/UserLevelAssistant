@@ -250,6 +250,8 @@ func (c *checker) files() {
 	}
 	docs := dir("/var/lib/ula/docs-offline", 0o700, "ulad", "ula-net")
 	docs.optional = true // created with the first page
+	prompts := dir("/var/lib/ula/prompt-history", 0o700, "ulad", "ula-net")
+	prompts.optional = true // created with the first entry
 	downloads := dir("/var/lib/ula/workspace/downloads", 0o755, "ulad", "ula-net")
 	downloads.optional = true // created with the first ula-fetch, which fails if ulad does not own it
 	for _, w := range []want{
@@ -259,7 +261,7 @@ func (c *checker) files() {
 		{path: "/var/lib/ula/secrets.vault", typ: 'f', mode: 0o600, owner: "ulad", group: "ula-net"},
 		{path: "/var/lib/ula/secrets.bind", typ: 'f', mode: 0o600, owner: "ulad", group: "ula-net", optional: true},
 		{path: "/var/lib/ula/backend.json", typ: 'f', mode: 0o600, owner: "ulad", group: "ula-net", optional: true}, // the chosen AI model
-		docs,
+		docs, prompts,
 		dir("/var/lib/ula/config-history.git", 0o700, "root", "root"),
 		dir("/var/lib/ula/workspace", 0o770, "ula", "ula-net"),
 		downloads,
@@ -683,8 +685,17 @@ func (c *checker) config() {
 	} else if f.Mode != fetch.ModeOff && f.ProxyListen != fetch.DefaultConfig().ProxyListen {
 		c.warn("proxy_listen", restart, "%s: proxy_listen is %q; package downloads only work if ula-tierc-broker.service and 90-ula-egress.nft use the same address", configFile, f.ProxyListen)
 	}
+	hist, histErr := settings.ParseHistory(string(data))
+	if histErr != nil {
+		c.fail("[history]", restart, "%s: %v; ulad does not start with this", configFile, histErr)
+	}
 	if len(c.results) == before {
 		c.pass("settings", "%s is valid", configFile)
+	}
+	if histErr == nil && hist.Prompts {
+		c.pass("prompt history", "the prompt history is on: kept for %d days, at most %d MB", hist.KeepDays, hist.MaxMB)
+	} else if histErr == nil {
+		c.pass("prompt history", "the prompt history is off")
 	}
 	policy, from := c.policy, "the approval policy in use"
 	if policy == "" {

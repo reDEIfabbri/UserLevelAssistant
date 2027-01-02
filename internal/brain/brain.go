@@ -20,6 +20,7 @@ import (
 
 	ulactx "ula/internal/context"
 	"ula/internal/dlp"
+	"ula/internal/history"
 	"ula/internal/timehint"
 )
 
@@ -59,6 +60,27 @@ type Request struct {
 	// OnTime, if set, gets the time from each certificate-verified HTTPS
 	// response of the backend.
 	OnTime func(timehint.Hint)
+	// Record, if set, stores each attempt before it is sent, and its answer.
+	// If it fails, nothing is sent and no other backend is tried.
+	Record history.Recorder
+}
+
+// record stores an attempt with req.Record, if set, and runs it.
+func record(req Request, sent history.Sent, run func(*history.Answer) (Decision, error)) (Decision, error) {
+	if req.Record == nil {
+		return run(&history.Answer{})
+	}
+	finish, err := req.Record(sent)
+	if err != nil {
+		return Decision{}, err
+	}
+	a := history.Answer{Host: sent.Host}
+	dec, err := run(&a)
+	a.Err = err
+	if werr := finish(a); werr != nil {
+		return Decision{}, werr
+	}
+	return dec, err
 }
 
 // Backend selects the next single helper call or marks a task complete.
@@ -596,18 +618,31 @@ func (h *HTTPBrain) Decide(ctx context.Context, req Request) (Decision, error) {
 	if err != nil {
 		return Decision{}, err
 	}
+	sent := history.Sent{Backend: h.Name(), Model: h.cfg.Model, Host: sentTo.Hostname(), Messages: msgs}
+	return record(req, sent, func(a *history.Answer) (Decision, error) {
+		return h.send(ctx, req, endpoint, sentTo.Hostname(), body, a)
+	})
+}
+
+// send makes one attempt and notes in a what came back.
+func (h *HTTPBrain) send(ctx context.Context, req Request, endpoint, host string, body []byte, a *history.Answer) (Decision, error) {
 	resp, err := h.post(ctx, endpoint, body)
 	if err != nil {
 		return Decision{}, err
 	}
 	defer resp.Body.Close()
+	a.Status = &resp.StatusCode
+	if resp.Request != nil && resp.Request.URL != nil { // differs after a redirect
+		a.Host = resp.Request.URL.Hostname()
+	}
 	if req.OnTime != nil { // before reading the body, which can take long
-		if hint, ok := timehint.FromResponse(resp, sentTo.Hostname()); ok {
+		if hint, ok := timehint.FromResponse(resp, host); ok {
 			req.OnTime(hint)
 		}
 	}
 
 	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	a.Text = string(respBytes) // replaced below by the text of the model
 	if err != nil {
 		return Decision{}, err
 	}
@@ -636,7 +671,8 @@ func (h *HTTPBrain) Decide(ctx context.Context, req Request) (Decision, error) {
 	if len(parsed.Choices) == 0 {
 		return Decision{}, errors.New("LLM response contained zero choices")
 	}
-	return ParseDecision(parsed.Choices[0].Message.Content)
+	a.Text = parsed.Choices[0].Message.Content
+	return ParseDecision(a.Text)
 }
 
 // post sends the request, and once more with a renewed token if the provider
@@ -947,6 +983,10 @@ func (f *FailoverBrain) Decide(ctx context.Context, req Request) (Decision, erro
 			if idx == 0 {
 				primaryErr = err
 			}
+			var werr *history.WriteError
+			if errors.As(err, &werr) {
+				return Decision{}, err
+			}
 			var qerr *ErrQuotaExceeded
 			if errors.As(err, &qerr) && firstQuotaErr == nil {
 				firstQuotaErr = qerr
@@ -1136,15 +1176,25 @@ func isCLIQuotaError(msg string) bool {
 }
 
 func (c *CLIBridgeBrain) Decide(ctx context.Context, req Request) (Decision, error) {
+	msgs := make([]ulactx.PromptMessage, len(req.Prompt.Messages))
+	for i, m := range req.Prompt.Messages {
+		msgs[i] = ulactx.PromptMessage{Role: m.Role, Content: c.cfg.Scrubber.Scrub(m.Content)}
+	}
+	sent := history.Sent{Backend: c.Name(), Program: filepath.Base(c.cfg.Binary), Messages: msgs}
+	return record(req, sent, func(a *history.Answer) (Decision, error) { return c.run(ctx, msgs, a) })
+}
+
+// run makes one attempt and notes in a what came back.
+func (c *CLIBridgeBrain) run(ctx context.Context, msgs []ulactx.PromptMessage, a *history.Answer) (Decision, error) {
 	callCtx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
 	defer cancel()
 
 	var promptBuf strings.Builder
-	for _, m := range req.Prompt.Messages {
+	for _, m := range msgs {
 		promptBuf.WriteString("[")
 		promptBuf.WriteString(strings.ToUpper(m.Role))
 		promptBuf.WriteString("]\n")
-		promptBuf.WriteString(c.cfg.Scrubber.Scrub(m.Content))
+		promptBuf.WriteString(m.Content)
 		promptBuf.WriteString("\n\n")
 	}
 
@@ -1172,6 +1222,11 @@ func (c *CLIBridgeBrain) Decide(ctx context.Context, req Request) (Decision, err
 	err := cmd.Run()
 
 	stdoutStr := stdoutBuf.String()
+	a.Text = stdoutStr
+	if cmd.ProcessState != nil {
+		code := cmd.ProcessState.ExitCode()
+		a.Status = &code
+	}
 	combined := strings.TrimSpace(stdoutStr + "\n" + stderrBuf.String())
 	scrubbedCombined := c.cfg.Scrubber.Scrub(combined)
 	if err != nil {
@@ -1186,6 +1241,7 @@ func (c *CLIBridgeBrain) Decide(ctx context.Context, req Request) (Decision, err
 	dec, pErr := ParseDecision(stdoutStr)
 	if pErr != nil && strings.TrimSpace(stderrBuf.String()) != "" {
 		if dec2, pErr2 := ParseDecision(combined); pErr2 == nil {
+			a.Text = combined
 			return dec2, nil
 		}
 	}

@@ -28,7 +28,9 @@ ula - operator command-line client for the UserLevelAssistant daemon
 
 **ula rollback** *task-id*
 
-**ula export** *task-id* \[**\-\-out** *file.tar.gz* | **\-\-out -**\]
+**ula export** *task-id* \[**\-\-out** *file.tar.gz* | **\-\-out -**\] \[**\-\-with-prompts**\]
+
+**ula prompts** *task-id*
 
 **ula pref** \[**list** | **set** *key value*\]
 
@@ -76,7 +78,7 @@ Global options and a command's own options may appear anywhere on the command li
     With **\-\-wait**, block until the task finishes or stops at an approval gate, for at most 30 seconds. After that, the current state is printed and the task continues in the background.
 
 **status** \[*task-id*\]
-:   With a *task-id*, show only that task (with **\-\-json**, as a JSON object). If the task is waiting for approval, the pending action follows under **awaiting approval for:** (marked when it is always asked, whatever the **approval_policy**, or when the assistant itself asked for approval; with **\-\-json**, the fields **pending_tool** and **approval_reason**, one of **always**, **policy** or **requested**); for **ula-pkg-local** this includes ulad's inspection of the package with the full text of its install scripts, for **ula-fw-install** the firmware's provenance and target, and for **ula-etc-patch** a diff of the */etc* change with secret values hidden. Otherwise show the daemon PID, active LLM backend, Web UI address, and one line per known task with its state, step counter, last tool used, and summary. With **\-\-json**, it also includes the system fact cache, the preferences, whether a worker is connected, and the number of live-stream viewers.
+:   With a *task-id*, show only that task (with **\-\-json**, as a JSON object). If the task is waiting for approval, the pending action follows under **awaiting approval for:** (marked when it is always asked, whatever the **approval_policy**, or when the assistant itself asked for approval; with **\-\-json**, the fields **pending_tool** and **approval_reason**, one of **always**, **policy** or **requested**); for **ula-pkg-local** this includes ulad's inspection of the package with the full text of its install scripts, for **ula-fw-install** the firmware's provenance and target, and for **ula-etc-patch** a diff of the */etc* change with secret values hidden. Otherwise show the daemon PID, active LLM backend, Web UI address, whether the prompt history is on, and one line per known task with its state, step counter, last tool used, and summary. With **\-\-json**, it also includes the system fact cache, the preferences, whether a worker is connected, and the number of live-stream viewers.
 
 **logs** \[**-f** | **\-\-follow**\] *task-id*
 :   Print the DLP-scrubbed session log of a task (*/var/log/ula/tasks/TASK-ID/session.log* on the daemon side). With **-f**, keep printing new lines until the task finishes; this continues through approval gates and quota pauses, which can be resolved from another terminal or the Web UI. **-f** cannot be combined with **\-\-json**.
@@ -90,10 +92,15 @@ Global options and a command's own options may appear anywhere on the command li
 **rollback** *task-id*
 :   Revert the */etc* changes a task made. **ulad** restores the pre-task snapshot taken by **ula-etc-snapshot** before the task's first privileged write. The task state becomes **rolled_back**. Package installations are not undone.
 
-**export** *task-id* \[**\-\-out** *file.tar.gz* | **\-\-out -**\]
+**export** *task-id* \[**\-\-out** *file.tar.gz* | **\-\-out -**\] \[**\-\-with-prompts**\]
 :   Save a sanitized support bundle (session log, audit trail, and the generated *reproduce.sh* replay script, with secrets kept as **{{ULA_SECRET:**_name_**}}** handles) as a gzip-compressed tar archive. Files in the archive are under a *TASK-ID/* directory.
 
     **ulad** builds and scrubs the bundle and sends it over the operator socket; **ula** writes it as the calling user, with mode 0600. Without **\-\-out** the file is *./TASK-ID-bundle.tar.gz* in the current directory. An existing file is never overwritten. **\-\-out -** writes the archive to standard output.
+
+    The prompt history of the task is left out, with a note on standard error, because it says much more about the computer than the other files. **\-\-with-prompts** adds it as *prompts.jsonl*, and fails if there is none.
+
+**prompts** *task-id*
+:   Show everything that was sent to the AI model for a task, and its complete answers, with secrets removed. Needs **prompts** = **true** in the **[history]** section of **ula-config**(5) while the task runs; **ula status** shows whether it is on. Each attempt has a **REQUEST** and an **ANSWER**; the step number is the same as in the audit trail. An attempt without an answer was interrupted. With **\-\-json**, print one JSON object per line.
 
 ### Configuration
 
@@ -244,6 +251,9 @@ Independently of this preference, **ask_unlisted** in the **[fetch]** section of
 
 */var/lib/ula/prefs.json*
 :   Persisted preferences.
+
+*/var/lib/ula/prompt-history/TASK-ID.jsonl*
+:   Prompt history of a task, if it is turned on. Only **ulad** and root can open it.
 
 */var/log/ula/tasks/TASK-ID/*
 :   Per-task session log, audit trail, and *reproduce.sh*.

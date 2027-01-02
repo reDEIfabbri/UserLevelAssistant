@@ -576,8 +576,14 @@ func ExportTarGz(taskDir, outPath string, scrubber *dlp.Scrubber) error {
 	return os.WriteFile(outPath, data, 0o640)
 }
 
+// ExtraFile is added to a support archive although it is not in the task folder.
+type ExtraFile struct {
+	Name string
+	Data []byte
+}
+
 // ExportTarGzBytes compiles a scrubbed .tar.gz support archive of taskDir into memory.
-func ExportTarGzBytes(taskDir string, scrubber *dlp.Scrubber) ([]byte, error) {
+func ExportTarGzBytes(taskDir string, scrubber *dlp.Scrubber, extra ...ExtraFile) ([]byte, error) {
 	if scrubber == nil {
 		scrubber = dlp.NewScrubber()
 	}
@@ -616,6 +622,15 @@ func ExportTarGzBytes(taskDir string, scrubber *dlp.Scrubber) ([]byte, error) {
 		_, err = tw.Write(clean)
 		return err
 	})
+	for _, f := range extra {
+		if err != nil {
+			break
+		}
+		clean := scrubber.ScrubBytes(f.Data)
+		if err = tw.WriteHeader(&tar.Header{Name: base + "/" + f.Name, Mode: 0o640, Size: int64(len(clean))}); err == nil {
+			_, err = tw.Write(clean)
+		}
+	}
 	if err != nil {
 		tw.Close()
 		gz.Close()
