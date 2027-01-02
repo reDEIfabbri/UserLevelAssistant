@@ -27,6 +27,8 @@ const SD = "org.freedesktop.systemd1.";
 const cases = [
   // [user, action, details, expected]
   ["ula", SD + "manage-units", { unit: "NetworkManager.service", verb: "restart" }, "yes"],
+  ["ula", SD + "manage-units", { unit: "NetworkManager.service", verb: "stop" }, "no"],
+  ["ula", SD + "manage-units", { unit: "systemd-resolved.service", verb: "stop" }, "no"],
   ["ula", SD + "manage-units", { unit: "cups.service", verb: "stop" }, "yes"],
   ["ula", SD + "manage-units", { unit: "debug-shell.service", verb: "start" }, "no"],
   ["ula", SD + "manage-units", { unit: "emergency.target", verb: "start" }, "no"],

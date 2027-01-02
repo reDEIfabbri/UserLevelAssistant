@@ -41,6 +41,7 @@ ula-svc daemon-reload [--dry-run]
   - `ulad.service`, `nftables.service`, `iptables.service`, `ufw.service`, `firewalld.service`,
   - `sshd.service`, `polkit.service`, `dbus.service`, `systemd-logind.service`,
   - `display-manager.service`, `gdm*.service`, `lightdm.service`, `sddm.service`, `getty@*`, `ula-worker.service`.
+- **`stop` is refused for the services that hold the network connection** (`NetworkManager`, `systemd-networkd`, `systemd-resolved`, `wpa_supplicant`, `iwd`, `ModemManager`), in `ula-svc` and in the polkit rule: the assistant would lose its AI model and could not start them again. `restart` is allowed.
 - **`status` is allowed for protected units**, as a fixed list of states without processes; changes stay refused. See [ula-journal.md](ula-journal.md) section 4.2.
 - **No Unit File Creation**: Cannot write or override `.service` unit files (service file edits go through audited Tier C `ula-etc-patch`).
 

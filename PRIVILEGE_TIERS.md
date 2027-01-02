@@ -288,11 +288,12 @@ These commands run natively without `sudo` or capabilities:
 
 ##### 13. `/usr/local/libexec/ula/ula-net-ctl`
 - **Capability & Confinement**: `cap_net_admin=ep` + Landlock (`/proc/sys/net/ipv4`, `/proc/sys/net/core`) + `seccomp-bpf`.
-- **Purpose**: Brings network interfaces up or down (`ip link set <iface> up/down`), triggers Wi-Fi scans (`iw dev <iface> scan`), inspects link/driver state (`ethtool`), and tests whitelisted runtime `/proc/sys/net/{ipv4,core}/*` sysctls (e.g., `ip_forward`, `rp_filter`, `tcp_mtu_probing`).
+- **Purpose**: Brings network interfaces up or down (`ip link set <iface> up/down`), lists nearby Wi-Fi networks (`nl80211` scan), inspects link/driver state (`ethtool`), and tests whitelisted runtime `/proc/sys/net/{ipv4,core}/*` sysctls (e.g., `ip_forward`, `rp_filter`, `tcp_mtu_probing`).
 - **Allowed Arguments**: `link-up <iface>`, `link-down <iface>`, `wifi-scan <iface>`, `ethtool-info <iface>`, `sysctl-test <whitelisted-key> <val>`.
 - **Hardcoded Restrictions & What It Cannot Do**:
   - Explicitly refuses `NETLINK_NETFILTER` (`NFT_MSG_*`) and `iptables` `SO_SET_REPLACE` operations so it can **never** weaken or alter the Layer 4 Egress Firewall.
   - Refuses creating outbound tunnels (`tun`/`tap`/`wireguard` peer endpoints) to external hosts or renaming/deleting interfaces.
+  - Refuses `link-down` on the only connection of the computer, which would cut the assistant off from its AI model.
 
 ##### 14. `/usr/local/libexec/ula/ula-sock-diag`
 - **Capability & Confinement**: `cap_sys_ptrace=ep,cap_dac_read_search=ep`, effective only in a forked scanner child that stacks `ULA_SECCOMP_OPEN_DIRS_ONLY` (directories only) and sends back only `pid inode` pairs for sockets in the parsed table; the parent clears its effective set at start, drops every capability right after `fork`, then applies Landlock RO `/proc`. Base `seccomp-bpf` denies `execve`, non-netlink sockets, `ptrace` and `process_vm_*`.

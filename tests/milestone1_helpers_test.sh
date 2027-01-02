@@ -363,7 +363,15 @@ assert_exit 3 "ula-net-ctl blocks netfilter action" "$BIN_DIR/ula-net-ctl" nft-f
 assert_exit 3 "ula-net-ctl blocks non-whitelisted sysctl" "$BIN_DIR/ula-net-ctl" sysctl-test kernel.dmesg_restrict 0
 assert_ok "ula-net-ctl allows whitelisted sysctl dry-run" "$BIN_DIR/ula-net-ctl" sysctl-test net.ipv4.ip_forward 1 --dry-run
 assert_exit 4 "ula-net-ctl sysctl-test is UNAVAILABLE (not implemented)" "$BIN_DIR/ula-net-ctl" sysctl-test net.ipv4.ip_forward 1
-assert_exit 4 "ula-net-ctl wifi-scan is UNAVAILABLE (not implemented)" "$BIN_DIR/ula-net-ctl" wifi-scan lo
+assert_exit 4 "ula-net-ctl wifi-scan is UNAVAILABLE on an interface without Wi-Fi" "$BIN_DIR/ula-net-ctl" wifi-scan lo
+assert_exit 3 "ula-net-ctl refuses link-down lo" "$BIN_DIR/ula-net-ctl" link-down lo --dry-run
+assert_ok "ula-net-ctl link-down allows an interface that carries nothing" "$BIN_DIR/ula-net-ctl" link-down nonexistent0 --dry-run
+UPLINKS="$(awk '$2 == "00000000" && $8 == "00000000" { print $1 }' /proc/net/route | sort -u)"
+if [ "$(printf '%s' "$UPLINKS" | grep -c .)" -eq 1 ]; then
+    assert_exit 3 "ula-net-ctl refuses link-down on the only connection" "$BIN_DIR/ula-net-ctl" link-down "$UPLINKS" --dry-run
+else
+    echo "[SKIP] ula-net-ctl link-down guard: no single default route here"
+fi
 if "$BIN_DIR/ula-net-ctl" ethtool-info lo | grepq "^ETHTOOL iface=lo operstate="; then
     echo "[PASS] ula-net-ctl ethtool-info reads operstate under Landlock"; PASS=$((PASS + 1))
 else
@@ -429,6 +437,9 @@ assert_exit 3 "ula-svc blocks protected nftables.service" "$BIN_DIR/ula-svc" sto
 assert_exit 3 "ula-svc blocks protected getty@tty1" "$BIN_DIR/ula-svc" stop getty@tty1
 assert_exit 3 "ula-svc refuses enable (unit files are operator-only)" "$BIN_DIR/ula-svc" enable bluetooth.service --dry-run
 assert_ok "ula-svc shows the status of a protected unit" "$BIN_DIR/ula-svc" status ssh.service --dry-run
+assert_exit 3 "ula-svc refuses to stop NetworkManager" "$BIN_DIR/ula-svc" stop NetworkManager --dry-run
+assert_exit 3 "ula-svc refuses to stop systemd-resolved.service" "$BIN_DIR/ula-svc" stop systemd-resolved.service --dry-run
+assert_ok "ula-svc still restarts NetworkManager" "$BIN_DIR/ula-svc" restart NetworkManager.service --dry-run
 assert_ok "ula-svc dry-run works for safe unit" "$BIN_DIR/ula-svc" status NetworkManager.service --dry-run
 if "$BIN_DIR/ula-svc" list --active --dry-run | grepq "SVC_LIST"; then
     echo "[PASS] ula-svc list dry-run supported"; PASS=$((PASS + 1))

@@ -34,6 +34,7 @@ ula-dmesg
 ula-pci-diag
 ula-net-diag ifaces
 ula-net-ctl link
+ula-net-ctl wifi-scan
 ula-sock-diag
 ula-smart-diag
 ula-fs-diag

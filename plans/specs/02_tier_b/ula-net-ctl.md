@@ -24,7 +24,7 @@ Manages non-destructive physical/virtual link operations without `UID 0`: bringi
 
 ## 4. CLI Synopsis, Subcommands & Argument Validation
 
-**Implementation status (2026-12-14):** `link-up`, `link-down` and `ethtool-info` (operstate) are implemented. `wifi-scan` and `sysctl-test` validate their arguments (and `--dry-run`) but exit `4` until implemented.
+**Implementation status (2027-01-02):** `link-up`, `link-down`, `wifi-scan` and `ethtool-info` (operstate) are implemented. `sysctl-test` validates its arguments (and `--dry-run`) but exits `4` until implemented.
 
 ```text
 ula-net-ctl link-up <iface>
@@ -40,12 +40,14 @@ ula-net-ctl sysctl-test <whitelisted-key> <value>
 
 - **Layer 4 Egress Firewall Protection**: `seccomp-bpf` blocks `NETLINK_NETFILTER` and `iptables` socket options—`ula-net-ctl` can never add, alter, or flush firewall chains.
 - **No Tunnel / Interface Deletion** (code-enforced: `NETLINK_ROUTE` messages are passed by pointer, so seccomp cannot tell `RTM_NEWLINK` from `RTM_DELLINK`; the helper builds only the messages of its subcommands): Refuses creating outbound `tun`/`tap`/`wireguard` peer endpoints, renaming interfaces, or deleting virtual interfaces.
-- **Active SSH/Control Guard**: Warns or blocks `link-down` on the sole default-route interface when another management interface isn't up (unless overridden cleanly via operator policy).
+- **Last Connection Guard**: refuses `link-down` (exit `3`, also with `--dry-run`) when the interface carries a connection and no other interface with a default route (IPv4 or IPv6) has a carrier: without a network the assistant loses its AI model and cannot undo the change. An interface carries a connection if it has a default route or an address that is not link-local, or if a bridge, bond or VLAN with a default route uses it. Only the operator can switch off the last one. If the routes cannot be read, it refuses. Limit: it does not know which interface leads to the model, so with two uplinks it allows switching off either.
+- `ula-svc` and the polkit rule refuse to *stop* the network services for the same reason; a restart is allowed. See [ula-svc.md](ula-svc.md).
+- **Network names come from strangers**: everything except plain ASCII, and `"`, `\` and `%`, is shown as `%XX`. At most 40 networks are listed, strongest first.
 
 ## 6. Output Micro-Grammar, Exit Codes (`0..4`), DLP & `reproduce.sh` Integration
 
 - **Output**:
-  - `NET_OK action=wifi-scan iface=wlan0 ssids=["MyWorkshopNet(-54dBm,WPA2)"]`
+  - `WIFI signal=-54dBm band=5GHz channel=36 security=WPA2 ssid="MyWorkshopNet"`, one line for each network, security and band, then `NET_OK action=wifi-scan iface=wlan0 networks=1 without_name=0 not_shown=0`. `security` is `open`, `open-encrypted`, `WEP`, `WPA`, `WPA/WPA2`, `WPA2`, `WPA2/WPA3`, `WPA3` or `enterprise`. `note=scan_incomplete_older_results`: the scan did not finish within 15 seconds, and the list is what the kernel already had.
   - `ETHTOOL iface=eth0 driver=r8169 link=1000Mb/s-Full autoneg=on`
 - **Replay**: Verified `sysctl-test` or interface tweaks prompt persistence via `ula-etc-patch` (`/etc/sysctl.d/*.conf`) into `reproduce.sh`.
 - **Exit Codes**: `0` OK, `1` ioctl/netlink error, `2` invalid interface/sysctl key, `3` blocked netfilter/tunnel/unsafe operation, `4` missing `cap_net_admin`.
