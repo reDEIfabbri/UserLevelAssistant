@@ -10,6 +10,8 @@
 
 The person at risk is the user, not ULA: the provider suspends *their* account. Someone who loses access to their AI account, or to other services behind it, because of a button in ULA will not use ULA again, and will tell others.
 
+**This document is about ULA's own loop**, in which ULA writes the prompt. The other direction, in which the provider's own app stays in charge and uses ULA as a plugin, is a different case under the same terms. It is the way for people who have only a subscription; see `ula_connect.md` (ULA Connect, a proposal of its own).
+
 ULA is a *third-party agent loop*. It writes the prompt, reads the answer as a proposal, and carries the steps out itself. This matters, because the terms treat it differently from a person who starts the provider's own program.
 
 ## 2. What the providers allow
@@ -33,7 +35,7 @@ Read on 2027-01-02, from the providers' own pages. Blogs and forums contradict e
 ### 2.2 Google
 
 - The [Antigravity terms](https://antigravity.google/terms) permit `agy` in headless mode, also "as a tool or subagent from another harness". They forbid "repurposing the Antigravity harness to act as a raw model proxy for an external agent loop or inference backend". **The second is what ULA's `cli_bridge` does**: it uses `agy` only to get an answer for its own loop. The [FAQ](https://antigravity.google/docs/faq) repeats both. The consequence named there is suspension of Antigravity, not of the whole Google account.
-- Calling `agy` in the permitted way would mean that `agy` acts by itself, with its own tools. That would bypass ULA's tiers and approvals, so it is not an option.
+- **The permitted way is not ruled out.** The same terms name "configuring it through supported customization and extension mechanisms (such as custom agents, MCP servers, ...)" as permitted. `agy` then decides by itself, and ULA offers it tools. Run as the operator, `agy` could pass by ULA's tiers and approvals with its own shell; run as a user of its own without rights, it cannot. That is ULA Connect, not `cli_bridge`.
 - [Ultra in other apps](https://aistudio.google.com/docs/google-ai-plan-in-other-apps) is a pilot until 2027-01-09 for seven listed apps. Unlisted apps violate the terms. Open-source projects can [register their interest](https://aistudio.google.com/docs/google-ai-ultra-coding-agent-interest).
 - [The plans include credits](https://aistudio.google.com/docs/google-ai-plans) for the Gemini API that work in "external applications": 10 USD a month with Pro, 40 or 100 USD with Ultra. Prepaid billing accounts must first buy a minimum, usually 5 USD. Family members and Workspace accounts do not get them.
 
@@ -41,6 +43,7 @@ Read on 2027-01-02, from the providers' own pages. Blogs and forums contradict e
 
 - [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance): "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users." Developers should use API keys.
 - The same page says that this does not stop a user from signing in to the unmodified Claude Code themselves, and Anthropic's help center says that `claude -p` counts towards the plan. Whether a user may point ULA at their own `claude` is therefore **unclear**; that ULA may not *offer* it is clear. By the rule in section 1, unclear means no.
+- It also allows an end user to sign in "to the unmodified Claude Code binary with their own Claude subscription, including where a platform hosts Claude Code", if the product accepts Anthropic's commercial terms, leaves the program and its login methods alone, and does not touch the login. This is what ULA Connect would use. It does not change the answer for ULA's own loop.
 - [Monthly API credits](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans): 100 USD with Max, 200 USD with Ultra, 20 or 100 USD per Team seat. They work with an ordinary API key. Pro has none, and a new plan can claim them after seven days.
 
 ### 2.4 Not checked far enough
