@@ -349,10 +349,35 @@ func newDaemon(cfg DaemonConfig) (*Daemon, error) {
 			_ = scrubber.SetRuntimeSecret(initSecretName, brCfg.APIKey)
 		}
 	}
-	backend, err := buildBackendFromWebConfig(brCfg, scrubber, logins, cfg.QuotaShortMax)
-	if err != nil {
-		return nil, err
+	// What the operator chose while ulad was running wins over its options.
+	choice, chosen, err := loadBackendChoice(backendChoicePath(cfg.StateDir))
+	var backend brain.Backend
+	if chosen {
+		var saved webui.BrainConfig
+		if err == nil {
+			saved, err = choice.config(cfg)
+		}
+		if err == nil {
+			saved, initSecretName = normalizeBrainConfig(logins.choose(saved))
+			backend, err = buildBackendFromWebConfig(saved, scrubber, logins, cfg.QuotaShortMax)
+		}
+		brCfg = saved
+		if err != nil {
+			err = errors.New(scrubber.Scrub(err.Error()))
+			log.Printf("the chosen AI model cannot be used: %v. Choose one with: ula pref set backend NAME", err)
+			brCfg, initSecretName, backend = webui.BrainConfig{Backend: backendUnavailable}, "", unavailableBackend{err}
+		} else {
+			log.Printf("using the AI model chosen by the operator: %s", backendPref(brCfg))
+		}
+	} else {
+		if old := prefs["backend"]; old != cfg.Backend && old != backendPref(brCfg) {
+			log.Printf("backend %q was chosen with an older ula, which did not save its address; using %q. Choose again with: ula pref set backend NAME", scrubber.Scrub(old), backendPref(brCfg))
+		}
+		if backend, err = buildBackendFromWebConfig(brCfg, scrubber, logins, cfg.QuotaShortMax); err != nil {
+			return nil, err
+		}
 	}
+	prefs["backend"] = backendPref(brCfg)
 	brCfg.APIKey = ""
 	if initSecretName != "" {
 		if _, _, err := scrubber.InjectTemplate("{{ULA_SECRET:" + initSecretName + "}}"); err == nil {
@@ -689,6 +714,9 @@ func buildBackendFromWebConfig(cfg webui.BrainConfig, scrubber *dlp.Scrubber, lo
 			return nil, err
 		}
 		backends := []brain.Backend{cb}
+		if cfg.StrictLocalLLM {
+			return brain.NewFailoverBrain(maxSleep429, backends...), nil
+		}
 		for _, alt := range []string{"gemini", "openrouter", "openai"} {
 			altURL, altModel, altSec, _ := brain.ProviderDefaults(alt)
 			if altKey := vaultSecretValue(scrubber, altSec); altKey != "" {
@@ -1142,6 +1170,7 @@ func (d *Daemon) BrainStatus() webui.BrainConfig {
 }
 
 func (d *Daemon) ConfigureBrain(cfg webui.BrainConfig) error {
+	cfg.StrictLocalLLM = cfg.StrictLocalLLM || d.cfg.StrictLocalLLM
 	cfg, secretName := normalizeBrainConfig(d.logins.choose(cfg))
 	if cfg.APIKey != "" && secretName != "" {
 		if err := d.SetSecret(secretName, cfg.APIKey); err != nil {
@@ -1157,17 +1186,14 @@ func (d *Daemon) ConfigureBrain(cfg webui.BrainConfig) error {
 	}
 	cfg.APIKey = ""
 	d.mu.Lock()
+	if err := newBackendChoice(cfg, d.cfg, d.scrubber).save(backendChoicePath(d.cfg.StateDir)); err != nil {
+		d.mu.Unlock()
+		return fmt.Errorf("the choice could not be saved, so nothing was changed: %w", err)
+	}
 	d.brain = backend
 	d.brainCfg = cfg
-	if cfg.Backend == "oauth_device" {
-		d.prefs["backend"] = "oauth_device"
-	} else if cfg.Provider != "" {
-		d.prefs["backend"] = cfg.Provider
-	} else {
-		d.prefs["backend"] = cfg.Backend
-	}
-	raw, _ := json.MarshalIndent(d.prefs, "", "  ")
-	_ = os.WriteFile(d.prefsPath, raw, 0o644)
+	d.prefs["backend"] = backendPref(cfg)
+	_ = d.savePrefsLocked()
 	d.mu.Unlock()
 	d.refreshContextFiles()
 	return nil
@@ -1280,6 +1306,19 @@ func (d *Daemon) selectBackend(name string) error {
 	return d.ConfigureBrain(next)
 }
 
+// savePrefsLocked leaves out the backend, which is saved with its address and
+// model in backend.json. The caller holds d.mu.
+func (d *Daemon) savePrefsLocked() error {
+	out := make(map[string]string, len(d.prefs))
+	for k, v := range d.prefs {
+		if k != "backend" {
+			out[k] = v
+		}
+	}
+	raw, _ := json.MarshalIndent(out, "", "  ")
+	return os.WriteFile(d.prefsPath, raw, 0o644)
+}
+
 func (d *Daemon) SetPref(key, value string) error {
 	if !validPrefKey(key) {
 		return fmt.Errorf("invalid preference key %q (lowercase letters, digits and _ only)", key)
@@ -1292,8 +1331,7 @@ func (d *Daemon) SetPref(key, value string) error {
 	}
 	d.mu.Lock()
 	d.prefs[key] = d.scrubber.Scrub(value)
-	raw, _ := json.MarshalIndent(d.prefs, "", "  ")
-	err := os.WriteFile(d.prefsPath, raw, 0o644)
+	err := d.savePrefsLocked()
 	d.mu.Unlock()
 	if err == nil {
 		d.refreshContextFiles()

@@ -37,7 +37,7 @@ Each option can also be set with the environment variable shown. A command-line 
 :   Configuration file (**ULA_CONFIG**). Without it, built-in defaults are used. See **ula-config**(5).
 
 **\-\-backend** *name*
-:   LLM backend (**ULA_BACKEND**, default **demo**). The **backend** preference in */var/lib/ula/prefs.json* overrides this once set with **ula pref set backend**.
+:   LLM backend (**ULA_BACKEND**, default **demo**). A model chosen with **ula pref set backend** or in the Web UI overrides this, also after a restart; see */var/lib/ula/backend.json* in **FILES**.
 
     **demo**
     :   Built-in scripted planner. Needs no network or key; for testing.
@@ -150,6 +150,9 @@ Besides the variables listed under **OPTIONS**:
 
 */var/lib/ula/secrets.vault*
 :   The vault (mode 0600, owner **ulad**). Plaintext, protected by file mode and user separation; not encrypted.
+
+*/var/lib/ula/backend.json*
+:   The AI model chosen with **ula pref set backend** or in the Web UI, with its address, but never a key. Where the choice used **\-\-llm-url** or **\-\-llm-model**, their current value counts. If the choice cannot be used any more, for example because **strict_local_llm** was turned on, tasks fail with the reason until you choose again; **ulad** does not use another backend instead. Delete the file and restart **ulad** to go back to **\-\-backend**.
 
 */var/lib/ula/prefs.json*
 :   Preferences set with **ula pref set**.

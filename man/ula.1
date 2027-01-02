@@ -190,8 +190,9 @@ This always prints JSON, regardless of \f[B]\-\-json\f[R].
 .TP
 \f[B]pref set\f[R] \f[I]key value\f[R]
 Set a preference.
-Changes are saved to \f[I]/var/lib/ula/prefs.json\f[R], take effect
-immediately, and override the matching setting in
+Changes are saved (\f[B]backend\f[R] in
+\f[I]/var/lib/ula/backend.json\f[R], others in \f[I]prefs.json\f[R]),
+take effect immediately, and override the matching setting in
 \f[B]ula\-config\f[R](5).
 Known keys include \f[B]approval_policy\f[R] and \f[B]backend\f[R].
 .TP

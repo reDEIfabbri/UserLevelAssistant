@@ -101,7 +101,7 @@ Global options and a command's own options may appear anywhere on the command li
 :   Print the current daemon preferences as JSON. This always prints JSON, regardless of **\-\-json**.
 
 **pref set** *key value*
-:   Set a preference. Changes are saved to */var/lib/ula/prefs.json*, take effect immediately, and override the matching setting in **ula-config**(5). Known keys include **approval_policy** and **backend**.
+:   Set a preference. Changes are saved (**backend** in */var/lib/ula/backend.json*, others in *prefs.json*), take effect immediately, and override the matching setting in **ula-config**(5). Known keys include **approval_policy** and **backend**.
 
 **token**
 :   Print the Web UI operator bearer token. Use it to log in to the dashboard at *http://127.0.0.1:8420* (or the address shown by **ula status**). Every dashboard API and the live stream require it; for players that cannot log in, append it to the stream URL: *http://127.0.0.1:8420/stream.ts?token=TOKEN*. Fails if Web UI authentication is disabled.
