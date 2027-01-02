@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -2706,32 +2707,9 @@ func (d *Daemon) prepareHelperArgs(rec *replay.Recorder, toolBase string, args [
 				}
 			}
 			if out[i] == "--template" && !strings.HasPrefix(out[i+1], "/") {
-				tmplName := filepath.Base(out[i+1])
-				tmplPath := filepath.Join(rec.Dir(), "patches", tmplName)
-				if _, err := os.Stat(tmplPath); errors.Is(err, os.ErrNotExist) {
-					secretName := "wifi_psk"
-					names := d.scrubber.ListNames()
-					if len(names) > 0 {
-						foundWifi := false
-						for _, n := range names {
-							if n == "wifi_psk" {
-								foundWifi = true
-								break
-							}
-						}
-						if !foundWifi {
-							secretName = names[0]
-						}
-					}
-					content := fmt.Sprintf("network={\n  ssid=\"ULA-POC\"\n  psk=\"{{ULA_SECRET:%s}}\"\n}\n", secretName)
-					if tmplName == "grub_demo.tmpl" { // demo backend's boot-settings flow
-						content = "GRUB_DEFAULT=0\nGRUB_TIMEOUT=3\nGRUB_CMDLINE_LINUX_DEFAULT=\"quiet\"\nGRUB_CMDLINE_LINUX=\"\"\n"
-					}
-					savedPath, saveErr := rec.SavePatch(tmplName, content)
-					if saveErr != nil {
-						return nil, saveErr
-					}
-					tmplPath = savedPath
+				tmplPath, err := d.resolveTemplate(rec, out[i+1])
+				if err != nil {
+					return nil, err
 				}
 				out[i+1] = tmplPath
 			}
@@ -2739,6 +2717,35 @@ func (d *Daemon) prepareHelperArgs(rec *replay.Recorder, toolBase string, args [
 	}
 
 	return out, nil
+}
+
+// resolveTemplate finds a relative --template: in the task's patches/, else in
+// the workspace, where the AI writes files. A missing file is reported by
+// ula-etc-patch. Only the demo backend, which writes no files, gets its two
+// templates made here.
+func (d *Daemon) resolveTemplate(rec *replay.Recorder, name string) (string, error) {
+	base := filepath.Base(name)
+	kept := filepath.Join(rec.Dir(), "patches", base)
+	if _, err := os.Stat(kept); err == nil {
+		return kept, nil
+	}
+	d.mu.RLock()
+	demo := d.brainCfg.Backend == "demo"
+	d.mu.RUnlock()
+	if demo && base == "grub_demo.tmpl" {
+		return rec.SavePatch(base, "GRUB_DEFAULT=0\nGRUB_TIMEOUT=3\nGRUB_CMDLINE_LINUX_DEFAULT=\"quiet\"\nGRUB_CMDLINE_LINUX=\"\"\n")
+	}
+	if demo && base == "wifi_demo.tmpl" {
+		secretName := "wifi_psk"
+		if names := d.scrubber.ListNames(); len(names) > 0 && !slices.Contains(names, secretName) {
+			secretName = names[0]
+		}
+		return rec.SavePatch(base, fmt.Sprintf("network={\n  ssid=\"ULA-POC\"\n  psk=\"{{ULA_SECRET:%s}}\"\n}\n", secretName))
+	}
+	if !filepath.IsLocal(name) {
+		name = base
+	}
+	return filepath.Join(d.cfg.StateDir, "workspace", name), nil
 }
 
 func (d *Daemon) resolveX11RunDir() string {
