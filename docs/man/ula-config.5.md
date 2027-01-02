@@ -115,6 +115,11 @@ An optional record of everything that was sent to the AI model, and of its compl
 
 **ulad** cleans up when it starts and once a day, also while **prompts** is **false**. It never deletes the record of an unfinished task. An invalid value or an unknown key in this section stops **ulad** from starting, so a typo cannot silently turn the record off.
 
+## [connect]
+
+**enabled** = *bool*
+:   **true** lets an AI app, started with **ula connect**, call the read-only helpers. What they find goes to the provider of the app. Cannot be used together with **strict_local_llm**. Default **false**.
+
 ## UNUSED KEYS
 
 **ulad** logs a warning for every key it does not use, naming the line, for example:

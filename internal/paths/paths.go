@@ -30,6 +30,9 @@ func OperatorSock(runDir string) string { return filepath.Join(runDir, "operator
 // WorkerSock is the worker socket under runDir.
 func WorkerSock(runDir string) string { return filepath.Join(runDir, "worker.sock") }
 
+// ConnectSock is the socket for AI apps (ULA Connect) under runDir.
+func ConnectSock(runDir string) string { return filepath.Join(runDir, "connect", "connect.sock") }
+
 // TierCSock is the Tier C broker socket under runDir.
 func TierCSock(runDir string) string { return filepath.Join(runDir, "tierc.sock") }
 

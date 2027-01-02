@@ -49,6 +49,7 @@ CONFIG_FILES=(
     configs/90-ula.rules.polkit
     configs/90-ula.rules.udev
     configs/90-ula-egress.nft
+    configs/91-ula-connect.nft
     configs/ula-l2-egress.nft.in
     configs/ula-l2-egress.service
     scripts/ula-l2-egress
@@ -91,7 +92,7 @@ fi
 
 # Uninstalling: processes stop first, then the firewall rules go, then accounts.
 UN_ORDER="$(sh "$ROOT_DIR/scripts/install.sh" --uninstall --purge --dry-run 2>&1 | grep -nE 'stop ula-worker|pkill -KILL -u ula|unmount /run/ula/mounts|nft delete table inet|nft delete table netdev|userdel ula$' | sed 's/^[0-9]*:\[DRY-RUN\] //' | tr '\n' '|')"
-if [[ "$UN_ORDER" == "systemctl stop ula-worker.service|systemctl stop ula-worker.slice|pkill -KILL -u ula|unmount /run/ula/mounts/*|nft delete table inet ula_egress|nft delete table netdev ula_l2_egress|userdel ula|" ]]; then
+if [[ "$UN_ORDER" == "systemctl stop ula-worker.service|systemctl stop ula-worker.slice|pkill -KILL -u ula|unmount /run/ula/mounts/*|nft delete table inet ula_egress|nft delete table inet ula_connect|nft delete table netdev ula_l2_egress|userdel ula|" ]]; then
     pass "install.sh --uninstall stops the assistant before it unmounts and removes the firewall rules"
 else
     fail "uninstall order" "$UN_ORDER"
@@ -787,6 +788,39 @@ if [[ -n "$LPORT" && "$SOCK_OUT" == *":$LPORT pid=$LISTEN_PID comm=python3"* ]];
     pass "ula-sock-diag attributes a listener to its PID (scanner child, then caps dropped + Landlock)"
 else
     fail "ula-sock-diag owner resolution" "port=$LPORT pid=$LISTEN_PID out=$SOCK_OUT"
+fi
+
+# --- ULA Connect: the app reaches the internet, but nothing local -----------
+if command -v nft >/dev/null 2>&1 && unshare -rn ip link add d0 type dummy 2>/dev/null; then
+    sed 's#meta skuid != "ula-app"#meta skuid != 0#' "$ROOT_DIR/configs/91-ula-connect.nft" > "$WORK_DIR/connect.nft"
+    cat > "$WORK_DIR/connect-probe.py" <<'PYEOF'
+import socket
+l = socket.socket(); l.bind(("127.0.0.1", 8420)); l.listen(1)
+# Nobody answers on the dummy interface: a timeout means "sent", an error "rejected".
+for host, port in (("127.0.0.1", 8420), ("192.168.7.1", 443), ("10.0.0.1", 80), ("100.100.1.1", 443), ("169.254.169.254", 80),
+                   ("203.0.113.1", 22), ("203.0.113.1", 443), ("fd00::1", 443), ("2001:db8::1", 443)):
+    c = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET); c.settimeout(0.5)
+    try:
+        c.connect((host, port)); r = "open"
+    except socket.timeout:
+        r = "sent"
+    except OSError:
+        r = "rejected"
+    print(f"{host} {port} {r}")
+PYEOF
+    CONNECT_OUT="$(unshare -rn sh -c "ip link set lo up && ip link add d0 type dummy && ip link set d0 up && ip addr add 198.51.100.2/24 dev d0 && \
+        ip -6 addr add 2001:db8:1::2/64 dev d0 nodad && ip route add default dev d0 && ip -6 route add default dev d0 && \
+        nft -f '$WORK_DIR/connect.nft' && nft -f '$WORK_DIR/connect.nft' && python3 '$WORK_DIR/connect-probe.py' && nft list table inet ula_connect" 2>&1)"
+    # A rejected IPv6 packet gives no error here, so that one is read from the counter.
+    if [[ "$(grep -c ' rejected$' <<<"$CONNECT_OUT")" -eq 6 && \
+          "$(grep 'ip6 daddr' <<<"$CONNECT_OUT")" == *"counter packets 1 "* && \
+          "$CONNECT_OUT" == *"203.0.113.1 443 sent"* && "$CONNECT_OUT" == *"2001:db8::1 443 sent"* ]]; then
+        pass "ULA Connect: the app's user reaches the internet on ports 80/443, but not this computer or private networks"
+    else
+        fail "ULA Connect firewall" "$CONNECT_OUT"
+    fi
+else
+    echo "SKIP: ULA Connect firewall (needs nft, user namespaces and dummy interfaces)"
 fi
 
 # --- Egress ruleset really drops worker TCP (isolated network namespace) -----

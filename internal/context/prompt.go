@@ -583,6 +583,23 @@ var jitCatalog = []jitSpec{
 	{tag: "service", line: "- ula-svc: list [--active|--failed|--all] [--dry-run] | (status|start|stop|restart|reload) <unit> [--dry-run] | daemon-reload [--dry-run]"},
 }
 
+// ToolUsage returns the line that explains a helper's arguments to the AI,
+// without the name, or "".
+func ToolUsage(name string) string {
+	texts := []string{BaseToolsCatalog}
+	for _, j := range jitCatalog {
+		texts = append(texts, j.line)
+	}
+	for _, t := range texts {
+		for _, l := range strings.Split(t, "\n") {
+			if u, ok := strings.CutPrefix(l, "- "+name+": "); ok {
+				return u
+			}
+		}
+	}
+	return ""
+}
+
 // AssemblePrompt builds the 5-block KV-cache-friendly prompt:
 // Blocks 1-3 form StaticPrefix (System + FactSheet + BaseTools).
 // Block 4 provides JIT domain Tier B tools + O(1) Action Ledger (steps 1..N-2).

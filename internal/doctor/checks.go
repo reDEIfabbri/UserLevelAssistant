@@ -231,6 +231,7 @@ func (c *checker) checkFile(w want, fix string) bool {
 // installed maps the shipped system files to where install.sh puts them.
 var installed = map[string]string{
 	"90-ula-egress.nft":        "/etc/nftables.d/90-ula-egress.nft",
+	"91-ula-connect.nft":       "/etc/nftables.d/91-ula-connect.nft",
 	"90-ula.rules.polkit":      "/etc/polkit-1/rules.d/90-ula.rules",
 	"90-ula.rules.udev":        "/etc/udev/rules.d/90-ula.rules",
 	"ula-l2-egress.nft.in":     "/etc/ula/l2-egress.nft.in",
@@ -266,6 +267,7 @@ func (c *checker) files() {
 		dir("/var/lib/ula/workspace", 0o770, "ula", "ula-net"),
 		downloads,
 		dir("/var/lib/ula-net", 0o700, "ulad", "ula-net"),
+		dir("/var/lib/ula-app", 0o700, "ula-app", "ula-app"), // logins of AI apps (ula connect)
 		dir("/var/cache/ula/pkg-local", 0o711, "root", "root"),
 		dir("/var/cache/ula/fw-stage", 0o711, "root", "root"),
 		dir(paths.LogDir, 0o2750, "ulad", "ula"),

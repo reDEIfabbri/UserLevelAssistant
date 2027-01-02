@@ -112,6 +112,7 @@ func healthy(t *testing.T) *fakeHost {
 	put('d', 0o770, "ula:ula-net", "/var/lib/ula/workspace")
 	put('d', 0o700, "ulad:ula-net", "/var/lib/ula-net", "/var/lib/ula/docs-offline")
 	put('d', 0o711, "root:root", "/var/cache/ula/pkg-local", "/var/cache/ula/fw-stage")
+	put('d', 0o700, "ula-app:ula-app", "/var/lib/ula-app")
 	put('d', 0o2750, "ulad:ula", "/var/log/ula", "/var/log/ula/tasks")
 	put('s', 0o666, "ulad:ula-net", "/run/ula/operator.sock", "/run/ula/worker.sock", "/run/ula/doc-proxy.sock")
 	put('s', 0o666, "root:root", "/run/ula/tierc.sock")

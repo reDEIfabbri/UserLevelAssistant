@@ -18,6 +18,7 @@ var Keys = map[string]bool{
 	"brain.quota_sleep_enabled": true,
 	"display.display":           true,
 	"doc_proxy.offline_only":    true,
+	"connect.enabled":           true,
 }
 
 // Parse reads the scalar settings of config.toml as

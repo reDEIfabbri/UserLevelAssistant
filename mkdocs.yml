@@ -60,6 +60,7 @@ nav:
       - Approvals and rollback: guide/approvals-and-rollback.md
       - Downloads: guide/downloads.md
       - Prompt history: guide/prompt-history.md
+      - ULA Connect (preview): guide/connect.md
       - Watching the assistant: guide/live-view.md
       - What the assistant may change: guide/allowing-system-changes.md
   - Manual pages:

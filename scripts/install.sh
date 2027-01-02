@@ -131,6 +131,7 @@ stage_tree() {
     run_cmd install -m 0644 "$SRC_DIR/configs/90-ula.rules.polkit" "$ROOT/etc/polkit-1/rules.d/90-ula.rules"
     run_cmd install -m 0644 "$SRC_DIR/configs/90-ula.rules.udev" "$ROOT/etc/udev/rules.d/90-ula.rules"
     run_cmd install -m 0644 "$SRC_DIR/configs/90-ula-egress.nft" "$ROOT/etc/nftables.d/90-ula-egress.nft"
+    run_cmd install -m 0644 "$SRC_DIR/configs/91-ula-connect.nft" "$ROOT/etc/nftables.d/91-ula-connect.nft"
     run_cmd install -m 0644 "$SRC_DIR/configs/ula-l2-egress.nft.in" "$ROOT/etc/ula/l2-egress.nft.in"
     run_cmd install -m 0644 "$SRC_DIR/configs/ula-l2-egress.service" "$ROOT/etc/systemd/system/ula-l2-egress.service"
     run_cmd rm -f "$ROOT/etc/nftables.d/91-ula-l2-egress.nft"  # earlier wildcard version (failed open on older kernels)
@@ -210,7 +211,7 @@ stop_everything() {
         run_cmd pkill -KILL -u ula
         return 0
     fi
-    for user in ula ulad; do
+    for user in ula ulad ula-app; do
         id -u "$user" >/dev/null 2>&1 || continue
         n=0
         while pgrep -u "$user" >/dev/null 2>&1; do
@@ -226,7 +227,7 @@ remove_files() {
     ROOT="$1"
     for f in usr/local/sbin/ulad usr/local/sbin/ula-worker usr/local/sbin/ula-tierc-broker usr/local/sbin/ula-rescue-profile usr/local/bin/ula \
              etc/polkit-1/rules.d/90-ula.rules etc/udev/rules.d/90-ula.rules \
-             etc/nftables.d/90-ula-egress.nft etc/nftables.d/91-ula-l2-egress.nft etc/sudoers.d/90-ula \
+             etc/nftables.d/90-ula-egress.nft etc/nftables.d/91-ula-connect.nft etc/nftables.d/91-ula-l2-egress.nft etc/sudoers.d/90-ula \
              etc/systemd/system/ulad.service etc/systemd/system/ula-worker.service etc/systemd/system/ula-tierc-broker.service \
              etc/systemd/system/ula-l2-egress.service etc/systemd/system/ula-worker.slice etc/tmpfiles.d/ula.conf \
              etc/ula/i3.conf etc/ula/l2-egress.nft.in; do
@@ -237,7 +238,7 @@ remove_files() {
     done
     { [ "$DRY_RUN" -eq 0 ] && [ ! -d "$ROOT/usr/local/libexec/ula" ]; } || try rm -rf "$ROOT/usr/local/libexec/ula"
     [ "$PURGE" -eq 1 ] || return 0
-    for d in etc/ula var/lib/ula var/lib/ula-net var/lib/ula-fsck var/log/ula var/cache/ula \
+    for d in etc/ula var/lib/ula var/lib/ula-net var/lib/ula-app var/lib/ula-fsck var/log/ula var/cache/ula \
              etc/systemd/system/ulad.service.d etc/systemd/system/ula-worker.service.d etc/systemd/system/ula-tierc-broker.service.d; do
         # --one-file-system: never into something mounted below.
         { [ "$DRY_RUN" -eq 0 ] && [ ! -e "$ROOT/$d" ]; } || try rm -rf --one-file-system "$ROOT/$d"
@@ -245,9 +246,10 @@ remove_files() {
 }
 
 remove_accounts() {
-    for user in ula ulad; do
+    for user in ula ulad ula-app; do
         home=""
-        [ "$user" = ulad ] || home=/home/ula
+        [ "$user" != ula ] || home=/home/ula
+        [ "$user" != ula-app ] || home=/var/lib/ula-app
         if [ "$DRY_RUN" -eq 0 ]; then
             id -u "$user" >/dev/null 2>&1 || continue
             if ! is_service_account "$user" "$home"; then
@@ -255,10 +257,10 @@ remove_accounts() {
                 continue
             fi
         fi
-        [ -z "$home" ] || try rm -rf --one-file-system /home/ula
+        [ "$user" != ula ] || try rm -rf --one-file-system /home/ula
         try userdel "$user"
     done
-    for grp in ula ula-net ula-operator ula-uinput; do
+    for grp in ula ula-net ula-operator ula-uinput ula-app; do
         if [ "$DRY_RUN" -eq 1 ]; then
             run_cmd groupdel "$grp"
         elif getent group "$grp" >/dev/null 2>&1; then
@@ -269,7 +271,7 @@ remove_accounts() {
 }
 
 delete_firewall() {
-    for table in "inet ula_egress" "netdev ula_l2_egress"; do
+    for table in "inet ula_egress" "inet ula_connect" "netdev ula_l2_egress"; do
         # shellcheck disable=SC2086 # two words on purpose
         if [ "$DRY_RUN" -eq 1 ] || nft list table $table >/dev/null 2>&1; then try nft delete table $table; fi
     done
@@ -288,7 +290,7 @@ remove_runtime() {
 }
 
 service_uids() {
-    for user in ula ulad; do
+    for user in ula ulad ula-app; do
         uid="$(id -u "$user" 2>/dev/null)" && printf '%s ' "$user:$uid"
     done
     return 0
@@ -325,7 +327,7 @@ uninstall() {
         [ "$PURGE" -eq 0 ] || remove_accounts
         if [ "$PURGE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then note_leftovers "$ids"; fi
         if [ "$PURGE" -eq 0 ]; then
-            echo "Kept: /etc/ula/config.toml, /var/lib/ula (tasks and SECRETS), /var/lib/ula-net, /var/lib/ula-fsck, /var/log/ula, /var/cache/ula, and the accounts ula and ulad."
+            echo "Kept: /etc/ula/config.toml, /var/lib/ula (tasks and SECRETS), /var/lib/ula-net, /var/lib/ula-fsck, /var/log/ula, /var/cache/ula, /var/lib/ula-app (logins of AI apps), and the accounts ula, ulad and ula-app."
             echo "Installing again replaces config.toml; the rest is used again. '--uninstall --purge' deletes all of it."
         fi
         note_kept_copies
@@ -336,7 +338,7 @@ uninstall() {
 }
 
 create_accounts() {
-    for grp in ula ula-net ula-operator ula-uinput; do
+    for grp in ula ula-net ula-operator ula-uinput ula-app; do
         run_cmd groupadd -f "$grp"
     done
     if [ "$DRY_RUN" -eq 1 ] || ! id -u ulad >/dev/null 2>&1; then
@@ -344,6 +346,11 @@ create_accounts() {
     fi
     if [ "$DRY_RUN" -eq 1 ] || ! id -u ula >/dev/null 2>&1; then
         run_cmd useradd --system --create-home --home-dir /home/ula --shell /bin/bash --gid ula ula
+    fi
+    # For the AI apps of `ula connect`. In no other group: it must not reach
+    # operator.sock, the helpers or the workspace.
+    if [ "$DRY_RUN" -eq 1 ] || ! id -u ula-app >/dev/null 2>&1; then
+        run_cmd useradd --system --no-create-home --home-dir /var/lib/ula-app --shell /usr/sbin/nologin --gid ula-app ula-app
     fi
     # Manjaro's /etc/skel/.bashrc (copied to the new home) runs "xhost
     # +local:root", which opens :99 to every local user.

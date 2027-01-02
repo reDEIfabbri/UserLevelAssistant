@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -66,6 +64,7 @@ type DaemonConfig struct {
 	Display           string
 	DmesgSample       string
 	DocOffline        bool
+	Connect           bool // ULA Connect: connect.sock for AI apps
 }
 
 type taskRecord struct {
@@ -108,7 +107,8 @@ const internalWebTokenSecretName = "ula_web_operator_token"
 var snapshotHashRe = regexp.MustCompile(`\bhash=([0-9a-fA-F]{7,40})\b`)
 
 type Daemon struct {
-	cfg DaemonConfig
+	cfg     DaemonConfig
+	connect connectHub
 	// bindMu serializes load-modify-save of secrets.bind.
 	bindMu    sync.Mutex
 	scrubber  *dlp.Scrubber
@@ -253,6 +253,7 @@ func applyTOMLDefaults(cfg *DaemonConfig, explicit map[string]bool) {
 		// Anything but a clear "false" keeps ulad offline.
 		cfg.DocOffline = !strings.EqualFold(v, "false") && v != "0"
 	}
+	cfg.Connect = values["connect.enabled"] == "true"
 }
 
 func envOr(k, def string) string {
@@ -263,6 +264,9 @@ func envOr(k, def string) string {
 }
 
 func newDaemon(cfg DaemonConfig) (*Daemon, error) {
+	if cfg.Connect && cfg.StrictLocalLLM {
+		return nil, errors.New("config: [connect] enabled = true sends what the helpers find to an AI provider, but strict_local_llm = true forbids that; change one of them")
+	}
 	if cfg.QuotaShortMax <= 0 {
 		cfg.QuotaShortMax = 15 * time.Second
 	}
@@ -861,6 +865,33 @@ func (d *Daemon) Run(ctx context.Context) error {
 		defer cancel()
 		_ = wkSrv.Close(shutCtx)
 	}()
+
+	if d.cfg.Connect {
+		// Only the app's own user: an operator has operator.sock, and the
+		// worker's user must not use ulad to run its own helpers.
+		// A directory of its own: the app sees only this one, and finds the
+		// new socket after a restart of ulad.
+		sock := paths.ConnectSock(d.cfg.RunDir)
+		if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
+			return fmt.Errorf("connect.sock: %w", err)
+		}
+		if err := os.Chmod(filepath.Dir(sock), 0o755); err != nil {
+			return fmt.Errorf("connect.sock: %w", err)
+		}
+		cnSrv, err := ipc.StartUnixHTTPWithAuth(sock, 0o660, ipc.PeerAuthPolicy{
+			AllowSelf:    true,
+			AllowedUsers: []string{"ula-app"},
+		}, d.connectHandler())
+		if err != nil {
+			return fmt.Errorf("connect.sock: %w", err)
+		}
+		defer func() {
+			shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = cnSrv.Close(shutCtx)
+		}()
+		log.Printf("ULA Connect is on: %s", sock)
+	}
 
 	webLn, err := net.Listen("tcp", d.cfg.ListenAddr)
 	if err != nil {
@@ -1593,32 +1624,12 @@ func (d *Daemon) enqueueTask(goal string) (*taskRecord, chan struct{}, error) {
 		return nil, nil, errors.New("goal cannot be empty")
 	}
 
-	d.mu.Lock()
-	d.seq++
-	rnd := make([]byte, 2)
-	_, _ = rand.Read(rnd)
-	id := fmt.Sprintf("task-%04d-%s", d.seq, hex.EncodeToString(rnd))
+	d.mu.RLock()
 	brName := d.brain.Name()
-	tr := &taskRecord{
-		snap: webui.TaskSnapshot{
-			ID:          id,
-			Goal:        cleanGoal,
-			State:       "queued",
-			Backend:     brName,
-			ArtifactDir: filepath.Join(d.cfg.LogDir, "tasks", id),
-		},
-		approvalCh: make(chan approval, 1),
-		doneCh:     make(chan struct{}),
-		nextStep:   1,
-	}
-	d.tasks[id] = tr
-	d.order = append(d.order, id)
+	d.mu.RUnlock()
+	tr := d.newTask(cleanGoal, brName)
 	doneCh := tr.doneCh
-	snap := tr.snap
-	d.mu.Unlock()
-
-	d.persistTasks()
-	d.writeHUDStatus(snap)
+	d.addTask(tr)
 	go d.executeTask(tr, 1)
 	return tr, doneCh, nil
 }

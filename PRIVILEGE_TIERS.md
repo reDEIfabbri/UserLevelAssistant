@@ -128,6 +128,12 @@ These commands run natively without `sudo` or capabilities:
 
 ---
 
+### 2.9 The User `ula-app` (ULA Connect, Preview)
+
+An AI provider's own app runs as `ula-app`, never as `ula`, `ulad` or an operator. The user is in no other group. It reaches `/run/ula/connect/connect.sock`, where `ulad` accepts only the read-only calls of `internal/helpers/reads.go` (Tier A and B), and the internet on ports 80 and 443, but not this computer or private networks (`configs/91-ula-connect.nft`). Confinement: [ula_connect.md](plans/specs/04_system_and_deploy/ula_connect.md) section 3.
+
+---
+
 ## 3. Tier B — 22 Single-Purpose `setcap` / `setgid` / D-Bus Helpers (Zero `UID 0` Elevation)
 
 **Privilege Level**: Unprivileged `UID ula` (`euid != 0`), granted one narrow Linux capability (`capabilities(7)`), a POSIX-ACL-scoped `setgid` device/journal group, or a Polkit-scoped D-Bus client per binary in `/usr/local/libexec/ula/`, and hardened at startup with `PR_SET_NO_NEW_PRIVS` + `Landlock LSM` + `seccomp-bpf`.

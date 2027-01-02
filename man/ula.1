@@ -28,6 +28,9 @@ ula \- operator command\-line client for the UserLevelAssistant daemon
 .PP
 \f[B]ula pref\f[R] [\f[B]list\f[R] | \f[B]set\f[R] \f[I]key value\f[R]]
 .PP
+\f[B]ula connect\f[R] [\f[B]\-\-show\f[R]] \f[I]app\f[R] [\f[B]\-\-\f[R]
+\f[I]options\f[R]...]
+.PP
 \f[B]ula token\f[R]
 .PP
 \f[B]ula doctor\f[R] [\f[B]\-v\f[R]]
@@ -224,6 +227,28 @@ Every dashboard API and the live stream require it; for players that
 cannot log in, append it to the stream URL:
 \f[I]http://127.0.0.1:8420/stream.ts?token=TOKEN\f[R].
 Fails if Web UI authentication is disabled.
+.SS AI apps
+.TP
+\f[B]connect\f[R] [\f[B]\-\-show\f[R]] \f[I]app\f[R] [\f[B]\-\-\f[R] \f[I]options\f[R]...]
+Preview.
+Start the official app of an AI provider so that it can look at this
+computer through the read\-only helpers.
+\f[I]app\f[R] is \f[B]claude\f[R] (Claude Code) or \f[B]shell\f[R] (a
+shell in the same closed\-off area, for installing an app).
+The app runs as the user \f[B]ula\-app\f[R], without access to other
+files, the local network or approvals.
+\f[B]systemd\-run\f[R](1) asks for an administrator\(aqs password.
+Needs \f[B]enabled = true\f[R] in the \f[B][connect]\f[R] section of
+\f[B]ula\-config\f[R](5).
+Before the first start, it names the provider\(aqs terms that apply to
+your account and waits for Enter.
+\f[B]\-\-show\f[R] prints the command instead of running it.
+\f[I]options\f[R] go to the app.
+.TP
+\f[B]mcp\f[R]
+The MCP server on standard input and output that \f[B]connect\f[R] gives
+to the app.
+Not for use by hand.
 .SS Diagnostics
 .TP
 \f[B]doctor\f[R] [\f[B]\-v\f[R] | \f[B]\-\-verbose\f[R]]

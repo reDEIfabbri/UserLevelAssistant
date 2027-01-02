@@ -46,6 +46,8 @@ func main() {
 		"pref":      {},
 		"token":     {},
 		"doctor":    {"v": false, "verbose": false},
+		"connect":   {"show": false},
+		"mcp":       {},
 		// secret and auth parse their own options (see cmdSecret, cmdAuth).
 	}
 	pa, err := parseArgs(os.Args[1:], specs)
@@ -65,6 +67,9 @@ func main() {
 	sockPath := defaultSock
 	if pa.global.sockSet {
 		sockPath = pa.global.sock
+	}
+	if pa.cmd == "mcp" && !pa.global.sockSet {
+		sockPath = paths.ConnectSock(filepath.Dir(defaultSock))
 	}
 	jsonOut := pa.global.json
 	client := ipc.NewUnixClient(sockPath)
@@ -95,6 +100,10 @@ func main() {
 		cmdAuth(client, sockPath, rest, jsonOut)
 	case "token":
 		cmdToken(client, jsonOut)
+	case "connect":
+		cmdConnect(rest, pa.has("show"))
+	case "mcp":
+		runMCP(client)
 	case "doctor":
 		cmdDoctor(sockPath, rest, pa.has("v") || pa.has("verbose"), jsonOut)
 	default:
@@ -120,6 +129,9 @@ Commands:
   prompts <task-id>                  Show what was sent to the AI model and its
                                      answers, if [history] prompts is on
   pref (list | set <k> <v>)          Inspect or update daemon preferences
+  connect [--show] <app> [-- opts]   Start an AI app (claude) that uses ULA as a
+                                     plugin and can reach nothing else (preview)
+  mcp                                The plugin itself; the app starts it
   doctor [-v]                        Check the installation (use sudo for all checks)
   token                              Print Web UI operator token from ulad
   secret (set <name> [val|--stdin]|list|rm) [--vault-file <p>] [--pid <n>]
