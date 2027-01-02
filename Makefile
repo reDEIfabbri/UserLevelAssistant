@@ -213,7 +213,7 @@ docs-serve:
 # scripts/build-dashboard.sh. To update: bump DASHBOARD_REF, run
 # `make dashboard`, and commit internal/webui/dist with the Makefile.
 DASHBOARD_REPO ?= https://github.com/reDEIfabbri/ula-dashboard.git
-DASHBOARD_REF  ?= 8dfa6c9cb021ca7ae936a3918b746abd88ed03ca
+DASHBOARD_REF  ?= aa185780ce62defbd6db7d09f5789636db22bdeb
 DASHBOARD_DIR  ?=
 DASHBOARD_DIST := internal/webui/dist
 export DASHBOARD_REPO DASHBOARD_REF DASHBOARD_DIR DASHBOARD_DIST
