@@ -9,8 +9,7 @@ Both belong to `ula-rescue-profile`, which already checks and loads profiles, so
 
 | Command | Where | Effect |
 | :--- | :--- | :--- |
-| `sudo ula-rescue-profile list` | installed system | Names of what can be exported. Writes nothing |
-| `sudo ula-rescue-profile export FILE.age [--network NAME]... [--secret NAME]... [--ca]` | installed system | Shows what goes in, asks, then writes the encrypted profile |
+| `sudo ula-rescue-profile export FILE.age` | installed system | Lets the operator choose from a numbered list (§2.1), shows what goes in, asks, then writes the encrypted profile |
 | `sudo ula-rescue-profile import FILE.age` | rescue image only | Shows what is in it, asks, then loads it like `unlock` |
 | `make iso-debian PROFILE=FILE.age` | build machine | Takes an exported file as well as a folder |
 
@@ -25,17 +24,39 @@ Exit codes are `0..4` as for all ULA programs; `4` if `age` is missing.
 | `KEYBOARD`, `TIMEZONE` | yes | The console or X11 layout, and the time zone |
 | `HOSTNAME` | no | Two computers with one name on a network cause trouble |
 | `BACKEND`, `LLM_URL`, `LLM_MODEL` | yes | The model in use (`backend.json`, else `ulad`'s options) |
-| Key of that model's provider | yes | Read from the vault by root. A key given only with `--llm-key` is not there; the export says so |
-| Other vault secrets | `--secret NAME` | Same |
-| `config.toml` | yes | With the changes in §2.1 |
-| Network connections | `--network NAME` | `/etc/NetworkManager/system-connections`, see §2.2. Without the option, the names are listed as a reminder |
-| Own certificate authorities | `--ca` | `/usr/local/share/ca-certificates`, `/etc/ca-certificates/trust-source/anchors` |
+| Key of that model's provider | suggested in the list | Read from the vault by root. A key given only with `--llm-key` is not there; the export says so |
+| Other vault secrets | chosen from the list | Same |
+| `config.toml` | yes | With the changes in §2.2 |
+| Network connections | chosen from the list | `/etc/NetworkManager/system-connections`, see §2.3 |
+| Own certificate authorities | chosen from the list | `/usr/local/share/ca-certificates`, `/etc/ca-certificates/trust-source/anchors` |
 
-**Never exported:** sign-in tokens (`*_oauth_*_token`, `oauth-sessions.json`), because a provider may replace the refresh token on use, which would sign out one of the two systems; the Web UI token; tasks, logs and undo data; SSH keys and the machine ID. `--secret` refuses sign-in tokens. If the model uses a sign-in or `cli_bridge`, the export says that the rescue system needs an API key instead, and leaves the model out.
+**Never exported:** sign-in tokens (`*_oauth_*_token`, `oauth-sessions.json`), because a provider may replace the refresh token on use, which would sign out one of the two systems; the Web UI token; tasks, logs and undo data; SSH keys and the machine ID. Sign-in tokens are not in the list. If the model uses a sign-in or `cli_bridge`, the export says that the rescue system needs an API key instead, and leaves the model out.
 
 Secret bindings are left out too: a connection file already holds its own password.
 
-### 2.1 `config.toml`
+### 2.1 Choosing from a list
+
+Secrets, networks and certificate authorities are offered as one numbered list, so nobody has to know or type their names:
+
+```text
+Secrets (only the names are shown)
+   1  openrouter_api_key     key of the AI model in use
+   2  office_wifi_psk
+   3  backup_password
+Networks
+   4  Office                 Wi-Fi, with password
+   5  Server room            Ethernet
+   6  Home                   Wi-Fi, will ask for its password
+Which ones? Numbers such as 1 4-5, "all" or "none" [1]:
+```
+
+- Only the key of the AI model in use is suggested. Enter takes that one; everything else must be typed. `all` must be written out.
+- An unknown number or word asks again and never counts as a choice.
+- The list shows names and kinds, never a value, a part of one or its length. `ula secret list` shows the same names to every operator already, so this reveals nothing new.
+- Names of networks can come from other people's devices: control characters are replaced before they are printed.
+- The preview in §3 repeats the choice by name before anything is written.
+
+### 2.2 `config.toml`
 
 The rescue system must not be less careful than the system the profile comes from. In the exported copy:
 
@@ -45,7 +66,7 @@ The rescue system must not be less careful than the system the profile comes fro
 
 The export names each line it changed.
 
-### 2.2 Network connections
+### 2.3 Network connections
 
 - Only Wi-Fi, Ethernet and WireGuard. Anything else is refused by name: bridges and VLANs describe one computer, and the image has no VPN plugins.
 - `interface-name`, `mac-address` and `permissions` are removed. The last one limits a connection to users that the rescue system does not have.
@@ -95,7 +116,8 @@ What this does change: until now, no ULA command gave a secret out of the vault.
 **Tests without root** (made-up system folders, `age` replaced by a stand-in where it is missing):
 - Every part lands in the profile, and `check` accepts it.
 - No secret value in the preview, in error messages or in any argument list.
-- Sign-in tokens, unknown names, other connection types, an existing output file and a missing terminal are refused.
+- The list: single numbers, ranges, `all`, `none`, Enter, wrong numbers and words. Only what was chosen is in the profile.
+- Sign-in tokens are never offered. Other connection types, an existing output file and a missing terminal are refused.
 - The stricter policy wins in every combination.
 - The folder in `/run` is gone after success, refusal, Ctrl+C and a failing `age`.
 
@@ -106,6 +128,6 @@ What this does change: until now, no ULA command gave a secret out of the vault.
 | # | Question | Recommendation |
 | :--- | :--- | :--- |
 | 1 | May a root command write vault secrets and network passwords into an encrypted file? | Yes: only on a terminal, with a preview, and never without encryption |
-| 2 | What goes in without being asked for? | Basic settings, `config.toml`, the model and its key. Networks, other secrets and certificate authorities only by name or option |
+| 2 | What goes in? | Always: basic settings, `config.toml` and the model. Secrets, networks and certificate authorities: chosen by the operator from a numbered list (§2.1; the list for secrets is the operator's wish of 2027-01-02) |
 | 3 | `age` as a new optional package for installed systems? | Yes. It is in Debian and Arch, and the image and the build use it already. ULA works without it |
 | 4 | Import on installed systems too? | Not now. It would have to replace settings that work, and needs backups and an undo |
