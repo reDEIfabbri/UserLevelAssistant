@@ -59,6 +59,8 @@ There are two ways to use the file:
 
 - **Build it into the image:** `make iso-debian PROFILE=office.age`
 
+A cable that is plugged in switches to the connection from the profile. If that does not work, it goes back to automatic settings.
+
 Details are in **ula-rescue-profile**(8).
 
 ### Write a profile yourself

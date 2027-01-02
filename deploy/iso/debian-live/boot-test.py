@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boots a rescue image in QEMU and checks it. No root, no network, no real disk.
+"""Boots a rescue image in QEMU and checks it. No root, no internet, no real disk.
 
 Usage: boot-test.py IMAGE.iso WORK-DIR [MEMORY-MIB]
 
@@ -35,12 +35,12 @@ def check(name, ok, detail=""):
 
 
 class VM:
-    def __init__(self, work, iso, memory, kernel, initrd, append, passphrases=(), stick2=None):
+    def __init__(self, work, iso, memory, kernel, initrd, append, passphrases=(), stick2=None, nic="none"):
         sock = "serial.sock"  # relative: the path of a socket can only be 107 bytes long
         for path in (sock, sock + ".qmp"):
             if os.path.exists(path):
                 os.unlink(path)
-        cmd = ["qemu-system-x86_64", "-m", str(memory), "-smp", "2", "-display", "none", "-nic", "none",
+        cmd = ["qemu-system-x86_64", "-m", str(memory), "-smp", "2", "-display", "none", "-nic", nic,
                "-kernel", kernel, "-initrd", initrd, "-append", append,
                "-serial", f"unix:{sock},server=on,wait=off", "-no-reboot",
                "-vga", "std", "-qmp", f"unix:{sock}.qmp,server=on,wait=off",
@@ -227,8 +227,8 @@ def main():
     extract(kernel.replace("vmlinuz", "initrd.img"), "initrd.img")
     append = options.replace("quiet", "").replace("findiso=${iso_path}", "") + " console=ttyS0"
 
-    def boot(*passphrases, stick2=None):
-        return VM(work, iso, memory, work + "/vmlinuz", work + "/initrd.img", append, list(passphrases), stick2)
+    def boot(*passphrases, stick2=None, nic="none"):
+        return VM(work, iso, memory, work + "/vmlinuz", work + "/initrd.img", append, list(passphrases), stick2, nic)
 
     vm = boot()
     machine = vm.run("cat /etc/machine-id")[1]
@@ -300,7 +300,9 @@ def main():
             os.unlink(stick)
         subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-R", "-V", "STICK2", "-o", stick, "-graft-points",
                         "p.age=" + profile2], check=True, stderr=subprocess.DEVNULL)
-        vm = boot(stick2=stick)
+        # A network card without a way out. If the profile has a connection for a
+        # cable, it must replace the automatic one.
+        vm = boot(stick2=stick, nic="user,model=virtio-net-pci,restrict=on")
         names = "ula secret list; sudo ls /etc/NetworkManager/system-connections"
         vm.run("sudo mount -o ro LABEL=STICK2 /mnt; sudo cp /mnt/p.age /tmp/bad.age; echo x | sudo tee -a /tmp/bad.age")
         empty = vm.run(names)[1]
@@ -310,6 +312,9 @@ def main():
             check(f"{name} loads nothing", rc == 1 and vm.run(names)[1] == empty, out)
         rc, out = vm.load("/mnt/p.age", secret, b"y")
         check("a profile from another stick is loaded", rc == 0 and out.endswith("The profile is loaded."), out)
+        if "(Ethernet)" in out:
+            rc, active = vm.run("nmcli -g TYPE,FILENAME connection show --active | grep 802-3-ethernet")
+            check("the cable uses the connection of the profile", ":/etc/NetworkManager/" in active, active)
         print(out + "\n" + vm.run(names + "; ula status; nmcli -t -f NAME,TYPE connection show; sudo ls -l /etc/NetworkManager/certs")[1])
         rc, out = vm.run("sudo find /run /tmp -xdev -name 'ula-rescue-profile.*' ! -name '*.loaded' 2>/dev/null")
         check("no copy of that profile is left", out == "", out)
