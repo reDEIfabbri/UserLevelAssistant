@@ -153,7 +153,7 @@ These commands run natively without `sudo` or capabilities:
 | **B4: Net, Sockets, FW & BT** | `ula-net-ctl` | `/usr/local/libexec/ula/ula-net-ctl` | `root:ula` `0750` | `cap_net_admin=ep` + Landlock (`/proc/sys/net/{ipv4,core}`) | Link up/down, Wi-Fi scan, ethtool, whitelisted net sysctl tests |
 | **B4: Net, Sockets, FW & BT** | `ula-sock-diag` | `/usr/local/libexec/ula/ula-sock-diag` | `root:ula` `0750` | `cap_sys_ptrace,cap_dac_read_search=ep`, effective only in a directory-only scanner child; parent capability-free + Landlock | Map listening/active sockets to owning PID/unit (`NETLINK_SOCK_DIAG`) |
 | **B4: Net, Sockets, FW & BT** | `ula-fw-diag` | `/usr/local/libexec/ula/ula-fw-diag` | `root:ula` `0750` | `cap_net_admin=ep` + `seccomp-bpf` RO netlink filter | Read-only `nftables`/`iptables`/conntrack ruleset & counter dump |
-| **B4: Net, Sockets, FW & BT** | `ula-bt-ctl` | `/usr/local/libexec/ula/ula-bt-ctl` | `root:ula` `0750` | *(not implemented)* `cap_net_admin=ep,cap_net_raw=ep` + `seccomp-bpf` (`AF_BLUETOOTH` only) | Reset `hci0`, query HCI firmware, run BLE/BR-EDR scan |
+| **B4: Net, Sockets, FW & BT** | `ula-bt-ctl` | `/usr/local/libexec/ula/ula-bt-ctl` | `root:ula` `0750` | `cap_net_admin=p`, effective only to switch the adapter or bind the scan socket + `seccomp-bpf` (raw HCI sockets only) + locked socket filter (no pairing keys) | Adapter state, restart, power, named devices nearby |
 | **B5: Storage, FS & Mounts** | `ula-smart-diag` | `/usr/local/libexec/ula/ula-smart-diag` | `root:ula` `0750` | `cap_dac_read_search,cap_sys_rawio,cap_sys_admin=ep`, one at a time: open, then one in a command child that sends only fixed commands; capless parent decodes | Read-only SATA/NVMe SMART health, temps & error logs |
 | **B5: Storage, FS & Mounts** | `ula-fs-diag` | `/usr/local/libexec/ula/ula-fs-diag` | `root:ula` `0750` | `cap_dac_read_search=ep` for the one `open()`; capless reader child limited by seccomp to `pread64` in the first 1 MiB; capless parent decodes | Read UUIDs (`blkid`), superblocks, MD-RAID & LVM headers |
 | **B5: Storage, FS & Mounts** | `ula-mount-ctl` | `/usr/local/libexec/ula/ula-mount-ctl` | `root:root` `0700` | **Tier C** via `ula-tierc-broker`; RO loop/removable mounts by two processes: a worker under Landlock + `seccomp-bpf`, and one that can only attach and detach (no udisks polkit grant) | Mount `.iso`/images/USB strictly under `/run/ula/mounts/<name>` (`ro,nosuid,nodev,noexec`) |
@@ -308,11 +308,13 @@ These commands run natively without `sudo` or capabilities:
   - Builds only `GET` requests from fixed code (the only AI input is a validated table name), so it cannot add, modify, or flush Layer 4 Egress Firewall or host firewall rules; seccomp additionally denies iptables `SO_SET_REPLACE` and non-netfilter netlink families.
 
 ##### 16. `/usr/local/libexec/ula/ula-bt-ctl`
-- **Capability & Confinement**: `cap_net_admin=ep,cap_net_raw=ep` + `seccomp-bpf` (restricts sockets strictly to `AF_BLUETOOTH` / `BTPROTO_HCI`) + Landlock RO (`/sys/class/bluetooth`).
-- **Purpose**: Resets a stuck Bluetooth HCI adapter (`hciconfig hci0 reset` / `btmgmt power on`), queries HCI firmware revision and LMP features, and runs BLE/BR-EDR device scans.
-- **Allowed Arguments**: `info [hciN]`, `reset <hciN>`, `power <hciN> <on|off>`, `scan <hciN> [--timeout <sec>]`.
+- **Capability & Confinement**: `cap_net_admin=p`, effective only while the adapter is switched or the scan socket is bound, then dropped + `seccomp-bpf` (only raw HCI sockets, listed ioctls) + Landlock RO (`/sys`, the parts about Bluetooth, rfkill and input devices). `info` uses no capability.
+- **Purpose**: Shows the adapter state (on, blocked, hanging, version), restarts a hung adapter, switches it on or off, and lists the named devices nearby.
+- **Allowed Arguments**: `info [hciN]`, `reset <hciN>`, `power <hciN> <on|off>`, `scan <hciN> [--timeout <1..15>]`.
 - **Hardcoded Restrictions & What It Cannot Do**:
-  - Installs a socket `HCI_FILTER` dropping `HCI_ACLDATA_PKT` and `HCI_SCODATA_PKT` frames in-kernel—only `HCI_EVENT_PKT` / command status metadata can be read (cannot sniff Bluetooth HID keyboard or audio payloads).
+  - Never sees what Bluetooth devices send, nor pairing keys: it has no `cap_net_raw`, and a locked socket filter makes the kernel drop everything but scan results.
+  - Refuses to cut off a connected Bluetooth keyboard or mouse, or to switch Bluetooth off when no other keyboard exists.
+  - Cannot pair, connect or read stored keys. See [ula-bt-ctl.md](plans/specs/02_tier_b/ula-bt-ctl.md).
 
 ---
 

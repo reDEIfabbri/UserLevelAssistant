@@ -46,7 +46,7 @@ assert_exit() {
 echo "=== 1. Binary Presence & Non-Empty Check ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit ula-stress ula-aur
-    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-input-diag ula-gpu-diag ula-rt-test ula-time-ctl ula-fw-diag ula-journal ula-svc ula-uinput
+    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-bt-ctl ula-input-diag ula-gpu-diag ula-rt-test ula-time-ctl ula-fw-diag ula-journal ula-svc ula-uinput
     ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod ula-mount-ctl ula-recover
 )
 for h in "${HELPERS[@]}"; do
@@ -321,6 +321,13 @@ assert_exit 2 "ula-time-ctl: February 30" "$TC" --step-forward 2026-02-30T00:00:
 assert_exit 3 "ula-time-ctl never goes back" "$TC" --step-forward 946684800
 assert_exit 3 "ula-time-ctl: no free choice of the future" "$TC" --step-forward 4102444800
 assert_exit 2 "ula-time-ctl has no backward option" "$TC" --step-backward 946684800
+BT="$BIN_DIR/ula-bt-ctl"
+assert_exit 2 "ula-bt-ctl needs an action" "$BT"
+assert_exit 2 "ula-bt-ctl: a path is not an adapter" "$BT" reset ../hci0
+assert_exit 2 "ula-bt-ctl: on or off" "$BT" power hci9 maybe
+assert_exit 2 "ula-bt-ctl: 15 seconds at most" "$BT" scan hci9 --timeout 16
+assert_exit 4 "ula-bt-ctl: no such adapter" "$BT" info hci9
+assert_exit 4 "ula-bt-ctl resets no missing adapter" "$BT" reset hci9
 UC="$BIN_DIR/ula-usb-ctl"
 assert_exit 2 "ula-usb-ctl needs an action" "$UC"
 assert_exit 2 "ula-usb-ctl: a path is not a device" "$UC" reset ../../block/sda

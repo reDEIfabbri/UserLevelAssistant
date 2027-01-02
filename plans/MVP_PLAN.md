@@ -5,7 +5,7 @@
 > - **Phase 1 POC Plan**: [plans/POC_PLAN.md](POC_PLAN.md)
 > - **Per-Binary Spec Suite**: [plans/specs/README.md](specs/README.md)
 > - **Last Updated**: `2026-12-29`
-> - **Status**: Milestones 1 and 2 done. Milestone 3: 13 of 15 helpers done (`ula-smart-diag`, `ula-fs-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-crash-irq-diag`, `ula-power-thermal`, `ula-usb-ctl`, `ula-kmod`, `ula-mount-ctl`, `ula-input-diag`, `ula-gpu-diag`, `ula-rt-test`, `ula-time-ctl`). Milestone 4: not started. Milestone 5: `ula doctor` done
+> - **Status**: Milestones 1 and 2 done. Milestone 3: 14 of 15 helpers done (`ula-smart-diag`, `ula-fs-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-crash-irq-diag`, `ula-power-thermal`, `ula-usb-ctl`, `ula-bt-ctl`, `ula-kmod`, `ula-mount-ctl`, `ula-input-diag`, `ula-gpu-diag`, `ula-rt-test`, `ula-time-ctl`). Milestone 4: not started. Milestone 5: `ula doctor` done
 
 ---
 
@@ -114,7 +114,7 @@ UserLevelAssistant/
 
 ### Milestone 3 — Remaining 15 Domain Helpers: 13 Tier B + 2 Tier C (Kernel, Hardware, Storage, BT, Input, RT)
 - **Scope**:
-  - **Batch 3A (Kernel, Board & BT — 8 helpers)**: `ula-crash-irq-diag` (**done**), `ula-proc-diag` (**done**), `ula-dmi-acpi` (**done**), `ula-usb-ctl` (**done**), `ula-power-thermal` (**done**), `ula-gpu-diag` (**done**), `ula-kmod` (**done**; Tier C, always asks), `ula-bt-ctl`.
+  - **Batch 3A (Kernel, Board & BT — 8 helpers)**: `ula-crash-irq-diag` (**done**), `ula-proc-diag` (**done**), `ula-dmi-acpi` (**done**), `ula-usb-ctl` (**done**), `ula-power-thermal` (**done**), `ula-gpu-diag` (**done**), `ula-kmod` (**done**; Tier C, always asks), `ula-bt-ctl` (**done**).
   - **Batch 3B (Storage, Mount, Input, Sound/Camera & Clock — 7 helpers)**: `ula-smart-diag` (**done**), `ula-fs-diag` (**done**), `ula-mount-ctl` (**done**; Tier C, broker allowlist), `ula-input-diag` (**done**), `ula-rt-test` (**done**), `ula-time-ctl` (**done**), `ula-av-diag`.
   - Wire Landlock + `seccomp-bpf` confinement, `setcap`/`setgid` + ACL rules in `scripts/install.sh`, `cmd/ulad` + `cmd/ula-worker` allowlists, and `internal/context/prompt.go` tool schemas.
 - **Verification**:

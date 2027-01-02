@@ -101,6 +101,7 @@ var table = []Helper{
 	{Name: "ula-crash-irq-diag", Tier: B, Area: kernel, Title: "Kernel crashes, memory errors and interrupt storms", Caps: "cap_dac_read_search=p"},
 	{Name: "ula-power-thermal", Tier: B, Area: board, Title: "Temperatures, throttling and battery; governor, turbo and ASPM until reboot", Caps: "cap_dac_override=p"},
 	{Name: "ula-usb-ctl", Tier: B, Area: board, Title: "USB: reset, autosuspend and driver rebind", Caps: "cap_dac_override=p"},
+	{Name: "ula-bt-ctl", Tier: B, Area: board, Title: "Bluetooth: adapter state, restart, power and nearby devices", Caps: "cap_net_admin=p"},
 	{Name: "ula-rt-test", Tier: B, Area: input, Title: "How late real-time threads wake up; nice and ioprio", Caps: "cap_sys_nice=p"},
 	{Name: "ula-time-ctl", Tier: B, Area: input, Title: "Clock status; sets a clock that is behind forward to a trusted time", Caps: "cap_sys_time=p"},
 	{Name: "ula-gpu-diag", Tier: B, Area: board, Title: "Graphics cards, monitors and stuck rings, never the screen", Caps: "cap_dac_read_search=p"},
