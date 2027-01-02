@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -114,5 +116,33 @@ func TestConnectArgv(t *testing.T) {
 		if strings.Contains(argv, bad) {
 			t.Errorf("%q is visible to the app", bad)
 		}
+	}
+}
+
+func TestTermsNotice(t *testing.T) {
+	app := connectApps["claude"]
+	marker := filepath.Join(t.TempDir(), "ula", "connect-notice-claude")
+	show := func(ask bool, in string) (string, bool) {
+		var out bytes.Buffer
+		ok := showTerms(app, marker, ask, strings.NewReader(in), &out)
+		return out.String(), ok
+	}
+	if out, ok := show(true, ""); ok || !strings.Contains(out, "consumer-terms") || !strings.Contains(out, "commercial-terms") {
+		t.Errorf("closed input must not count as a confirmation: %v %q", ok, out)
+	}
+	if out, ok := show(false, ""); !ok || out == "" {
+		t.Errorf("without a terminal: %v %q", ok, out)
+	}
+	if out, ok := show(true, "\n"); !ok || out == "" {
+		t.Errorf("first start: %v %q", ok, out)
+	}
+	if out, ok := show(true, ""); !ok || out != "" {
+		t.Errorf("shown again after it was confirmed: %v %q", ok, out)
+	}
+	if err := os.WriteFile(marker, []byte("an older notice"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := show(true, "\n"); out == "" {
+		t.Error("a changed notice must be shown again")
 	}
 }

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,16 +28,28 @@ type connectApp struct {
 	title string
 	bin   string
 	args  []string
+	terms string // shown before the first start
 }
+
+// Users agree with the provider, not with ULA: this only says what applies.
+const claudeTerms = `Claude Code is made by Anthropic and is not part of ULA. You sign in with your
+own account, and Anthropic's terms for that account apply:
+
+  Pro or Max                    https://www.anthropic.com/legal/consumer-terms
+  Team, Enterprise or API key   https://www.anthropic.com/legal/commercial-terms
+
+What you type and what ULA finds on this computer goes to Anthropic.
+ULA does not read or store your login.
+`
 
 // Only apps whose provider permits this way of use, unmodified and with all of
 // their own login methods (ula_connect.md section 2).
 var connectApps = map[string]connectApp{
 	// --tools "" switches the app's own shell and file tools off. They would
 	// only see the closed-off area and confuse the answer.
-	"claude": {"Claude Code", "claude", []string{"--strict-mcp-config", "--mcp-config=" + mcpServers, "--tools=", "--allowedTools=mcp__ula"}},
+	"claude": {"Claude Code", "claude", []string{"--strict-mcp-config", "--mcp-config=" + mcpServers, "--tools=", "--allowedTools=mcp__ula"}, claudeTerms},
 	// Not an AI app: for installing one, and to look at the closed-off area.
-	"shell": {"a shell", "bash", []string{"--noprofile", "--norc"}},
+	"shell": {"a shell", "bash", []string{"--noprofile", "--norc"}, ""},
 }
 
 // connectRules is the firewall table of ula-app.
@@ -102,6 +116,31 @@ func connectArgv(app connectApp, term string, extra []string) []string {
 	return append(append(argv, app.args...), extra...)
 }
 
+// showTerms shows an app's notice until it was confirmed once by this user. It
+// returns false if the user did not confirm.
+func showTerms(app connectApp, marker string, ask bool, in io.Reader, out io.Writer) bool {
+	if app.terms == "" {
+		return true
+	}
+	// The text is compared, so that a changed notice is shown again.
+	if seen, err := os.ReadFile(marker); err == nil && string(seen) == app.terms {
+		return true
+	}
+	fmt.Fprintf(out, "\n%s\n", app.terms)
+	if !ask {
+		return true
+	}
+	fmt.Fprint(out, "Press Enter to continue, or Ctrl+C to stop. ")
+	if _, err := bufio.NewReader(in).ReadString('\n'); err != nil {
+		return false
+	}
+	// If this cannot be saved, the notice only appears again.
+	if os.MkdirAll(filepath.Dir(marker), 0o700) == nil {
+		_ = os.WriteFile(marker, []byte(app.terms), 0o600)
+	}
+	return true
+}
+
 func cmdConnect(rest []string, show bool) {
 	names := make([]string, 0, len(connectApps))
 	for n := range connectApps {
@@ -136,6 +175,18 @@ func cmdConnect(rest []string, show bool) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ula connect: needs systemd (systemd-run was not found)")
 		os.Exit(1)
+	}
+	if dir, err := os.UserConfigDir(); app.terms != "" {
+		marker := ""
+		if err == nil {
+			marker = filepath.Join(dir, "ula", "connect-notice-"+rest[0])
+		}
+		st, err := os.Stdin.Stat()
+		ask := err == nil && st.Mode()&os.ModeCharDevice != 0
+		if !showTerms(app, marker, ask, os.Stdin, os.Stderr) {
+			fmt.Fprintln(os.Stderr, "\nula connect: not started")
+			os.Exit(1)
+		}
 	}
 	if err := syscall.Exec(bin, argv, os.Environ()); err != nil {
 		fmt.Fprintf(os.Stderr, "ula connect: %v\n", err)

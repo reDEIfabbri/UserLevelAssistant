@@ -118,7 +118,7 @@ Global options and a command's own options may appear anywhere on the command li
 ### AI apps
 
 **connect** \[**\-\-show**\] *app* \[**\-\-** *options*...\]
-:   Preview. Start the official app of an AI provider so that it can look at this computer through the read-only helpers. *app* is **claude** (Claude Code) or **shell** (a shell in the same closed-off area, for installing an app). The app runs as the user **ula-app**, without access to other files, the local network or approvals. **systemd-run**(1) asks for an administrator's password. Needs **enabled = true** in the **[connect]** section of **ula-config**(5). **\-\-show** prints the command instead of running it. *options* go to the app.
+:   Preview. Start the official app of an AI provider so that it can look at this computer through the read-only helpers. *app* is **claude** (Claude Code) or **shell** (a shell in the same closed-off area, for installing an app). The app runs as the user **ula-app**, without access to other files, the local network or approvals. **systemd-run**(1) asks for an administrator's password. Needs **enabled = true** in the **[connect]** section of **ula-config**(5). Before the first start, it names the provider's terms that apply to your account and waits for Enter. **\-\-show** prints the command instead of running it. *options* go to the app.
 
 **mcp**
 :   The MCP server on standard input and output that **connect** gives to the app. Not for use by hand.

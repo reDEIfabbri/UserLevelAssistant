@@ -33,6 +33,8 @@ Ruled out:
 - **A browser that reads the answers of a chat page.** OpenAI forbids automatic extraction of output, and Anthropic forbids access by bots without an API key.
 - **Gemini Gems.** They have no interface for programs.
 
+**Who accepts what:** the publisher of ULA accepts the Commercial Terms. A user agrees with Anthropic only, for their own account: the Consumer Terms with Pro or Max, the Commercial Terms with Team, Enterprise or an API key. `ula connect claude` says so once before the first start, and waits for Enter. Anthropic's page does not say whether a free program that only starts a Claude Code installed by the user is "running Claude Code in your products"; we act as if it were.
+
 So ULA never sees, stores or renews a login, never changes the app, and does not ship it. The user gets the app from its provider.
 
 ## 3. A user of its own: `ula-app`
@@ -113,12 +115,13 @@ Both should come from one build with one switch, so that fixes reach both. To so
 - The browser of the image blocks other websites, so the user signs in to the app with a phone or another computer.
 - Nothing is kept after a restart, the login included.
 
-## 9. Decisions for the operator
+## 9. Decisions of the operator (2027-01-02)
 
-1. **The new user `ula-app`** and its firewall rules, as in section 3.
-2. **Anthropic's Commercial Terms**: whoever publishes ULA with this feature must accept them first.
-3. **Read-only first**, and changes with approval as a task of its own.
-4. **Two editions** of the rescue image, from one build.
+1. **The new user `ula-app`** and its firewall rules, as in section 3: yes.
+2. **Anthropic's Commercial Terms**: read and accepted for publishing ULA with this feature.
+3. **Two editions** of the rescue image, from one build: yes, see [rescue_editions.md](rescue_editions.md).
+
+Still open: changes with approval, as a task of its own. Until then it is read-only.
 
 ## 10. Verification
 

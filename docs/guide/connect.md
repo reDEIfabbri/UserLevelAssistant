@@ -5,6 +5,9 @@ With ULA Connect, the official app of an AI provider looks at your computer thro
 !!! warning "What the AI provider sees"
     What you type and what ULA finds (logs, processes, hardware, network names) goes to the provider of the app. ULA removes known secrets from its findings, but not from what you type.
 
+!!! note "Whose terms apply"
+    Claude Code is made by Anthropic and is not part of ULA. You sign in with your own account, under [Anthropic's Consumer Terms](https://www.anthropic.com/legal/consumer-terms) for Pro and Max, or the [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) for Team, Enterprise and API keys. ULA shows this before the first start. It does not read or store your login.
+
 ## Turn it on
 
 In `/etc/ula/config.toml`, as root:
