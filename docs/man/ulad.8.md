@@ -154,6 +154,9 @@ Besides the variables listed under **OPTIONS**:
 */var/lib/ula/backend.json*
 :   The AI model chosen with **ula pref set backend** or in the Web UI, with its address, but never a key. Where the choice used **\-\-llm-url** or **\-\-llm-model**, their current value counts. If the choice cannot be used any more, for example because **strict_local_llm** was turned on, tasks fail with the reason until you choose again; **ulad** does not use another backend instead. Delete the file and restart **ulad** to go back to **\-\-backend**.
 
+*/var/lib/ula/prompt-history/*
+:   What was sent to the AI model and its answers, if **[history]** in **ula-config**(5) turns this on (folder mode 0700, owner **ulad**).
+
 */var/lib/ula/prefs.json*
 :   Preferences set with **ula pref set**.
 

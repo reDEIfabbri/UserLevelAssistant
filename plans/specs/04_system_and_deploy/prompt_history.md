@@ -1,6 +1,6 @@
 # System Specification: Prompt History
 
-> **Scope**: An optional, complete record of what `ulad` sent to an AI model and what came back, for audits. **Status (T64):** agreed with the operator on 2027-01-02, not built yet.
+> **Scope**: An optional, complete record of what `ulad` sent to an AI model and what came back, for audits. **Status (T64):** built as agreed with the operator on 2027-01-02.
 
 ---
 
@@ -24,7 +24,7 @@ keep_days = 30
 max_mb = 256
 ```
 
-- An invalid value stops `ulad` at the start, as for `ask_unlisted`. A typo must not silently turn an audit record off.
+- An invalid value or an unknown key in this section stops `ulad` at the start, as for `ask_unlisted`. A typo must not silently turn an audit record off.
 - There is no `ula pref` for it: an operator without root cannot turn off a record that an administrator wants.
 - `ula status` and the journal say at the start whether the history is on.
 
@@ -34,12 +34,13 @@ One file per task, one JSON object per line. Each attempt has two entries: `requ
 
 | Field | Entry | Content |
 | :--- | :--- | :--- |
-| `v`, `ts`, `task_id`, `step` | both | Version 1, time (UTC), and the same step number as in `audit.jsonl` |
-| `attempt` | both | Counts the attempts of the task; joins the two entries. A second model after a failure is an attempt of its own |
-| `backend`, `model`, `host` | `request` | For example `http_api`, the model name and `openrouter.ai`. For `cli_bridge`: the name of the program instead of a host |
+| `v`, `ts`, `type`, `task_id`, `step` | both | Version 1, time (UTC), `request` or `answer`, and the same step number as in `audit.jsonl` |
+| `attempt` | both | Counts the attempts of the task; joins the two entries. A second model after a failure is an attempt of its own; a repeat with a renewed login token is not |
+| `backend`, `model`, `host` | `request` | For example `http_api`, the model name and `openrouter.ai`. For `cli_bridge`: `program`, the name of the program, instead of `model` and `host` |
 | `messages` | `request` | Exactly the messages that were sent, after the secret filter |
 | `status`, `duration_ms` | `answer` | HTTP status or exit code, and the time it took |
-| `text` | `answer` | The raw text of the model, after the secret filter, also if it was not usable. At most 1 MiB, which is the limit for an answer |
+| `host` | `answer` | Only if a redirect led to another host, which then received the messages too |
+| `text` | `answer` | The raw text of the model, after the secret filter, also if it was not usable. At most 1 MiB, which is the limit for an answer; `cut` marks a shortened one |
 | `error` | `answer` | Why there is no usable answer |
 
 **Never recorded:** API keys, login tokens, request headers, the query part of an address, and the environment or arguments of a CLI program. The `demo` backend sends nothing, so it leaves no entries.
@@ -73,7 +74,7 @@ There is no command to delete entries: `ulad` deletes them by age and size, and 
 
 ## 6. Failures
 
-- **If an entry cannot be written** (disk full, wrong permissions), nothing is sent and the task fails with the reason. A record with silent gaps is useless for an audit. Without the history, tasks run as now.
+- **If an entry cannot be written** (disk full, wrong permissions), nothing is sent, no other model is tried, and the task fails with the reason. If the answer cannot be written, the task fails as well, before the answer is used. A record with silent gaps is useless for an audit. Without the history, tasks run as now.
 - A broken last line, after a power cut, is skipped when reading and reported.
 - The file is synced to the disk after each `request` entry.
 

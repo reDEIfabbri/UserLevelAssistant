@@ -54,3 +54,13 @@ allow_plain_http = true
 max_bytes = 536870912
 # Must match 90-ula-egress.nft and ula-tierc-broker.service --fetch-proxy.
 proxy_listen = "127.0.0.1:3142"
+
+[history]
+# true keeps the complete prompts and answers of the AI model, for audits. Known
+# secrets are removed. Only operators can read them, with `ula prompts TASK-ID`.
+# If they cannot be written, tasks fail.
+prompts = false
+# Delete the history of a task this many days after its last entry (1 to 3650).
+keep_days = 30
+# Above this size in total, delete the oldest tasks first (1 to 10240).
+max_mb = 256

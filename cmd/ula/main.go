@@ -40,7 +40,8 @@ func main() {
 		"fetch-log": {"n": true},
 		"approve":   {"deny": false, "reason": true},
 		"rollback":  {},
-		"export":    {"out": true},
+		"export":    {"out": true, "with-prompts": false},
+		"prompts":   {},
 		"pref":      {},
 		"token":     {},
 		"doctor":    {"v": false, "verbose": false},
@@ -82,7 +83,9 @@ func main() {
 	case "rollback":
 		cmdRollback(client, rest, jsonOut)
 	case "export":
-		cmdExport(client, rest, pa.flags["out"], jsonOut)
+		cmdExport(client, rest, pa.flags["out"], pa.has("with-prompts"), jsonOut)
+	case "prompts":
+		cmdPrompts(client, rest, jsonOut)
 	case "pref":
 		cmdPref(client, rest, jsonOut)
 	case "secret":
@@ -111,7 +114,10 @@ Commands:
                                      Approve or deny a pending action; with a
                                      reason the assistant makes another plan
   rollback <task-id>                 Roll back patched /etc files via pre-task snapshot
-  export <task-id> [--out file|-]    Save sanitized support bundle (default ./<id>-bundle.tar.gz)
+  export <task-id> [--out file|-] [--with-prompts]
+                                     Save sanitized support bundle (default ./<id>-bundle.tar.gz)
+  prompts <task-id>                  Show what was sent to the AI model and its
+                                     answers, if [history] prompts is on
   pref (list | set <k> <v>)          Inspect or update daemon preferences
   doctor [-v]                        Check the installation (use sudo for all checks)
   token                              Print Web UI operator token from ulad
@@ -146,6 +152,7 @@ type statusResp struct {
 	PID     int                  `json:"pid"`
 	Backend string               `json:"backend"`
 	WebAddr string               `json:"web_addr"`
+	History bool                 `json:"prompt_history"`
 	Tasks   []webui.TaskSnapshot `json:"tasks"`
 	Facts   map[string]string    `json:"facts"`
 }
@@ -208,7 +215,11 @@ func cmdStatus(client *http.Client, args []string, jsonOut bool) {
 		fmt.Println(string(raw))
 		return
 	}
-	fmt.Printf("ULAD pid=%d backend=%s web=http://%s tasks=%d\n", st.PID, st.Backend, st.WebAddr, len(st.Tasks))
+	hist := "off"
+	if st.History {
+		hist = "on"
+	}
+	fmt.Printf("ULAD pid=%d backend=%s web=http://%s tasks=%d prompt_history=%s\n", st.PID, st.Backend, st.WebAddr, len(st.Tasks), hist)
 	for _, t := range st.Tasks {
 		printTaskLine(t)
 	}
@@ -339,16 +350,20 @@ func cmdApprove(client *http.Client, rem []string, deny bool, reason string, jso
 // cmdExport downloads a task's sanitized bundle and writes it here, as the
 // operator: to --out, to ./<task-id>-bundle.tar.gz by default, or to standard
 // output with --out -. Existing files are never overwritten.
-func cmdExport(client *http.Client, args []string, outPath string, jsonOut bool) {
+func cmdExport(client *http.Client, args []string, outPath string, withPrompts, jsonOut bool) {
 	if len(args) != 1 {
-		usagef("usage: ula export <task-id> [--out <path.tar.gz> | --out -]")
+		usagef("usage: ula export <task-id> [--out <path.tar.gz> | --out -] [--with-prompts]")
 	}
 	taskID := args[0]
 	if outPath == "" {
 		outPath = filepath.Base(taskID) + "-bundle.tar.gz"
 	}
 
-	resp, err := client.Get("http://unix/v1/export?task_id=" + url.QueryEscape(taskID))
+	query := "task_id=" + url.QueryEscape(taskID)
+	if withPrompts {
+		query += "&prompts=1"
+	}
+	resp, err := client.Get("http://unix/v1/export?" + query)
 	if err != nil {
 		connFatal(err)
 	}
@@ -358,6 +373,9 @@ func cmdExport(client *http.Client, args []string, outPath string, jsonOut bool)
 		httpFatal(resp.StatusCode, msg)
 	}
 
+	if resp.Header.Get(webui.PromptsLeftOutHeader) != "" {
+		fmt.Fprintln(os.Stderr, "The bundle does not contain the prompt history of this task. Add it with --with-prompts.")
+	}
 	if outPath == "-" {
 		if _, err := io.Copy(os.Stdout, resp.Body); err != nil {
 			fatalf("write bundle: %v", err)

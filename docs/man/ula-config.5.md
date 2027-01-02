@@ -100,6 +100,21 @@ Both follow the rules below. Only GET and HEAD requests are allowed, plus CONNEC
 
 An invalid **[fetch]** section stops **ulad** from starting, so a typo cannot silently open downloads.
 
+## [history]
+
+An optional record of everything that was sent to the AI model, and of its complete answers, for audits. Show it with **ula prompts**. Known secrets are removed, but a password that is neither in the vault nor in a known format stays in it.
+
+**prompts** = *bool*
+:   **true** turns the record on. If an entry cannot be written, for example because the disk is full, nothing is sent and the task fails. Default **false**. The **demo** backend sends nothing, so it leaves no record.
+
+**keep_days** = *n*
+:   Delete the record of a task this many days after its last entry, from 1 to 3650. Default **30**.
+
+**max_mb** = *n*
+:   If all records together are larger than this, delete the oldest first, from 1 to 10240. Default **256**.
+
+**ulad** cleans up when it starts and once a day, also while **prompts** is **false**. It never deletes the record of an unfinished task. An invalid value or an unknown key in this section stops **ulad** from starting, so a typo cannot silently turn the record off.
+
 ## UNUSED KEYS
 
 **ulad** logs a warning for every key it does not use, naming the line, for example:
@@ -142,6 +157,9 @@ allowed_hosts = ["github.com", "release-assets.githubusercontent.com"]
 
 */var/lib/ula/docs-offline/*
 :   Documentation pages fetched for **ula-doc wiki**. May be deleted at any time.
+
+*/var/lib/ula/prompt-history/*
+:   The record of **[history]**, one file per task. Only **ulad** and root can open it.
 
 */var/lib/ula/prefs.json*
 :   Preferences that override **approval_policy**. The chosen backend is in *backend.json*; see **ulad**(8).

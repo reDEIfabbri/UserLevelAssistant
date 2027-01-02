@@ -165,6 +165,35 @@ It must be a loopback address and must match the
 .PP
 An invalid \f[B][fetch]\f[R] section stops \f[B]ulad\f[R] from starting,
 so a typo cannot silently open downloads.
+.SH [history]
+An optional record of everything that was sent to the AI model, and of
+its complete answers, for audits.
+Show it with \f[B]ula prompts\f[R].
+Known secrets are removed, but a password that is neither in the vault
+nor in a known format stays in it.
+.TP
+\f[B]prompts\f[R] = \f[I]bool\f[R]
+\f[B]true\f[R] turns the record on.
+If an entry cannot be written, for example because the disk is full,
+nothing is sent and the task fails.
+Default \f[B]false\f[R].
+The \f[B]demo\f[R] backend sends nothing, so it leaves no record.
+.TP
+\f[B]keep_days\f[R] = \f[I]n\f[R]
+Delete the record of a task this many days after its last entry, from 1
+to 3650.
+Default \f[B]30\f[R].
+.TP
+\f[B]max_mb\f[R] = \f[I]n\f[R]
+If all records together are larger than this, delete the oldest first,
+from 1 to 10240.
+Default \f[B]256\f[R].
+.PP
+\f[B]ulad\f[R] cleans up when it starts and once a day, also while
+\f[B]prompts\f[R] is \f[B]false\f[R].
+It never deletes the record of an unfinished task.
+An invalid value or an unknown key in this section stops \f[B]ulad\f[R]
+from starting, so a typo cannot silently turn the record off.
 .SH UNUSED KEYS
 \f[B]ulad\f[R] logs a warning for every key it does not use, naming the
 line, for example:
@@ -219,6 +248,10 @@ This file.
 \f[I]/var/lib/ula/docs\-offline/\f[R]
 Documentation pages fetched for \f[B]ula\-doc wiki\f[R].
 May be deleted at any time.
+.TP
+\f[I]/var/lib/ula/prompt\-history/\f[R]
+The record of \f[B][history]\f[R], one file per task.
+Only \f[B]ulad\f[R] and root can open it.
 .TP
 \f[I]/var/lib/ula/prefs.json\f[R]
 Preferences that override \f[B]approval_policy\f[R].

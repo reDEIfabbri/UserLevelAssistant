@@ -188,6 +188,7 @@ The specs of `ula-see` and `ula-gui` say which of their functions are built.
 
 Each task has a directory `/var/log/ula/tasks/<task-id>/`. Only `ulad` writes there, after scrubbing; `ula` can read it but not change it, so the AI cannot forge its own record. Other local users have no access.
 
+- The prompt history is not here but in `/var/lib/ula/prompt-history/`, which `ula` cannot read: old prompts must not reach the AI again. It is off by default; see [its spec](plans/specs/04_system_and_deploy/prompt_history.md).
 - `audit.jsonl` and `session.log`: every decision, command, result and display action. Read them with `ula logs`, also without a desktop.
 - `terminal.cast`: the terminal output with its timing (asciinema).
 - `reproduce.sh` and `patches/`: the changes that succeeded, for replay without the AI (`ula export`). Previews and refused actions are left out. Inputs are checked against the SHA-256 that was approved; a missing or different file stops the replay. Keys are generated anew, never copied. [How to replay](docs/guide/approvals-and-rollback.md#replaying-a-task-on-another-machine).
