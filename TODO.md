@@ -86,4 +86,4 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T74 | open | - | daemon | - | - | `ula-etc-patch` with a relative `--template` that does not exist gets a made-up Wi-Fi file (`prepareHelperArgs`, for the demo planner) with every model: look in the workspace too, and make one up only for the demo backend |
 | T75 | open | - | daemon | - | - | An answer without a tool ends the task as `POLICY_DENY: disallowed tool ""`. Nemotron sends `{"thought":…},{"tool":…}` as two objects and `ParseDecision` takes the first (evaluation run 53221166636, 2 of 4 tasks): prefer the object with a tool, and ask again when there is none |
 | T76 | open | - | tests | - | T72 | Evaluation with real models, second part: remaining scenarios, average of 7 runs, Docker sandbox; wait longer after HTTP 429 (Gemma was never evaluated in the first run); do not count an answer without a tool as valid |
-| T77 | doing | desk 2027-01-02 | dashboard | - | - | Pin ula-dashboard `aa18578` (D18: no retired models) |
+| T77 | review | desk 2027-01-02 | dashboard | - | - | Pin ula-dashboard `aa18578` (D18: no retired models) |
