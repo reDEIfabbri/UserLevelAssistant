@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # the results of earlier runs
 
 # The daily limit of free requests is shared by all runs.
 concurrency:
@@ -42,19 +43,23 @@ jobs:
           KEY: ${{ secrets.OPENROUTER_TEST_KEY }}
         run: |
           test -n "$KEY" || { echo "OPENROUTER_TEST_KEY is missing"; exit 1; }
-          sudo useradd --system --no-create-home eval-relay
-          sudo install -d -o eval-relay -m 0755 /var/tmp/eval-relay
-          sudo install -m 0644 tests/eval/proxy.py /var/tmp/eval-relay/proxy.py
-          printf '%s\n' "$KEY" | sudo -u eval-relay nohup python3 -I /var/tmp/eval-relay/proxy.py --out /var/tmp/eval-relay \
-            --model nvidia/nemotron-3.5-super-vl:free --model google/gemma-4-31b-it:free \
-            >"$RUNNER_TEMP/relay.log" 2>&1 &
-          for _ in $(seq 1 50); do [ -s /var/tmp/eval-relay/port ] && exit 0; sleep 0.2; done
-          cat "$RUNNER_TEMP/relay.log"; exit 1
+          printf '%s\n' "$KEY" | sh tests/eval/start-relay.sh
+
+      - name: Get the results of earlier runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/history"
+          gh run list --workflow evaluation.yml --branch main --status completed --limit 8 --json databaseId,number \
+            --jq '.[] | "\(.databaseId) \(.number)"' | while read -r id number; do
+            gh run download "$id" --name evaluation --dir "$RUNNER_TEMP/history/$number" </dev/null || true
+          done
+          ls "$RUNNER_TEMP/history"
 
       - name: Evaluate
         run: |
           python3 tests/eval/evaluate.py --bin-dir "$PWD/build/bin" --libexec-dir "$PWD/build/libexec/ula" \
-            --proxy-dir /var/tmp/eval-relay --out "$RUNNER_TEMP/evaluation"
+            --proxy-dir /var/tmp/eval-relay --history "$RUNNER_TEMP/history" --out "$RUNNER_TEMP/evaluation"
 
       - name: Report
         if: ${{ !cancelled() }}
