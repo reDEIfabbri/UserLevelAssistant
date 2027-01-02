@@ -72,7 +72,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T60 | done | desk 0f34c7b | core | - | - | Extend the secret patterns in `internal/dlp`: private key blocks of every kind and API keys with a well-known prefix |
 | T61 | open | - | packaging | operator | - | pacman: also allow the hosts of mirror lists that `pacman.conf` includes from other files (EndeavourOS, CachyOS); widens the egress rules, so the operator decides |
 | T62 | done | desk 4152cc5 | packaging | vm | T30 | Rescue image: optional profile built into the image (network, AI provider, ULA settings, keyboard), encrypted with a passphrase; unencrypted only on request. Operator decided 2027-01-01; the pull request waits for the operator |
-| T63 | doing | laptop 2027-01-02 | packaging | vm | T62 | Rescue image: export the settings of a running system to an encrypted profile, and import one |
+| T63 | review | laptop 2027-01-02 | packaging | vm | T62 | Rescue image: export the settings of a running system to an encrypted profile, and import one |
 | T64 | review | desk 2027-01-02 | daemon | - | - | Optional prompt history for audits: keep the complete scrubbed prompts and model answers of each task, off by default, with a retention time; include them in `ula export`. Spec first |
 | T65 | open | - | packaging | vm | T30 | Rescue image: optional dashboard on the computer itself (a browser without a desktop, started by the operator). Measure size and memory first |
 | T66 | done | desk 329ba30 | daemon | - | - | `ulad` renews OAuth access tokens with the stored refresh token: `RefreshAccessToken` is never called, so an `ula auth login` session ends when its first token expires |
