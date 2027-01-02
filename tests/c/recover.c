@@ -141,7 +141,7 @@ int main(int argc, char **argv) {
     /* The lock is free only after the tool is gone, also if the supervisor dies. */
     snprintf(cmd, sizeof(cmd), "while :; do echo x >> %s/grow2; done", job.dir);
     snprintf(path, sizeof(path), "%s/grow2", job.dir);
-    while (waitpid(-1, NULL, WNOHANG) > 0) { /* only the next supervisor is left */
+    while (waitpid(-1, NULL, 0) > 0) { /* wait for the earlier supervisors, so that only the next one is left */
     }
     expect("another long run", start(cmd, NULL, 1) == ULA_EXIT_ERR && still_writes(path));
     pid_t sup = 0;
