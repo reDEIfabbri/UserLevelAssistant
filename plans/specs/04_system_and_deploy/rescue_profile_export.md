@@ -1,6 +1,6 @@
 # System Specification: Export and Import of Rescue Profiles
 
-> **Status**: proposal (T63), not built. §7 lists the decisions for the operator.
+> **Status**: approved by the operator on 2027-01-02 (§7), not built yet (T63).
 > **Scope**: make the profile of a [rescue image](deployment_targets.md#22-profiles) from a running system, and load one without building a new image. The [format](../../../docs/getting-started/rescue-image.md#prepare-it-for-your-own-place) stays the one of T62.
 
 ## 1. Commands
@@ -123,9 +123,9 @@ What this does change: until now, no ULA command gave a secret out of the vault.
 
 **In the VM:** export from an installed system, build an image from the file, import the same file into an image without a profile with `boot-test.py`, a wrong passphrase, a damaged file, and a real connection with a certificate.
 
-## 7. Decisions for the operator
+## 7. Decisions of the operator
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 | :--- | :--- | :--- |
 | 1 | May a root command write vault secrets and network passwords into an encrypted file? | Yes: only on a terminal, with a preview, and never without encryption |
 | 2 | What goes in? | Always: basic settings, `config.toml` and the model. Secrets, networks and certificate authorities: chosen by the operator from a numbered list (§2.1; the list for secrets is the operator's wish of 2027-01-02) |
