@@ -42,7 +42,7 @@ Shared by all development sessions. The board that counts is this file on `origi
 | T30 | done | desk 2863696 | packaging | vm | T28 T29 | Bootable rescue images |
 | T31 | done | desk db34881 | dashboard | - | - | Text field for the denial reason (`reason` in `POST /api/approve`, feature `deny_reason`): post the contract in the ula-dashboard `docs/SYNC_PLAN.md` |
 | T32 | done | desk 4c1a5ed | docs | - | - | Shorter `ARCHITECTURE.md`; it repeats the specs |
-| T33 | review | laptop 2027-01-02 | docs | - | - | Replace Material for MkDocs before its end of life (2027-05-05), e.g. with Zensical |
+| T33 | done | laptop acd6c8c | docs | - | - | Replace Material for MkDocs before its end of life (2027-05-05), e.g. with Zensical |
 | T34 | open | - | bsd | - | - | Capsicum and `pledge` / `unveil` in `helpers/common/ula_sandbox.c`, so that helpers compile outside Linux |
 | T35 | open | - | bsd | bsd-vm | T34 | `internal/pal/`, `doas`, `pf` and `rc.d` for FreeBSD and OpenBSD (`MVP_PLAN.md` Milestone 4) |
 | T36 | open | - | windows | windows-vm | T35 | IPC with caller checks, and a test of the screen options (`CROSS_PLATFORM_PLAN.md`) |
