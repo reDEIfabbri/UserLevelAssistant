@@ -124,3 +124,4 @@ Every compiled helper in `/usr/local/libexec/ula/` (and platform PAL equivalents
 | Export and Import of Rescue Profiles | A running system's settings as an encrypted profile for the rescue image | [rescue_profile_export.md](04_system_and_deploy/rescue_profile_export.md) |
 | Evaluation with Real Models | Nightly run against free OpenRouter models: rules of ULA pass or fail, the work of the model is scored | [model_evaluation.md](04_system_and_deploy/model_evaluation.md) |
 | Prompt History | Optional record of complete prompts and answers for audits: off by default, secrets removed, deleted by age | [prompt_history.md](04_system_and_deploy/prompt_history.md) |
+| Using an AI Subscription | Proposal: what OpenAI, Google and Anthropic allow, and a login with ChatGPT and OpenRouter | [subscription_logins.md](04_system_and_deploy/subscription_logins.md) |
