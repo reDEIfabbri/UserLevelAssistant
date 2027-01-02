@@ -41,6 +41,7 @@ TIER_B_BINS := \
 	$(BUILD_DIR)/ula-power-thermal \
 	$(BUILD_DIR)/ula-usb-ctl \
 	$(BUILD_DIR)/ula-bt-ctl \
+	$(BUILD_DIR)/ula-av-diag \
 	$(BUILD_DIR)/ula-input-diag \
 	$(BUILD_DIR)/ula-gpu-diag \
 	$(BUILD_DIR)/ula-rt-test \

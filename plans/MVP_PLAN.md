@@ -5,7 +5,7 @@
 > - **Phase 1 POC Plan**: [plans/POC_PLAN.md](POC_PLAN.md)
 > - **Per-Binary Spec Suite**: [plans/specs/README.md](specs/README.md)
 > - **Last Updated**: `2026-12-29`
-> - **Status**: Milestones 1 and 2 done. Milestone 3: 14 of 15 helpers done (`ula-smart-diag`, `ula-fs-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-crash-irq-diag`, `ula-power-thermal`, `ula-usb-ctl`, `ula-bt-ctl`, `ula-kmod`, `ula-mount-ctl`, `ula-input-diag`, `ula-gpu-diag`, `ula-rt-test`, `ula-time-ctl`). Milestone 4: not started. Milestone 5: `ula doctor` done
+> - **Status**: Milestones 1 and 2 done. Milestone 3: 15 of 15 helpers done (`ula-smart-diag`, `ula-fs-diag`, `ula-proc-diag`, `ula-dmi-acpi`, `ula-crash-irq-diag`, `ula-power-thermal`, `ula-usb-ctl`, `ula-bt-ctl`, `ula-kmod`, `ula-mount-ctl`, `ula-input-diag`, `ula-gpu-diag`, `ula-rt-test`, `ula-time-ctl`, `ula-av-diag`). Milestone 4: not started. Milestone 5: `ula doctor` done
 
 ---
 
@@ -115,11 +115,11 @@ UserLevelAssistant/
 ### Milestone 3 — Remaining 15 Domain Helpers: 13 Tier B + 2 Tier C (Kernel, Hardware, Storage, BT, Input, RT)
 - **Scope**:
   - **Batch 3A (Kernel, Board & BT — 8 helpers)**: `ula-crash-irq-diag` (**done**), `ula-proc-diag` (**done**), `ula-dmi-acpi` (**done**), `ula-usb-ctl` (**done**), `ula-power-thermal` (**done**), `ula-gpu-diag` (**done**), `ula-kmod` (**done**; Tier C, always asks), `ula-bt-ctl` (**done**).
-  - **Batch 3B (Storage, Mount, Input, Sound/Camera & Clock — 7 helpers)**: `ula-smart-diag` (**done**), `ula-fs-diag` (**done**), `ula-mount-ctl` (**done**; Tier C, broker allowlist), `ula-input-diag` (**done**), `ula-rt-test` (**done**), `ula-time-ctl` (**done**), `ula-av-diag`.
+  - **Batch 3B (Storage, Mount, Input, Sound/Camera & Clock — 7 helpers)**: `ula-smart-diag` (**done**), `ula-fs-diag` (**done**), `ula-mount-ctl` (**done**; Tier C, broker allowlist), `ula-input-diag` (**done**), `ula-rt-test` (**done**), `ula-time-ctl` (**done**), `ula-av-diag` (**done**).
   - Wire Landlock + `seccomp-bpf` confinement, `setcap`/`setgid` + ACL rules in `scripts/install.sh`, `cmd/ulad` + `cmd/ula-worker` allowlists, and `internal/context/prompt.go` tool schemas.
 - **Verification**:
   - All UNIX C helpers compile cleanly with `-Wall -Wextra -Werror`.
-  - `tests/mvp_milestone3_tierb_test.sh` + expanded `tests/security_boundary_test.sh` validating every helper's negative security gates (no regular-file opens while `CAP_SYS_PTRACE` is effective in `ula-proc-diag`/`ula-sock-diag`, no read-type syscall and no `EVIOCGKEY`/`EVIOCGSW` in `ula-input-diag`, no PCM/camera capture in `ula-av-diag`, no HID/mounted-disk reset in `ula-usb-ctl`, no backward step in `ula-time-ctl`, `ro,nosuid,nodev,noexec` in `ula-mount-ctl`).
+  - `tests/security_boundary_test.sh` with the programs in `tests/c/`, validating every helper's negative security gates (no regular-file opens while `CAP_SYS_PTRACE` is effective in `ula-proc-diag`/`ula-sock-diag`, no read-type syscall and no `EVIOCGKEY`/`EVIOCGSW` in `ula-input-diag`, no PCM/camera capture in `ula-av-diag`, no HID/mounted-disk reset in `ula-usb-ctl`, no backward step in `ula-time-ctl`, `ro,nosuid,nodev,noexec` in `ula-mount-ctl`).
 - **Docs**: Update `ARCHITECTURE.md`, `PRIVILEGE_TIERS.md`, `PROMPT_AND_CONTEXT.md`, and `plans/specs/02_tier_b/*`.
 
 ### Milestone 4 — FreeBSD & OpenBSD PAL (`doas`, `pf`, `rc.d`, Capsicum/`pledge`+`unveil`)

@@ -46,7 +46,7 @@ assert_exit() {
 echo "=== 1. Binary Presence & Non-Empty Check ==="
 HELPERS=(
     ula-see ula-gui ula-launch ula-doc ula-slice ula-hw-probe ula-fs ula-pkg-verify ula-sec-audit ula-stress ula-aur
-    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-bt-ctl ula-input-diag ula-gpu-diag ula-rt-test ula-time-ctl ula-fw-diag ula-journal ula-svc ula-uinput
+    ula-dmesg ula-pci-diag ula-net-diag ula-net-ctl ula-sock-diag ula-smart-diag ula-fs-diag ula-proc-diag ula-dmi-acpi ula-crash-irq-diag ula-power-thermal ula-usb-ctl ula-bt-ctl ula-av-diag ula-input-diag ula-gpu-diag ula-rt-test ula-time-ctl ula-fw-diag ula-journal ula-svc ula-uinput
     ula-etc-snapshot ula-etc-patch ula-pkg-install ula-pkg-local ula-fw-install ula-cert-op ula-fsck ula-kmod ula-mount-ctl ula-recover
 )
 for h in "${HELPERS[@]}"; do
@@ -328,6 +328,13 @@ assert_exit 2 "ula-bt-ctl: on or off" "$BT" power hci9 maybe
 assert_exit 2 "ula-bt-ctl: 15 seconds at most" "$BT" scan hci9 --timeout 16
 assert_exit 4 "ula-bt-ctl: no such adapter" "$BT" info hci9
 assert_exit 4 "ula-bt-ctl resets no missing adapter" "$BT" reset hci9
+AV="$BIN_DIR/ula-av-diag"
+assert_exit 2 "ula-av-diag needs an action" "$AV"
+assert_exit 2 "ula-av-diag mixer needs a card" "$AV" mixer
+assert_exit 2 "ula-av-diag: a path is not a card" "$AV" mixer --card /dev/snd/pcmC0D0c
+assert_exit 2 "ula-av-diag: a card number has an end" "$AV" snd --card 32
+assert_exit 1 "ula-av-diag: no such card" "$AV" snd --card 31
+assert_exit 1 "ula-av-diag: no such camera" "$AV" cam --dev 63
 UC="$BIN_DIR/ula-usb-ctl"
 assert_exit 2 "ula-usb-ctl needs an action" "$UC"
 assert_exit 2 "ula-usb-ctl: a path is not a device" "$UC" reset ../../block/sda

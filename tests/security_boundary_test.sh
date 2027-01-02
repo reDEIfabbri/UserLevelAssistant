@@ -653,6 +653,14 @@ if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/
 else
     fail "ula-bt-ctl" "${BT_OUT:-could not compile tests/c/bt_ctl.c}"
 fi
+AV_BIN="$WORK_DIR/av_diag"
+mkdir -p "$WORK_DIR/av_sys"
+if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/av_diag.c" \
+        "$ROOT_DIR/helpers/common/ula_sandbox.c" -o "$AV_BIN" -lm -ldl && AV_OUT="$("$AV_BIN" "$WORK_DIR/av_sys" 2>&1)"; then
+    pass "ula-av-diag: no node that carries sound can be opened; recording, streaming and changing kill the process"
+else
+    fail "ula-av-diag" "${AV_OUT:-could not compile tests/c/av_diag.c}"
+fi
 ID_BIN="$WORK_DIR/input_diag"
 mkdir -p "$WORK_DIR/input_sys"
 if ${CC:-cc} ${ULA_TEST_CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -I"$ROOT_DIR/helpers/common" "$ROOT_DIR/tests/c/input_diag.c" \
