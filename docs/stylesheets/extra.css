@@ -216,17 +216,26 @@ body {
   font-family: var(--ula-font-display);
 }
 
-.md-search__form {
-  background-color: var(--ula-sunken);
-  border: 1px solid var(--ula-border);
-  border-radius: 3px;
+/* On phones the button is only an icon. */
+@media screen and (min-width: 60em) {
+  .md-search__button,
+  .md-search__button:hover,
+  .md-search__button:focus {
+    color: var(--ula-fg-subtle);
+    background-color: var(--ula-sunken);
+    border: 1px solid var(--ula-border);
+    border-radius: 3px;
+  }
+  .md-search__button:hover {
+    border-color: var(--ula-border-strong);
+  }
+  .md-search__button::after {
+    background: var(--ula-hover);
+  }
 }
-.md-search__form:hover {
-  background-color: var(--ula-sunken);
-  border-color: var(--ula-border-strong);
-}
-.md-search__input::placeholder {
-  color: var(--ula-fg-subtle);
+/* No empty strip beside the header on pages that do not scroll. */
+html {
+  scrollbar-gutter: auto;
 }
 
 /* ---- Navigation: HUD micro-labels ---------------------------------- */

@@ -40,4 +40,5 @@ internal/stream/UserLevelAssistant.code-workspace
 
 # Documentation build output
 /site/
+/.cache/
 /.venv/

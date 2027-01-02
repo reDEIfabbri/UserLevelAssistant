@@ -34,7 +34,7 @@ python3 tests/eval/evaluation_test.py "$PWD/build/bin" "$PWD/build/libexec/ula"
 
 ## Editing this documentation
 
-The site is built with [MkDocs](https://www.mkdocs.org/) and the Material theme from the `docs/` folder. The manual pages are written in Markdown in `docs/man/` and converted to `man/*.1`, `*.5` and `*.8` with pandoc, so the website and `man` always show the same text.
+The site is built with [Zensical](https://zensical.org/) from the `docs/` folder; its settings are in `mkdocs.yml`. A new page also needs a line under `nav:` there. The manual pages are written in Markdown in `docs/man/` and converted to `man/*.1`, `*.5` and `*.8` with pandoc, so the website and `man` always show the same text.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt

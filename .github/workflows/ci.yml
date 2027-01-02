@@ -188,7 +188,7 @@ jobs:
       - name: Build documentation site (strict)
         run: |
           pip install -r docs/requirements.txt
-          NO_MKDOCS_2_WARNING=1 mkdocs build --strict
+          make docs
 
   dashboard:
     runs-on: ubuntu-24.04
